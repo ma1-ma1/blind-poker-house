@@ -7,3 +7,6 @@ export * from './cards.js';
 export * from './variants.js';
 export * from './deck.js';
 export * from './deal.js';
+export * from './hands.js';
+export * from './pots.js';
+export * from './hand.js';
