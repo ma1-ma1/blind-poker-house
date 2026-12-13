@@ -1,0 +1,26 @@
+{
+  "name": "blind-poker-house",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Closed poker table for friends: dealer's choice games with a verifiable deck",
+  "workspaces": [
+    "packages/engine",
+    "packages/verifier",
+    "packages/web",
+    "packages/server"
+  ],
+  "scripts": {
+    "build": "npm run build --workspaces --if-present",
+    "test": "vitest run",
+    "start": "node packages/server/dist/index.js"
+  },
+  "engines": {
+    "node": ">=22"
+  },
+  "devDependencies": {
+    "@types/node": "^22.20.8",
+    "typescript": "^7.0.2",
+    "vitest": "^5.1.2"
+  }
+}

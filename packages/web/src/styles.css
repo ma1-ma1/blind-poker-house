@@ -1,0 +1,45 @@
+:root {
+  color-scheme: dark;
+  font-family: system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+  background: #0f1a14;
+  color: #e8efe9;
+}
+
+body {
+  margin: 0;
+}
+
+.stub {
+  min-height: 100dvh;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 0.5rem;
+  padding: 1.5rem;
+  text-align: center;
+}
+
+.stub h1 {
+  margin: 0;
+  font-size: 2rem;
+  letter-spacing: 0.02em;
+}
+
+.stub p {
+  margin: 0;
+  color: #a9b8ad;
+}
+
+.status {
+  margin-top: 1rem;
+  font-size: 0.875rem;
+}
+
+.status-online {
+  color: #6fd08c;
+}
+
+.status-offline {
+  color: #e08a7a;
+}
