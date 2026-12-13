@@ -40,7 +40,7 @@ export interface RevealHand {
   serverCommitment: string;
   /** S: the server secret, revealed when the table closed. */
   serverSecret: string;
-  /** The fixed set of key commitments: seat -> SHA-256 of that player's key. */
+  /** The fixed set of key commitments: seat -> SHA-256 of that player's key. Never empty. */
   commitments: BySeat<string>;
   /** The revealed keys of that set. */
   keys: BySeat<string>;
@@ -50,7 +50,7 @@ export interface RevealHand {
   boards: string[][];
   /** Run it twice: the new cards of the second run. */
   secondRun?: { from: AllInStreet; cards: string[] };
-  /** Attempts cancelled before the deal because a committed key was not revealed. */
+  /** Attempts cancelled before the deal: a committed key was not revealed, or no commitment came. */
   voided?: VoidedAttempt[];
 }
 
@@ -75,6 +75,7 @@ export type ProblemCode =
   | 'key-commitment-mismatch'
   | 'key-missing'
   | 'key-without-commitment'
+  | 'no-player-keys'
   | 'commitment-outside-hand'
   | 'unknown-variant'
   | 'deck-capacity'
@@ -207,6 +208,7 @@ export async function recomputeDeck(recipe: DeckRecipe): Promise<number[]> {
     if (!SECRET_HEX.test(hex)) throw new RangeError(`key of seat ${seat} must be 32 bytes of hex`);
     return [Number(seat), hex];
   });
+  if (keyed.length === 0) throw new RangeError('no player keys: such a hand is not dealt');
   keyed.sort((a, b) => a[0] - b[0]);
 
   let data = `${SUPPORTED_DECK_PROTOCOL}|${recipe.tableId}|${recipe.handNo}|${recipe.variant}|`;
@@ -454,15 +456,23 @@ export async function verifyHand(tableId: string, rawHand: unknown): Promise<Han
     );
   }
 
-  // 2. Every commitment of the fixed set has its key, and the key matches.
-  let everyKeyPresent = true;
+  // 2. At least one player key shaped the deck; every commitment of the fixed
+  //    set has its key, and the key matches.
+  let deckIsComputable = true;
+  if (report.keySeats.length === 0) {
+    deckIsComputable = false;
+    fail(
+      'no-player-keys',
+      'в наборе нет ни одного ключа игрока — такая раздача не должна была играться',
+    );
+  }
   for (const seat of report.keySeats) {
     const key = hand.keys.get(seat);
     if (!hand.seats.includes(seat)) {
       fail('commitment-outside-hand', `место ${seat}: обязательство в наборе, но места нет в раздаче`);
     }
     if (key === undefined) {
-      everyKeyPresent = false;
+      deckIsComputable = false;
       fail(
         'key-missing',
         `место ${seat}: обязательство в наборе есть, а ключ не раскрыт — такая раздача должна была быть аннулирована`,
@@ -483,7 +493,8 @@ export async function verifyHand(tableId: string, rawHand: unknown): Promise<Han
     if ((await sha256OfHex(attempt.serverSecret)) !== attempt.serverCommitment) {
       fail('server-commitment-mismatch', `${label}: SHA-256 от секрета сервера не совпадает с обязательством`);
     }
-    let cause = false;
+    // No commitment at all is a reason by itself: such an attempt is never played.
+    let cause = attempt.commitments.size === 0;
     for (const [seat, commitment] of attempt.commitments) {
       const key = attempt.keys.get(seat);
       if (key === undefined || (await sha256OfHex(key)) !== commitment) cause = true;
@@ -518,7 +529,7 @@ export async function verifyHand(tableId: string, rawHand: unknown): Promise<Han
     fail('bad-format', 'tableId: допустимы латинские буквы, цифры, «_» и «-», до 64 символов');
     return done();
   }
-  if (!everyKeyPresent) return done();
+  if (!deckIsComputable) return done();
 
   // 5. The deck, recomputed from the published secret and the keys of the set.
   const keysOfSet: BySeat<string> = {};

@@ -170,6 +170,22 @@ describe('the set of keys', () => {
     expect(codes(await check(hand))).toContain('commitment-outside-hand');
   });
 
+  it('a hand dealt with no player key at all', async () => {
+    const hand = handNo(1);
+    hand.commitments = {};
+    hand.keys = {};
+    const report = await check(hand);
+    expect(codes(report)).toEqual(['no-player-keys']);
+    expect(report.deck).toBeNull();
+    expect(report.seatsWithoutKey).toEqual([2, 5, 8, 9]);
+  });
+
+  it('one player key is enough', async () => {
+    // Hand 5 is dealt to four seats with three keys; the rule asks for at least one.
+    expect((await check(handNo(5))).keySeats.length).toBeGreaterThanOrEqual(1);
+    expect((await check(handNo(5))).ok).toBe(true);
+  });
+
   it('dropping a key from the set gives another deck', async () => {
     const hand = handNo(1);
     delete hand.keys['8'];
@@ -311,6 +327,15 @@ describe('voided attempts', () => {
     if (attempt === undefined) throw new Error('hand 4 should carry a voided attempt');
     attempt.serverSecret = tweakHex(attempt.serverSecret);
     expect(codes(await check(hand))).toEqual(['server-commitment-mismatch']);
+  });
+
+  it('an attempt with no commitments at all is rightly not played', async () => {
+    const hand = handNo(4);
+    const [attempt] = hand.voided ?? [];
+    if (attempt === undefined) throw new Error('hand 4 should carry a voided attempt');
+    attempt.commitments = {};
+    attempt.keys = {};
+    expect((await check(hand)).ok).toBe(true);
   });
 
   it('a revealed key that does not match is a valid reason to void', async () => {

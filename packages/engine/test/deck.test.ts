@@ -115,8 +115,8 @@ describe('D3: the deck is a permutation of 0..51', () => {
     }
   });
 
-  it('holds with no keys in the set', () => {
-    const deck = deriveDeck({ ...base, keys: [] });
+  it('holds with a single key in the set', () => {
+    const deck = deriveDeck({ ...base, keys: base.keys.slice(0, 1) });
     expect(new Set(deck).size).toBe(52);
     expect(Math.min(...deck)).toBe(0);
     expect(Math.max(...deck)).toBe(51);
@@ -239,8 +239,10 @@ describe('D8: keys enter the data by ascending seat', () => {
     expect(new Set(decks).size).toBe(1);
   });
 
-  it('with no keys the data ends after the variant', () => {
-    expect(deckMessage({ ...base, keys: [] })).toBe('bpt-deck-v1|table-A|4|texas|');
+  it('one key is the smallest set a hand can be dealt from', () => {
+    expect(deckMessage({ ...base, keys: [k(6, 0xdd)] })).toBe(
+      `bpt-deck-v1|table-A|4|texas|6:${'dd'.repeat(32)}|`,
+    );
   });
 });
 
@@ -283,6 +285,11 @@ describe('input checks', () => {
     expect(() =>
       deriveDeck({ ...base, variant: 'draw' as unknown as DeckInput['variant'] }),
     ).toThrow();
+  });
+
+  it('rejects an empty key set: no hand is dealt without a player key', () => {
+    expect(() => deckMessage({ ...base, keys: [] })).toThrow();
+    expect(() => deriveDeck({ ...base, keys: [] })).toThrow();
   });
 
   it('rejects two keys for one seat', () => {

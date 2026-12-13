@@ -4,6 +4,8 @@
  * The deck of a hand is a pure function of the server secret, the keys of the
  * players whose commitments were fixed, the table, the hand number and the
  * variant. Nothing here draws randomness: secrets and keys arrive as arguments.
+ * At least one player key is required: an attempt in which no commitment
+ * arrived is not played, so no deck ever depends on the server secret alone.
  *
  *   data   = "bpt-deck-v1|<tableId>|<handNo>|<variant>|" + "<seat>:<hex(key)>|" per key,
  *            keys ordered by ascending seat number
@@ -43,7 +45,7 @@ export interface DeckInput {
   /** Hand number at this table, from 1. */
   readonly handNo: number;
   readonly variant: VariantId;
-  /** Revealed keys of the fixed commitment set, in any order. May be empty. */
+  /** Revealed keys of the fixed commitment set, in any order. Never empty. */
   readonly keys: readonly SeatKey[];
 }
 
@@ -93,6 +95,10 @@ export function deckMessage(input: Omit<DeckInput, 'serverSecret'>): string {
   }
   if (!isVariantId(variant)) {
     throw new RangeError(`unknown variant: ${String(variant)}`);
+  }
+
+  if (keys.length === 0) {
+    throw new RangeError('no player keys: such a hand is not dealt');
   }
 
   const seen = new Set<number>();

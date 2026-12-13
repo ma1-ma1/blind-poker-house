@@ -62,6 +62,11 @@ describe('D6: frozen vectors', () => {
     });
   });
 
+  it('one vector has the smallest allowed set: a single key', () => {
+    expect(vectors.some((vector) => Object.keys(vector.keys).length === 1)).toBe(true);
+    expect(vectors.every((vector) => Object.keys(vector.keys).length >= 1)).toBe(true);
+  });
+
   it('one vector goes through the rejection branch', () => {
     // 2^32 = 82595524 * 52 + 48: the first draw is thrown away from 0xffffffd0 up.
     const firstWords = vectors.map((vector) =>
@@ -78,10 +83,11 @@ describe('engine and verifier agree beyond the frozen vectors', () => {
   it('on 300 varied hands', async () => {
     for (let n = 0; n < 300; n += 1) {
       const variant = VARIANT_IDS[n % VARIANT_IDS.length] as VariantId;
-      // A different subset of seats 0..10 each time, including the empty one.
-      const seats = Array.from({ length: 11 }, (_, seat) => seat).filter(
+      // A different subset of seats 0..10 each time, never an empty one.
+      const picked = Array.from({ length: 11 }, (_, seat) => seat).filter(
         (seat) => ((n * 2654435761) >>> seat) % 2 === 1,
       );
+      const seats = picked.length > 0 ? picked : [n % 11];
       const recipe: DeckRecipe = {
         serverSecret: toHex(digest(`secret ${n}`)),
         tableId: `cross_${n}-T`,
@@ -117,5 +123,6 @@ describe('engine and verifier agree beyond the frozen vectors', () => {
     await expect(recomputeDeck({ ...vector, variant: 'constructor' })).rejects.toThrow();
     await expect(recomputeDeck({ ...vector, keys: { '01': vector.serverSecret } })).rejects.toThrow();
     await expect(recomputeDeck({ ...vector, keys: { '1': 'ff' } })).rejects.toThrow();
+    await expect(recomputeDeck({ ...vector, keys: {} })).rejects.toThrow();
   });
 });

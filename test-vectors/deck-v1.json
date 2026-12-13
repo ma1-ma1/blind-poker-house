@@ -42,17 +42,19 @@
       "deckText": "7s Th 9s 4h As 2d 5d 8d Jd Qs Qc 8s 5c 9d Tc 2s 6d 3s 7d Qh Kc 7c Jc Ks 8c 4s 7h 6h 2c 9c 4c Jh 5s 5h 6s 4d Ad 3d 6c Ah Kd 3c 8h 3h 9h Td Ts Kh Ac Js 2h Qd"
     },
     {
-      "name": "no-keys",
-      "note": "No commitment arrived in time: the data string ends right after the variant.",
+      "name": "single-key",
+      "note": "The smallest set a hand can be dealt from: one key. An attempt with no commitments is not played.",
       "serverSecret": "a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5",
       "tableId": "vector-3",
       "handNo": 2,
       "variant": "pineapple",
-      "keys": {},
-      "data": "bpt-deck-v1|vector-3|2|pineapple|",
-      "firstBlock": "0c334bdbdd6f0f1e48c9b22762db2255a876974212c080dcec282fcec42b14fa",
-      "deck": [39, 31, 24, 33, 46, 21, 11, 25, 27, 5, 38, 41, 51, 32, 36, 29, 12, 14, 30, 34, 6, 40, 50, 3, 23, 1, 43, 4, 9, 13, 15, 37, 17, 0, 47, 10, 42, 49, 26, 35, 28, 7, 16, 22, 44, 18, 48, 2, 8, 45, 20, 19],
-      "deckText": "2s 7h Kd 9h 9s Td Kc Ad 3h 7c Ah 4s As 8h Qh 5h Ac 3d 6h Th 8c 3s Ks 5c Qd 3c 6s 6c Jc 2d 4d Kh 6d 2c Ts Qc 5s Qs 2h Jh 4h 9c 5d Jd 7s 7d Js 4c Tc 8s 9d 8d"
+      "keys": {
+        "7": "7777777777777777777777777777777777777777777777777777777777777777"
+      },
+      "data": "bpt-deck-v1|vector-3|2|pineapple|7:7777777777777777777777777777777777777777777777777777777777777777|",
+      "firstBlock": "d6682326c68df7777d2b684e0ad48d0d80e93e35e4694c0439494d889e7ee22c",
+      "deck": [35, 17, 49, 18, 37, 41, 39, 20, 22, 8, 19, 31, 16, 51, 48, 4, 28, 1, 40, 27, 11, 43, 50, 33, 2, 15, 9, 46, 7, 6, 26, 30, 29, 21, 32, 36, 14, 12, 13, 24, 25, 23, 38, 47, 44, 10, 45, 5, 3, 0, 42, 34],
+      "deckText": "Jh 6d Qs 7d Kh 4s 2s 9d Jd Tc 8d 7h 5d As Js 6c 4h 3c 3s 3h Kc 6s Ks 9h 4c 4d Jc 9s 9c 8c 2h 6h 5h Td 8h Qh 3d Ac 2d Kd Ad Qd Ah Ts 7s Qc 8s 7c 5c 2c 5s Th"
     },
     {
       "name": "rejected-draw",
