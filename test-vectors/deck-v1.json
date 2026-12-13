@@ -1,0 +1,74 @@
+{
+  "protocol": "bpt-deck-v1",
+  "about": "Frozen test vectors for the deck derivation. Any implementation of the protocol must turn these inputs into these decks. serverSecret and keys are hex; data is the ASCII string before the \"#<block>\" suffix; firstBlock is HMAC-SHA256(serverSecret, data + \"#0\"); deck[0] is the first card dealt.",
+  "vectors": [
+    {
+      "name": "texas-three-keys",
+      "note": "The plain case: three keys, hand 1.",
+      "serverSecret": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+      "tableId": "vector-1",
+      "handNo": 1,
+      "variant": "texas",
+      "keys": {
+        "1": "1111111111111111111111111111111111111111111111111111111111111111",
+        "2": "2222222222222222222222222222222222222222222222222222222222222222",
+        "3": "3333333333333333333333333333333333333333333333333333333333333333"
+      },
+      "data": "bpt-deck-v1|vector-1|1|texas|1:1111111111111111111111111111111111111111111111111111111111111111|2:2222222222222222222222222222222222222222222222222222222222222222|3:3333333333333333333333333333333333333333333333333333333333333333|",
+      "firstBlock": "2c0cf19e826f4f1278b687fd87c4cec2df614ec596ec53f2add6277e3272fa7e",
+      "deck": [28, 6, 29, 4, 34, 31, 47, 38, 33, 15, 20, 42, 24, 48, 1, 16, 10, 41, 7, 51, 17, 26, 43, 49, 13, 27, 39, 45, 25, 11, 40, 21, 9, 23, 5, 36, 19, 8, 44, 18, 14, 46, 3, 22, 30, 50, 0, 37, 12, 35, 32, 2],
+      "deckText": "4h 8c 5h 6c Th 7h Ts Ah 9h 4d 9d 5s Kd Js 3c 5d Qc 4s 9c As 6d 2h 6s Qs 2d 3h 2s 8s Ad Kc 3s Td Jc Qd 7c Qh 8d Tc 7s 7d 3d 9s 5c Jd 6h Ks 2c Kh Ac Jh 8h 4c"
+    },
+    {
+      "name": "two-boards-eight-keys",
+      "note": "Eight keys, one seat number skipped, a table id using every allowed kind of character.",
+      "serverSecret": "fffefdfcfbfaf9f8f7f6f5f4f3f2f1f0efeeedecebeae9e8e7e6e5e4e3e2e1e0",
+      "tableId": "Tbl_9-x",
+      "handNo": 137,
+      "variant": "omaha-5-double",
+      "keys": {
+        "1": "101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f",
+        "2": "202122232425262728292a2b2c2d2e2f303132333435363738393a3b3c3d3e3f",
+        "3": "303132333435363738393a3b3c3d3e3f404142434445464748494a4b4c4d4e4f",
+        "4": "404142434445464748494a4b4c4d4e4f505152535455565758595a5b5c5d5e5f",
+        "6": "606162636465666768696a6b6c6d6e6f707172737475767778797a7b7c7d7e7f",
+        "7": "707172737475767778797a7b7c7d7e7f808182838485868788898a8b8c8d8e8f",
+        "8": "808182838485868788898a8b8c8d8e8f909192939495969798999a9b9c9d9e9f",
+        "9": "909192939495969798999a9b9c9d9e9fa0a1a2a3a4a5a6a7a8a9aaabacadaeaf"
+      },
+      "data": "bpt-deck-v1|Tbl_9-x|137|omaha-5-double|1:101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f|2:202122232425262728292a2b2c2d2e2f303132333435363738393a3b3c3d3e3f|3:303132333435363738393a3b3c3d3e3f404142434445464748494a4b4c4d4e4f|4:404142434445464748494a4b4c4d4e4f505152535455565758595a5b5c5d5e5f|6:606162636465666768696a6b6c6d6e6f707172737475767778797a7b7c7d7e7f|7:707172737475767778797a7b7c7d7e7f808182838485868788898a8b8c8d8e8f|8:808182838485868788898a8b8c8d8e8f909192939495969798999a9b9c9d9e9f|9:909192939495969798999a9b9c9d9e9fa0a1a2a3a4a5a6a7a8a9aaabacadaeaf|",
+      "firstBlock": "43e4eac31ba5b10e3eddc382d5b840e81b1c13350e2899766a87fe515f2d790c",
+      "deck": [44, 34, 46, 28, 51, 13, 16, 19, 22, 49, 10, 45, 3, 20, 8, 39, 17, 40, 18, 36, 11, 5, 9, 50, 6, 41, 31, 30, 0, 7, 2, 35, 42, 29, 43, 15, 25, 14, 4, 38, 24, 1, 32, 27, 33, 21, 47, 37, 12, 48, 26, 23],
+      "deckText": "7s Th 9s 4h As 2d 5d 8d Jd Qs Qc 8s 5c 9d Tc 2s 6d 3s 7d Qh Kc 7c Jc Ks 8c 4s 7h 6h 2c 9c 4c Jh 5s 5h 6s 4d Ad 3d 6c Ah Kd 3c 8h 3h 9h Td Ts Kh Ac Js 2h Qd"
+    },
+    {
+      "name": "no-keys",
+      "note": "No commitment arrived in time: the data string ends right after the variant.",
+      "serverSecret": "a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5",
+      "tableId": "vector-3",
+      "handNo": 2,
+      "variant": "pineapple",
+      "keys": {},
+      "data": "bpt-deck-v1|vector-3|2|pineapple|",
+      "firstBlock": "0c334bdbdd6f0f1e48c9b22762db2255a876974212c080dcec282fcec42b14fa",
+      "deck": [39, 31, 24, 33, 46, 21, 11, 25, 27, 5, 38, 41, 51, 32, 36, 29, 12, 14, 30, 34, 6, 40, 50, 3, 23, 1, 43, 4, 9, 13, 15, 37, 17, 0, 47, 10, 42, 49, 26, 35, 28, 7, 16, 22, 44, 18, 48, 2, 8, 45, 20, 19],
+      "deckText": "2s 7h Kd 9h 9s Td Kc Ad 3h 7c Ah 4s As 8h Qh 5h Ac 3d 6h Th 8c 3s Ks 5c Qd 3c 6s 6c Jc 2d 4d Kh 6d 2c Ts Qc 5s Qs 2h Jh 4h 9c 5d Jd 7s 7d Js 4c Tc 8s 9d 8d"
+    },
+    {
+      "name": "rejected-draw",
+      "note": "The hand number was searched for so that the first four stream bytes (ff ff ff d4) fall at or above the limit for 52 outcomes and must be discarded.",
+      "serverSecret": "5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a",
+      "tableId": "vector-4",
+      "handNo": 37409972,
+      "variant": "omaha-4",
+      "keys": {
+        "4": "4444444444444444444444444444444444444444444444444444444444444444",
+        "9": "9999999999999999999999999999999999999999999999999999999999999999"
+      },
+      "data": "bpt-deck-v1|vector-4|37409972|omaha-4|4:4444444444444444444444444444444444444444444444444444444444444444|9:9999999999999999999999999999999999999999999999999999999999999999|",
+      "firstBlock": "ffffffd476544e78aac15d0d63d17c9f04eabd45c01ec8fd03a1d229ca4a7186",
+      "deck": [6, 22, 0, 8, 18, 39, 37, 42, 19, 14, 49, 12, 26, 13, 50, 7, 20, 43, 1, 32, 27, 24, 46, 25, 44, 51, 28, 35, 41, 21, 30, 17, 36, 9, 15, 3, 2, 31, 40, 47, 33, 34, 4, 5, 29, 38, 23, 45, 16, 11, 10, 48],
+      "deckText": "8c Jd 2c Tc 7d 2s Kh 5s 8d 3d Qs Ac 2h 2d Ks 9c 9d 6s 3c 8h 3h Kd 9s Ad 7s As 4h Jh 4s Td 6h 6d Qh Jc 4d 5c 4c 7h 3s Ts 9h Th 6c 7c 5h Ah Qd 8s 5d Kc Qc Js"
+    }
+  ]
+}

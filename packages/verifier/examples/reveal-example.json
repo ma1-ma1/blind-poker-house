@@ -1,0 +1,197 @@
+{
+  "format": "bph-reveal-v1",
+  "tableId": "demo-table-1",
+  "hands": [
+    {
+      "handNo": 1,
+      "variant": "texas",
+      "button": 2,
+      "seats": [5, 8, 9, 2],
+      "serverCommitment": "39116389784090b7a571f7a1cceb1b78c1cd564d4f1d5d9955dd3482bb3b09b8",
+      "serverSecret": "ecbb0f62a728f191f9ae0b5c00e5d13dc072ec38bf0c8686c2ed8a3c659bd9d8",
+      "commitments": {
+        "2": "ac2cf01c3c6fc68c57129c3546b387a1cc84e8bab3027252b2cc64a2d729a6dc",
+        "5": "8823883c6a8004b75e35a46699a0d60aa6c5886173bca7663d621d70dce675c8",
+        "8": "dc67d611f57b33f3531d7c2ce82670f0940f28e48335b18e4b76b6db0a0e6db6",
+        "9": "95167db8325dc3b94ac55741bd52191a6a04f0d20f08ccb7079446224dc1f1d7"
+      },
+      "keys": {
+        "2": "78d6b102d97cff2321265b83093110e4e5676681e34799952d89649a9019dfc8",
+        "5": "cebdecb28961b5ce042576da79f523b6bcf52afb681f3613e71221754713271c",
+        "8": "be21c8a325ea1361d4203c242af9d75ce5a11d0954339a832d66cfdb09ed8c86",
+        "9": "419121c506fc1047662f54e391e5e7751ad2eec9caac5c6c67e389c7e9cc18a5"
+      },
+      "hole": {
+        "2": ["Jh", "5h"],
+        "5": ["As", "Ad"],
+        "8": ["Qd", "Qc"],
+        "9": ["8c", "3s"]
+      },
+      "boards": [
+        ["3d", "9c", "Ac", "Js", "8s"]
+      ]
+    },
+    {
+      "handNo": 2,
+      "variant": "omaha-5-double",
+      "button": 5,
+      "seats": [8, 9, 2, 5],
+      "serverCommitment": "401b6ef9fe65aba0f8878e4de4aea790850cd100480576d588f7cdceaee171c1",
+      "serverSecret": "942e4eaa4d0c0a29888dd98c8d38f417bfb1a362b9aa73df2f14915d26156cd4",
+      "commitments": {
+        "2": "9014e6e1fad23161cb717b722fc8eaf8016e0150497f95dcffeb27faf88ddc37",
+        "5": "f31b940368bd867ebab86b1ce9c0e4d7c5d09e9ab32470117a58f0517a96e84c",
+        "8": "63a0fa7445c5db1cb22c106be5ca6dcd396abf07dd41db467587b1d03a551ad0",
+        "9": "b02eb4018f03e12dc39c67ad7a2b410f3d9dd69f68bc0ffc4e80c0cd73aa00d6"
+      },
+      "keys": {
+        "2": "877fe584506aa116bcca8dd79ec4a199cfc08af5f107d5395850f2c54e61a5f1",
+        "5": "a370e476229147ccdc1cc014ce4d8df25eb7559f150a01e1c341f9943e79158c",
+        "8": "864d6f7db020e03d541e8000d5589f88a497bc153c07919fb4d9f0f42dc53ed8",
+        "9": "b4d25d752a18f883b03136328ba825d0eacd270b95d0fba20423a24027d80802"
+      },
+      "hole": {
+        "2": ["Tc", "Th", "9c", "3d", "Ac"],
+        "5": ["6s", "2c", "8c", "2d", "4h"],
+        "8": ["Ks", "Kh", "8s", "4d", "6h"],
+        "9": ["6d", "Jh", "As", "6c", "9d"]
+      },
+      "boards": [
+        ["Ah", "9h", "7s", "5d", "2h"],
+        ["Ts", "9s", "Qd", "7c", "3h"]
+      ]
+    },
+    {
+      "handNo": 3,
+      "variant": "pineapple",
+      "button": 8,
+      "seats": [9, 2, 5, 8],
+      "serverCommitment": "4163d0cdb100231685794bdf3bcf2122d403171482882aa211dd9ea395cd1e07",
+      "serverSecret": "9ac8f223712dfb2ffde95c3c65a723055c37d060d8bde558596c829598c1ecdf",
+      "commitments": {
+        "2": "b6483d6af40184a009f50514a7e9e38f003ed54bfc7eda786f7cf4c5aa2cbb35",
+        "5": "42cf3bed2a65004c5bae0f6bc62509a7bc9531eb1ec456dbc41a627459d1dc7d",
+        "8": "bd95785cf63b7bb4cc9f6e05920c6db4d0b4626402db118da193c3d3eecca24c",
+        "9": "dc7b41fb87688b21edf9be791bcae5b621877ce34c48c3d0916437d89da5ebc7"
+      },
+      "keys": {
+        "2": "988e0b909507ed1d19744b353b10f967eb8adc014fcee6b79508db5f10e0223c",
+        "5": "e8f493c746edc45355315591499fb5be645f60422817653056b334e925fae06b",
+        "8": "c60486516402d629ec79aaa6727f22443597592ee127108066ef9f5b73431971",
+        "9": "7830c7537f94116eb14222c0661f59eef4ff11d37f692bb9ea387ea01b8fb846"
+      },
+      "hole": {
+        "2": ["4d", "9h", "5c"],
+        "5": ["Ad", "7d", "Th"],
+        "8": ["9d", "3d", "3s"],
+        "9": ["Js", "Qs", "4c"]
+      },
+      "boards": [
+        ["6c", "9c", "As"]
+      ]
+    },
+    {
+      "handNo": 4,
+      "variant": "texas",
+      "button": 9,
+      "seats": [2, 8, 9],
+      "serverCommitment": "760d7487fda0ce76677b44a728dbec9fd4516bd6cb79b0192d6b21223fa84c7b",
+      "serverSecret": "f761344c3170285443bc1089c0a6089f53b0311660a0e925385c20aa99822354",
+      "commitments": {
+        "2": "b78adaf2ac8d701fd1d79cf84e2bbc1b5ddb7b28002d6410700f1e0fe7118d8c",
+        "8": "4dae89a91207f002896715ed54486ede69e0691768cf850629c3a59b3dae7b62",
+        "9": "d86bb6497a39081197e9e147f891271414691fe54b5f4fb6972708a92f5b4e48"
+      },
+      "keys": {
+        "2": "dfc424f3248a4b21b70382c0ce46ca643d3222493001f17f685debd9e30f6d6f",
+        "8": "796b3f62a725b4eafcf754f53111a7d658cdbe98f8c6be41113b108823687e0c",
+        "9": "8d9750b8014a3379b4a11060803e815273bafc711005013e134c922db72218f0"
+      },
+      "hole": {
+        "2": ["2s", "Th"],
+        "8": ["9s", "2h"],
+        "9": ["6c", "9c"]
+      },
+      "boards": [
+        ["Qh", "Jh", "Jd", "5h"]
+      ],
+      "voided": [
+        {
+          "serverCommitment": "84084db869efe9173b88f283aaaf1396d359c0d159f04d109f93a7e469d2f66e",
+          "serverSecret": "d216bc2ca27eb7014a24940b42a1818ed942de41c0bdf729c8aca8784c63011a",
+          "commitments": {
+            "2": "50f85d2ab62011f4841db95b22152bd570e5dc00e7d96167ea8bfd9eea0e7436",
+            "5": "2b3b7536813e66d0811c8c5cbdf163390c20704c22fa701e7496c70259be32c7",
+            "8": "ba9876b0300606ba8ace4681c32ef77be0d8be098c75237478587b5f143ce9cc",
+            "9": "55cc6cb56e0fb1b14d4f91e7a07102cc1fd2562dd77a5ad386e29a197b9b1bec"
+          },
+          "keys": {
+            "2": "4cf84fc856b05469a2a1eb3ab599536e279c1c8a930375c6667a582ede8661fe",
+            "8": "1567b5f11a217e0991eb959441c7dd265f75d307172f7be4e6d524985b5cc72e",
+            "9": "327ddf505b45f7a6c97881ea633d8cc9c42a35f7525fbba94a364aeb60e1687b"
+          }
+        }
+      ]
+    },
+    {
+      "handNo": 5,
+      "variant": "texas",
+      "button": 2,
+      "seats": [5, 8, 9, 2],
+      "serverCommitment": "bef123dbd852a759287c78dec4441029d28113c53d7ef8bc9a0eee66b7ba4f23",
+      "serverSecret": "d1a15d1b8109fc9ab15aad43d3315b0155cd0f3cc928f7e0524187ce9f7af8a7",
+      "commitments": {
+        "2": "a7003f385dc2dbc11b6b6d93b2346f3d073f50f1526d4dc3648c198c2fefba52",
+        "5": "77d1895c11b2e71b37807def53f27623d3ef3d581ca707a2083b84ac023680bc",
+        "9": "2f4e7a83bb3fdbd009a622d2bd10a26cc4d69509b9c3169ad5f3d643636e09af"
+      },
+      "keys": {
+        "2": "d3ca94a2b1187de45323b735b0b140e6096d4208b05865c1aba25df360cd8eb7",
+        "5": "6bb4d4f2e13ddb6f5dd133781f83626cd232b25f23cbc101a0d9f3a798636727",
+        "9": "9edcafa568a4e033cdfc6b193b6a6a4400bf25f75523aae0636d0b7e2f0793d7"
+      },
+      "hole": {
+        "2": ["9c", "Jh"],
+        "5": ["Qs", "Ah"],
+        "8": ["2c", "3s"],
+        "9": ["Ks", "9s"]
+      },
+      "boards": [
+        ["Qd", "4d", "6d", "Ts", "5c"]
+      ],
+      "secondRun": {
+        "from": "flop",
+        "cards": ["4s", "Jd"]
+      }
+    },
+    {
+      "handNo": 6,
+      "variant": "omaha-4",
+      "button": 5,
+      "seats": [8, 9, 2, 5],
+      "serverCommitment": "043a475fb67c79cf4dce6a8361aabbb5d09ab0efdaf73dac63f3b0bddb557eb2",
+      "serverSecret": "3b9886e54f090c074758f595e846fe172fea254660e453f19fdc1376c8209126",
+      "commitments": {
+        "2": "8153f9e6f5d579bf5b77c48bb48502bfb083f271f839e5f30893525aced64306",
+        "5": "b4f29f6e1885d8dadd0373da9ac0e4fdf5e7399dc48aeb03ed8b4402007ff7ad",
+        "8": "f69b85339c046e1a55aec9ad46d621e0142c5f04d3cac7564ca9e62f4efe0983",
+        "9": "a8fa21d382a3959e42d712defd43a164a93d41344a0a14552ba2a9be37877324"
+      },
+      "keys": {
+        "2": "1afc4a82942cb43e328d63bc85ac67e137d48ffac85f6071a82228bc022bca94",
+        "5": "8946a468f7a7be73deff3ebc81b3bc0119f469363855d258c321217e86540b7e",
+        "8": "a6f33cc39ff7b77d2465b860e15572d9e157473c2d73302abc7ab45dbe72564e",
+        "9": "aea4853aef409d969727c891b3b9bb1f0dc3cd9df53ab8d0b7e00f3c1da186eb"
+      },
+      "hole": {
+        "2": ["3s", "Ah", "4c", "Jh"],
+        "5": ["3h", "8c", "Tc", "7s"],
+        "8": ["3d", "Ac", "2d", "4d"],
+        "9": ["6s", "9d", "6d", "9s"]
+      },
+      "boards": [
+        []
+      ]
+    }
+  ]
+}
