@@ -29,11 +29,11 @@ describe('scenario hands', () => {
       '2 check',
       ...checks(3, 1, 2, 3),
     ]);
-    expect(names(state.board)).toBe(DRY);
+    expect(names(state.boards[0] ?? [])).toBe(DRY);
     expect(potsOf(state)).toEqual([{ amount: 30, contenders: [1, 2, 3], winners: [1], showdown: true }]);
     expect(bySeat(state.result?.net ?? [])).toEqual({ 1: 20, 2: -10, 3: -10 });
     expect(state.result?.shown).toEqual([1]);
-    expect(state.result?.hands.map(({ seat, category }) => [seat, category])).toEqual([
+    expect(state.result?.hands.map(({ seat, results }) => [seat, results[0]?.category])).toEqual([
       [1, 'pair'],
       [2, 'high-card'],
       [3, 'high-card'],
@@ -61,7 +61,7 @@ describe('scenario hands', () => {
       board: 'Kd 8s 5c 3h 2d',
     });
     const state = play(setup, ['3 raise 200', '4 call', '1 call', '2 call']);
-    expect(state.board).toHaveLength(5);
+    expect(state.boards[0]).toHaveLength(5);
     expect(state.result?.returned).toBeNull();
     expect(potsOf(state)).toEqual([
       { amount: 200, contenders: [1, 2, 3, 4], winners: [1], showdown: true },
@@ -212,7 +212,7 @@ describe('P12: chips are conserved over 10 000 random hands', () => {
         expect(result.net.reduce((sum, entry) => sum + entry.amount, 0)).toBe(0);
 
         const live = state.seats.filter((seat) => !seat.folded).map((seat) => seat.seat);
-        const score = new Map(result.hands.map((hand) => [hand.seat, hand.score]));
+        const score = new Map(result.hands.map((hand) => [hand.seat, hand.results[0]?.score]));
         for (const pot of result.pots) {
           expect(pot.shares.reduce((sum, share) => sum + share.amount, 0)).toBe(pot.amount);
           expect(pot.contenders.every((seat) => live.includes(seat))).toBe(true);
@@ -238,7 +238,7 @@ describe('P12: chips are conserved over 10 000 random hands', () => {
           expect(result.shown).toEqual([]);
           expect(result.hands).toEqual([]);
         } else {
-          expect(state.board).toHaveLength(5);
+          expect(state.boards[0]).toHaveLength(5);
           expect(result.hands.map((hand) => hand.seat)).toEqual(live);
           if (!state.history.some((entry) => entry.street === 'river')) seen.runOuts += 1;
         }
@@ -301,8 +301,7 @@ describe('setup checks', () => {
     expect(() => startHand(good)).not.toThrow();
   });
 
-  it('refuses games that are not dealt yet', () => {
-    expect(bad({ variant: 'omaha-4' })).toThrow();
+  it('refuses games it does not know', () => {
     expect(bad({ variant: 'stud' as HandSetup['variant'] })).toThrow();
   });
 

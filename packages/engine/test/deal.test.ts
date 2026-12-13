@@ -153,7 +153,7 @@ describe('L6: the pineapple discard does not move the board', () => {
   it('the layout is fixed by the game and the head count alone', () => {
     // No discard information can reach the layout: it takes two arguments.
     expect(dealLayout.length).toBe(2);
-    expect(VARIANTS.pineapple).toEqual({ holeCards: 3, boards: 1 });
+    expect(VARIANTS.pineapple).toMatchObject({ holeCards: 3, boards: 1 });
   });
 });
 

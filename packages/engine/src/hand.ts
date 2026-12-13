@@ -1,20 +1,24 @@
 /**
- * One hand of no-limit Texas hold'em as pure functions.
+ * One hand of any of the seven games, as pure functions.
  *
- * startHand(setup) deals the cards from the given deck and posts the blinds.
- * act(state, action) applies one player action and moves the hand on by
- * itself: to the next player, the next street, the automatic run-out when
- * nobody can bet any more, and the showdown. Nothing here keeps time or
- * draws randomness, and act never changes the state it is given: the state
- * after a list of actions is a function of the setup and that list alone
- * (replayHand). A hand's log is therefore its setup plus accepted actions.
+ * startHand(setup) deals the cards from the given deck and posts the blinds,
+ * or the bombs of a bomb pot (then the hand starts on the flop). act(state,
+ * action) applies one action and moves the hand on by itself: to the next
+ * player, the next street, the pineapple discard after the flop, the offer to
+ * run it twice once nobody can bet any more, the automatic run-out and the
+ * showdown on one board, two boards or two runs.
+ *
+ * Nothing here keeps time or draws randomness, and act never changes the
+ * state it is given: the state after a list of actions is a function of the
+ * setup and that list alone (replayHand). A hand's log is therefore its setup
+ * plus the accepted actions.
  */
 
 import { DECK_SIZE, type Card } from './cards.js';
-import { dealLayout, dealOrder } from './deal.js';
-import { bestFive, type HandCategory } from './hands.js';
-import { buildPots, splitPot, type SeatAmount } from './pots.js';
-import { isVariantId, type VariantId } from './variants.js';
+import { canRunItTwice, dealLayout, dealOrder, secondRunBoard, type AllInStreet } from './deal.js';
+import { bestHand, type HandCategory } from './hands.js';
+import { buildPots, splitByResults, type SeatAmount } from './pots.js';
+import { VARIANTS, isVariantId, type VariantId, type VariantSpec } from './variants.js';
 
 export type Street = 'preflop' | 'flop' | 'turn' | 'river';
 
@@ -38,6 +42,10 @@ export interface HandSetup {
   readonly players: ReadonlyArray<{ readonly seat: number; readonly stack: number }>;
   /** The hand's deck: 52 cards, index 0 dealt first. */
   readonly deck: readonly Card[];
+  /** A bomb pot: everyone puts in this many chips instead of blinds, and the hand starts on the flop. */
+  readonly bombPot?: number;
+  /** Offer to run it twice when nobody can bet any more. Off unless set. */
+  readonly runItTwice?: boolean;
 }
 
 export interface SeatState {
@@ -50,11 +58,14 @@ export interface SeatState {
   committed: number;
   folded: boolean;
   allIn: boolean;
-  /** Has acted on this street. Posting a blind is not acting. */
+  /** Has acted on this street. Posting a blind or a bomb is not acting. */
   acted: boolean;
   /** The street's bet to match right after this player's last action on it. */
   actedLevel: number;
+  /** Every card dealt to this seat, in the order received. */
   hole: Card[];
+  /** Pineapple: the card thrown away, still listed in `hole`. */
+  discarded: Card | null;
 }
 
 export type HandAction =
@@ -62,12 +73,27 @@ export type HandAction =
   | { readonly seat: number; readonly type: 'check' }
   | { readonly seat: number; readonly type: 'call' }
   /** Bet or raise to this total for the street; a bet is a raise from zero. */
-  | { readonly seat: number; readonly type: 'raise'; readonly to: number };
+  | { readonly seat: number; readonly type: 'raise'; readonly to: number }
+  /** Pineapple, after the flop: the card to throw away. */
+  | { readonly seat: number; readonly type: 'discard'; readonly card: Card }
+  /** The answer to the offer to run it twice. */
+  | { readonly seat: number; readonly type: 'run-it-twice'; readonly agree: boolean };
 
 export interface HistoryEntry {
   street: Street;
   seat: number;
-  type: 'small-blind' | 'big-blind' | 'fold' | 'check' | 'call' | 'bet' | 'raise';
+  type:
+    | 'ante'
+    | 'small-blind'
+    | 'big-blind'
+    | 'fold'
+    | 'check'
+    | 'call'
+    | 'bet'
+    | 'raise'
+    | 'discard'
+    | 'run-it-twice-yes'
+    | 'run-it-twice-no';
   /** Chips this entry put in. */
   amount: number;
   /** The seat's bet on the street afterwards. */
@@ -75,24 +101,37 @@ export interface HistoryEntry {
   allIn: boolean;
 }
 
+export type HandPhase = 'betting' | 'discard' | 'run-it-twice' | 'complete';
+
 export interface PotResult {
   amount: number;
   /** In deal order. */
   contenders: number[];
-  /** In deal order. */
+  /** Everyone who won any part of the pot, in deal order. */
   winners: number[];
-  /** What each winner gets, in deal order: odd chips to the first. */
+  /**
+   * Winners on each board or run, in deal order: one entry per board in 4-2 and
+   * 5-2, two after running it twice, otherwise one. A pot nobody contested has
+   * a single entry: its only contender.
+   */
+  results: number[][];
+  /** What each winner gets, in deal order. */
   shares: SeatAmount[];
   /** False when a single contender took the pot without a showdown. */
   showdown: boolean;
 }
 
-export interface ShowdownHand {
-  seat: number;
+export interface PlayedHand {
   category: HandCategory;
   score: number;
   /** The five cards that play, most significant first. */
   cards: Card[];
+}
+
+export interface ShowdownHand {
+  seat: number;
+  /** The best hand on each board or run, in the same order as PotResult.results. */
+  results: PlayedHand[];
 }
 
 export interface HandResult {
@@ -101,7 +140,7 @@ export interface HandResult {
   returned: SeatAmount | null;
   /** Main pot first. */
   pots: PotResult[];
-  /** Best hand of everyone still in at the showdown, in deal order; empty when won by a fold. */
+  /** Everyone still in at the showdown, in deal order; empty when won by a fold. */
   hands: ShowdownHand[];
   /** Seats whose cards are turned face up, in deal order. */
   shown: number[];
@@ -116,13 +155,21 @@ export interface HandState {
   /** One entry per seat, in deal order. */
   seats: SeatState[];
   street: Street;
-  board: Card[];
+  /** Each board as dealt so far: one, or two in 4-2 and 5-2. */
+  boards: Card[][];
+  /** After running it twice: the street it was run from and the full board of the second run. */
+  secondRun: { from: AllInStreet; board: Card[] } | null;
+  phase: HandPhase;
   /** The bet to match on this street. */
   level: number;
   /** The last full raise on this street: a raise must add at least this. */
   minRaise: number;
-  /** Seat to act, or null once the hand is over. */
+  /** Seat to bet, or null outside the betting. */
   toAct: number | null;
+  /** Seats that still have to discard, or to answer the offer to run it twice, in deal order. */
+  pending: number[];
+  /** The offer to run it twice, once made: from which street, and who has agreed so far. */
+  runItTwice: { from: AllInStreet; agreed: number[] } | null;
   history: HistoryEntry[];
   result: HandResult | null;
 }
@@ -140,11 +187,13 @@ export interface LegalActions {
 export type ActErrorCode =
   | 'hand-over'
   | 'bad-action'
+  | 'wrong-phase'
   | 'not-your-turn'
   | 'cannot-check'
   | 'nothing-to-call'
   | 'cannot-raise'
-  | 'bad-amount';
+  | 'bad-amount'
+  | 'bad-card';
 
 export interface ActError {
   code: ActErrorCode;
@@ -158,17 +207,24 @@ function must<T>(value: T | null | undefined, what: string): T {
   return value;
 }
 
+const specOf = (state: HandState): VariantSpec => VARIANTS[state.setup.variant];
+
 // ---------------------------------------------------------------------------
 // Starting a hand
 // ---------------------------------------------------------------------------
 
 function validateSetup(setup: HandSetup): void {
   if (!isVariantId(setup.variant)) throw new RangeError(`unknown variant: ${String(setup.variant)}`);
-  if (setup.variant !== 'texas') throw new RangeError(`${setup.variant} is not dealt yet: only texas so far`);
 
   const { smallBlind, bigBlind } = setup;
   if (!Number.isSafeInteger(smallBlind) || !Number.isSafeInteger(bigBlind) || smallBlind < 1 || smallBlind > bigBlind) {
     throw new RangeError(`blinds must be whole chips with 1 <= small <= big, got ${smallBlind}/${bigBlind}`);
+  }
+  if (setup.bombPot !== undefined && (!Number.isSafeInteger(setup.bombPot) || setup.bombPot < 1)) {
+    throw new RangeError(`a bomb must be a positive whole number of chips, got ${setup.bombPot}`);
+  }
+  if (setup.runItTwice !== undefined && typeof setup.runItTwice !== 'boolean') {
+    throw new RangeError('runItTwice must be true or false');
   }
 
   if (!Array.isArray(setup.players) || setup.players.length < 2) {
@@ -202,6 +258,7 @@ export function startHand(setup: HandSetup): HandState {
   );
   const layout = dealLayout(setup.variant, order.length);
   const stackOf = new Map(setup.players.map((player) => [player.seat, player.stack]));
+  const spec = VARIANTS[setup.variant];
 
   const state: HandState = {
     setup: {
@@ -211,6 +268,8 @@ export function startHand(setup: HandSetup): HandState {
       bigBlind: setup.bigBlind,
       players: setup.players.map(({ seat, stack }) => ({ seat, stack })),
       deck: [...setup.deck],
+      ...(setup.bombPot === undefined ? {} : { bombPot: setup.bombPot }),
+      ...(setup.runItTwice === undefined ? {} : { runItTwice: setup.runItTwice }),
     },
     order,
     seats: order.map((seat, position) => ({
@@ -223,16 +282,30 @@ export function startHand(setup: HandSetup): HandState {
       acted: false,
       actedLevel: 0,
       hole: must(layout.hole[position], 'hole cards').map((index) => must(setup.deck[index], 'card')),
+      discarded: null,
     })),
     street: 'preflop',
-    board: [],
+    boards: Array.from({ length: spec.boards }, () => []),
+    secondRun: null,
+    phase: 'betting',
     // The full big blind is the bet to match even when the big blind is all-in for less.
     level: setup.bigBlind,
     minRaise: setup.bigBlind,
     toAct: null,
+    pending: [],
+    runItTwice: null,
     history: [],
     result: null,
   };
+
+  if (setup.bombPot !== undefined) {
+    // Everyone puts in the bomb; no betting before the flop.
+    const bomb = setup.bombPot;
+    state.seats.forEach((_, index) => post(state, index, bomb, 'ante'));
+    openStreet(state, 'flop');
+    enterStreet(state);
+    return state;
+  }
 
   // Heads-up the button posts the small blind; otherwise the two seats after the button.
   const headsUp = order.length === 2;
@@ -255,20 +328,21 @@ function record(state: HandState, seat: SeatState, type: HistoryEntry['type'], a
   state.history.push({ street: state.street, seat: seat.seat, type, amount, to: seat.bet, allIn: seat.allIn });
 }
 
-function post(state: HandState, index: number, blind: number, type: 'small-blind' | 'big-blind'): void {
-  const seat = must(state.seats[index], 'blind seat');
-  const amount = Math.min(blind, seat.stack);
+function post(state: HandState, index: number, chips: number, type: 'ante' | 'small-blind' | 'big-blind'): void {
+  const seat = must(state.seats[index], 'posting seat');
+  const amount = Math.min(chips, seat.stack);
   pay(seat, amount);
   record(state, seat, type, amount);
 }
 
 // ---------------------------------------------------------------------------
-// Whose turn, and moving the hand on
+// Moving the hand on
 // ---------------------------------------------------------------------------
 
 const canAct = (seat: SeatState): boolean => !seat.folded && !seat.allIn;
+const liveSeats = (state: HandState): SeatState[] => state.seats.filter((seat) => !seat.folded);
 
-/** The next seat that has to act, searching clockwise from `from`, or null if the round is over. */
+/** The next seat that has to bet, searching clockwise from `from`, or null if the round is over. */
 function nextToAct(state: HandState, from: number): SeatState | null {
   const actors = state.seats.filter(canAct);
   if (actors.length === 0) return null;
@@ -295,26 +369,80 @@ function openStreet(state: HandState, street: Street): void {
     seat.acted = false;
     seat.actedLevel = 0;
   }
-  const board = must(dealLayout(state.setup.variant, state.seats.length).boards[0], 'board');
-  state.board = board.slice(0, BOARD_CARDS[street]).map((index) => must(state.setup.deck[index], 'board card'));
+  const layout = dealLayout(state.setup.variant, state.seats.length);
+  state.boards = layout.boards.map((board) =>
+    board.slice(0, BOARD_CARDS[street]).map((index) => must(state.setup.deck[index], 'board card')),
+  );
 }
 
-/** After an action (or the blinds): find who acts next, or end the round and move on. */
+/** A street has just been dealt: in pineapple the flop brings the discard, otherwise the betting. */
+function enterStreet(state: HandState): void {
+  if (needsDiscard(state)) {
+    startDiscard(state);
+    return;
+  }
+  proceed(state, 0);
+}
+
+function needsDiscard(state: HandState): boolean {
+  return specOf(state).discards > 0 && state.street === 'flop' && liveSeats(state).some((seat) => seat.discarded === null);
+}
+
+function startDiscard(state: HandState): void {
+  state.phase = 'discard';
+  state.toAct = null;
+  state.pending = liveSeats(state).map((seat) => seat.seat);
+}
+
+/** After an action, the blinds or a discard: find who bets next, or end the round. */
 function proceed(state: HandState, from: number): void {
   const next = nextToAct(state, from);
   if (next !== null) {
+    state.phase = 'betting';
     state.toAct = next.seat;
     return;
   }
   state.toAct = null;
+  endOfRound(state);
+}
+
+function endOfRound(state: HandState): void {
   const bettors = state.seats.filter(canAct).length;
   const following = NEXT_STREET[state.street];
   if (bettors >= 2 && following !== null) {
     openStreet(state, following);
-    proceed(state, 0);
+    enterStreet(state);
     return;
   }
-  // Nobody can bet any more: the rest of the board comes out, then the showdown.
+  if (following === null) {
+    settle(state, true);
+    return;
+  }
+  // Nobody can bet any more. In pineapple the flop comes first, for the discard.
+  if (specOf(state).discards > 0 && state.street === 'preflop') {
+    openStreet(state, 'flop');
+    startDiscard(state);
+    return;
+  }
+  if (offerRunItTwice(state)) return;
+  runOutAndSettle(state);
+}
+
+function offerRunItTwice(state: HandState): boolean {
+  if (state.setup.runItTwice !== true || state.runItTwice !== null) return false;
+  const live = liveSeats(state);
+  if (live.length < 2 || state.street === 'river') return false;
+  const from = state.street;
+  // canRunItTwice also rules out the two-board games.
+  if (!canRunItTwice(state.setup.variant, state.seats.length, from)) return false;
+  state.runItTwice = { from, agreed: [] };
+  state.phase = 'run-it-twice';
+  state.toAct = null;
+  state.pending = live.map((seat) => seat.seat);
+  return true;
+}
+
+function runOutAndSettle(state: HandState): void {
   for (let street = NEXT_STREET[state.street]; street !== null; street = NEXT_STREET[street]) {
     openStreet(state, street);
   }
@@ -325,29 +453,50 @@ function proceed(state: HandState, from: number): void {
 // The end of the hand
 // ---------------------------------------------------------------------------
 
+const keptCards = (seat: SeatState): Card[] => seat.hole.filter((card) => card !== seat.discarded);
+
 function settle(state: HandState, showdown: boolean): void {
+  state.phase = 'complete';
   state.toAct = null;
+  state.pending = [];
+  const spec = specOf(state);
   const { returned, pots } = buildPots(
     state.seats.map(({ seat, committed, folded }) => ({ seat, amount: committed, folded })),
   );
-  const live = state.seats.filter((seat) => !seat.folded);
+  const live = liveSeats(state);
 
-  const hands: ShowdownHand[] = showdown
-    ? live.map(({ seat, hole }) => {
-        const value = bestFive([...hole, ...state.board]);
-        return { seat, category: value.category, score: value.score, cards: value.cards };
-      })
+  // The boards a pot is decided on: both boards, both runs, or the one board.
+  const boards: Card[][] = showdown
+    ? state.secondRun !== null
+      ? [must(state.boards[0], 'first board'), state.secondRun.board]
+      : state.boards
     : [];
-  const scoreOf = new Map(hands.map((hand) => [hand.seat, hand.score]));
+  const hands: ShowdownHand[] = live.map((seat) => ({
+    seat: seat.seat,
+    results: boards.map((board) => {
+      const value = bestHand(keptCards(seat), board, spec.fromHole);
+      return { category: value.category, score: value.score, cards: value.cards };
+    }),
+  }));
+  const scoreOf = (seat: number, r: number): number =>
+    must(hands.find((hand) => hand.seat === seat)?.results[r], `score of seat ${seat}`).score;
 
   const results: PotResult[] = pots.map(({ amount, contenders }) => {
     const contested = contenders.length > 1;
-    let winners = contenders;
-    if (contested) {
-      const top = Math.max(...contenders.map((seat) => must(scoreOf.get(seat), 'score')));
-      winners = contenders.filter((seat) => scoreOf.get(seat) === top);
-    }
-    return { amount, contenders, winners, shares: splitPot(amount, winners, state.order), showdown: contested };
+    const perBoard = contested
+      ? boards.map((_, r) => {
+          const top = Math.max(...contenders.map((seat) => scoreOf(seat, r)));
+          return contenders.filter((seat) => scoreOf(seat, r) === top);
+        })
+      : [contenders];
+    return {
+      amount,
+      contenders,
+      winners: state.order.filter((seat) => perBoard.some((winners) => winners.includes(seat))),
+      results: perBoard,
+      shares: splitByResults(amount, perBoard, state.order),
+      showdown: contested,
+    };
   });
 
   const seatOf = (seat: number): SeatState => must(state.seats.find((entry) => entry.seat === seat), `seat ${seat}`);
@@ -357,7 +506,7 @@ function settle(state: HandState, showdown: boolean): void {
   }
 
   // An all-in still in means the betting ended with an all-in call: every hand is turned up.
-  // Otherwise only hands that won a contested pot are.
+  // Otherwise only hands that won some of a contested pot are.
   let shown: number[] = [];
   if (showdown) {
     shown = live.some((seat) => seat.allIn)
@@ -370,7 +519,7 @@ function settle(state: HandState, showdown: boolean): void {
     wonByFold: !showdown,
     returned,
     pots: results,
-    hands,
+    hands: showdown ? hands : [],
     shown,
     net: state.seats.map((seat) => ({ seat: seat.seat, amount: seat.stack - must(startOf.get(seat.seat), 'start stack') })),
   };
@@ -380,9 +529,9 @@ function settle(state: HandState, showdown: boolean): void {
 // Actions
 // ---------------------------------------------------------------------------
 
-/** What the player to act may do, or null when the hand is over. */
+/** What the player to bet may do, or null outside the betting. */
 export function legalActions(state: HandState): LegalActions | null {
-  if (state.result !== null || state.toAct === null) return null;
+  if (state.phase !== 'betting' || state.toAct === null) return null;
   const seat = must(
     state.seats.find((entry) => entry.seat === state.toAct),
     'seat to act',
@@ -394,27 +543,104 @@ export function legalActions(state: HandState): LegalActions | null {
   // full raise since he did. A short all-in alone does not reopen it.
   const someoneCanAnswer = state.seats.some((other) => other !== seat && canAct(other));
   const reopened = !seat.acted || state.level - seat.actedLevel >= state.minRaise;
-  const max = seat.bet + seat.stack;
-  const raise =
-    someoneCanAnswer && reopened && seat.stack > owed ? { min: Math.min(state.level + state.minRaise, max), max } : null;
-  return { seat: seat.seat, canCheck: owed === 0, call, raise };
+  if (!someoneCanAnswer || !reopened || seat.stack <= owed) {
+    return { seat: seat.seat, canCheck: owed === 0, call, raise: null };
+  }
+
+  const allIn = seat.bet + seat.stack;
+  const fullRaise = state.level + state.minRaise;
+  let max = allIn;
+  if (specOf(state).limit === 'pot-limit') {
+    // To the bet to match plus the pot after calling: what was in before the street,
+    // every bet of the street, and this player's call.
+    const before = state.seats.reduce((sum, entry) => sum + entry.committed - entry.bet, 0);
+    const street = state.seats.reduce((sum, entry) => sum + entry.bet, 0);
+    const pot = state.level + before + street + owed;
+    // The smallest full bet or raise is always allowed, even when the pot is smaller.
+    max = Math.min(allIn, Math.max(pot, fullRaise));
+  }
+  return { seat: seat.seat, canCheck: owed === 0, call, raise: { min: Math.min(fullRaise, max), max } };
 }
 
 function isAction(value: unknown): value is HandAction {
   if (typeof value !== 'object' || value === null) return false;
-  const { seat, type, to } = value as Record<string, unknown>;
+  const { seat, type, to, card, agree } = value as Record<string, unknown>;
   if (typeof seat !== 'number' || !Number.isSafeInteger(seat)) return false;
-  if (type === 'fold' || type === 'check' || type === 'call') return true;
-  return type === 'raise' && typeof to === 'number';
+  switch (type) {
+    case 'fold':
+    case 'check':
+    case 'call':
+      return true;
+    case 'raise':
+      return typeof to === 'number';
+    case 'discard':
+      return typeof card === 'number';
+    case 'run-it-twice':
+      return typeof agree === 'boolean';
+    default:
+      return false;
+  }
 }
 
 const refuse = (code: ActErrorCode, message: string): ActResult => ({ ok: false, error: { code, message } });
 
 export function act(state: HandState, action: HandAction): ActResult {
-  if (state.result !== null || state.toAct === null) return refuse('hand-over', 'the hand is over');
+  if (state.phase === 'complete' || state.result !== null) return refuse('hand-over', 'the hand is over');
   if (!isAction(action)) {
-    return refuse('bad-action', 'an action is a seat and a type: fold, check, call, or raise with a "to" amount');
+    return refuse(
+      'bad-action',
+      'an action is a seat and a type: fold, check, call, raise (with "to"), discard (with "card") or run-it-twice (with "agree")',
+    );
   }
+  if (state.phase === 'discard') return discard(state, action);
+  if (state.phase === 'run-it-twice') return answerRunItTwice(state, action);
+  return bet(state, action);
+}
+
+function discard(state: HandState, action: HandAction): ActResult {
+  if (action.type !== 'discard') return refuse('wrong-phase', 'everyone still in is discarding one card now');
+  if (!state.pending.includes(action.seat)) return refuse('not-your-turn', `seat ${action.seat} has nothing to discard`);
+  const next = structuredClone(state);
+  const seat = must(
+    next.seats.find((entry) => entry.seat === action.seat),
+    'discarding seat',
+  );
+  if (!seat.hole.includes(action.card)) return refuse('bad-card', `seat ${action.seat} does not hold that card`);
+  seat.discarded = action.card;
+  next.pending = next.pending.filter((pending) => pending !== action.seat);
+  record(next, seat, 'discard', 0);
+  if (next.pending.length === 0) proceed(next, 0);
+  return { ok: true, state: next };
+}
+
+function answerRunItTwice(state: HandState, action: HandAction): ActResult {
+  if (action.type !== 'run-it-twice') return refuse('wrong-phase', 'everyone still in is deciding whether to run it twice');
+  if (!state.pending.includes(action.seat)) return refuse('not-your-turn', `seat ${action.seat} is not asked`);
+  const next = structuredClone(state);
+  const seat = must(
+    next.seats.find((entry) => entry.seat === action.seat),
+    'answering seat',
+  );
+  const offer = must(next.runItTwice, 'offer to run it twice');
+  if (!action.agree) {
+    // One refusal is enough: the board runs once.
+    record(next, seat, 'run-it-twice-no', 0);
+    runOutAndSettle(next);
+    return { ok: true, state: next };
+  }
+  record(next, seat, 'run-it-twice-yes', 0);
+  offer.agreed = next.order.filter((entry) => entry === action.seat || offer.agreed.includes(entry));
+  next.pending = next.pending.filter((pending) => pending !== action.seat);
+  if (next.pending.length === 0) {
+    const indices = secondRunBoard(next.setup.variant, next.seats.length, offer.from);
+    next.secondRun = { from: offer.from, board: indices.map((index) => must(next.setup.deck[index], 'second run card')) };
+    runOutAndSettle(next);
+  }
+  return { ok: true, state: next };
+}
+
+function bet(state: HandState, action: HandAction): ActResult {
+  if (action.type === 'discard' || action.type === 'run-it-twice') return refuse('wrong-phase', 'this is a betting round');
   if (action.seat !== state.toAct) return refuse('not-your-turn', `seat ${state.toAct} is to act, not seat ${action.seat}`);
 
   const legal = must(legalActions(state), 'legal actions');
@@ -436,7 +662,7 @@ export function act(state: HandState, action: HandAction): ActResult {
     case 'fold':
       seat.folded = true;
       record(next, seat, 'fold', 0);
-      if (next.seats.filter((entry) => !entry.folded).length === 1) {
+      if (liveSeats(next).length === 1) {
         settle(next, false);
         return { ok: true, state: next };
       }

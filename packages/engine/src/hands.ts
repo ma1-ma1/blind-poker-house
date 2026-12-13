@@ -8,6 +8,7 @@
  */
 
 import { rankOf, suitOf, type Card } from './cards.js';
+import { VARIANTS, type VariantId } from './variants.js';
 
 export const HAND_CATEGORIES = [
   'high-card',
@@ -150,4 +151,65 @@ export function bestFive(cards: readonly Card[]): HandValue {
             }
           }
   return evaluateFive(bestHand);
+}
+
+/** Calls `visit` with every k-card subset of `cards`, in index order. The array passed is reused. */
+function forEachSubset(cards: readonly Card[], k: number, visit: (subset: Card[]) => void): void {
+  const subset: Card[] = [];
+  const walk = (start: number): void => {
+    if (subset.length === k) {
+      visit(subset);
+      return;
+    }
+    for (let i = start; i <= cards.length - (k - subset.length); i += 1) {
+      subset.push(cards[i] as Card);
+      walk(i + 1);
+      subset.pop();
+    }
+  };
+  walk(0);
+}
+
+/**
+ * The best five-card hand that uses between `fromHole.min` and `fromHole.max`
+ * of the player's own cards and the rest from the board.
+ */
+export function bestHand(
+  hole: readonly Card[],
+  board: readonly Card[],
+  fromHole: { readonly min: number; readonly max: number },
+): HandValue {
+  const all = [...hole, ...board];
+  if (new Set(all).size !== all.length) throw new RangeError('a card appears twice');
+  let bestScore = -1;
+  let bestCards: Card[] = [];
+  for (let k = fromHole.min; k <= fromHole.max; k += 1) {
+    if (k > hole.length || HAND_SIZE - k > board.length || HAND_SIZE - k < 0) continue;
+    forEachSubset(hole, k, (mine) => {
+      forEachSubset(board, HAND_SIZE - k, (shared) => {
+        const cards = [...mine, ...shared];
+        const score = scoreFive(cards);
+        if (score > bestScore) {
+          bestScore = score;
+          bestCards = cards;
+        }
+      });
+    });
+  }
+  if (bestScore < 0) {
+    throw new RangeError(`no five-card hand from ${hole.length} own cards and a board of ${board.length}`);
+  }
+  return evaluateFive(bestCards);
+}
+
+/**
+ * The best hand by the rules of a game. `hole` is what the player still holds:
+ * in pineapple the two cards kept after the discard.
+ */
+export function bestHandFor(variant: VariantId, hole: readonly Card[], board: readonly Card[]): HandValue {
+  const spec = VARIANTS[variant];
+  if (spec === undefined) throw new RangeError(`unknown variant: ${String(variant)}`);
+  const kept = spec.holeCards - spec.discards;
+  if (hole.length !== kept) throw new RangeError(`${variant} plays with ${kept} cards in the hand, got ${hole.length}`);
+  return bestHand(hole, board, spec.fromHole);
 }

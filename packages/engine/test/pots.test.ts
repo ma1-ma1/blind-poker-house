@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { buildPots, splitPot, type Contribution } from '../src/index.js';
+import { buildPots, splitByResults, splitPot, type Contribution } from '../src/index.js';
 
 const live = (seat: number, amount: number): Contribution => ({ seat, amount, folded: false });
 const out = (seat: number, amount: number): Contribution => ({ seat, amount, folded: true });
@@ -136,5 +136,68 @@ describe('input checks', () => {
     expect(() => splitPot(10, [3], [1, 2])).toThrow();
     expect(() => splitPot(10, [1, 1], [1, 2])).toThrow();
     expect(() => splitPot(-1, [1], [1, 2])).toThrow();
+  });
+});
+
+describe('splitting one pot across two boards or two runs', () => {
+  // Seats 2, 5, 8, 9 with the button on 5: clockwise from the button 8, 9, 2, 5.
+  const closeness = [8, 9, 2, 5];
+
+  it('P7: pot 101, a different winner on each board: 51 to the one closer to the dealer', () => {
+    expect(splitByResults(101, [[5], [9]], closeness)).toEqual([
+      { seat: 9, amount: 51 },
+      { seat: 5, amount: 50 },
+    ]);
+  });
+
+  it('P8: pot 100, A takes the first board, A and B split the second: 75 and 25', () => {
+    expect(splitByResults(100, [[2], [2, 5]], closeness)).toEqual([
+      { seat: 2, amount: 75 },
+      { seat: 5, amount: 25 },
+    ]);
+  });
+
+  it('P9: pot 101, A and C split the first, B takes the second: 25, 25, 50 and the odd chip closest to the dealer', () => {
+    // A = 2, C = 5 on the first board; B = 9 on the second. Closest of the three to the dealer: 9.
+    expect(splitByResults(101, [[2, 5], [9]], closeness)).toEqual([
+      { seat: 9, amount: 51 },
+      { seat: 2, amount: 25 },
+      { seat: 5, amount: 25 },
+    ]);
+    // The same with the odd chip landing on a player who won only a quarter.
+    expect(splitByResults(101, [[8, 5], [2]], closeness)).toEqual([
+      { seat: 8, amount: 26 },
+      { seat: 2, amount: 50 },
+      { seat: 5, amount: 25 },
+    ]);
+  });
+
+  it('P11: one hand takes both boards and the whole pot', () => {
+    expect(splitByResults(101, [[2], [2]], closeness)).toEqual([{ seat: 2, amount: 101 }]);
+  });
+
+  it('a single result is the ordinary split', () => {
+    expect(splitByResults(101, [[5, 2]], closeness)).toEqual(splitPot(101, [5, 2], closeness));
+  });
+
+  it('the shares always add up to the pot and the odd chips are fewer than the winners', () => {
+    const seats = [8, 9, 2, 5];
+    for (let amount = 0; amount <= 300; amount += 1) {
+      for (let a = 1; a < 16; a += 1) {
+        for (let b = 1; b < 16; b += 1) {
+          const first = seats.filter((_, i) => (a >> i) & 1);
+          const second = seats.filter((_, i) => (b >> i) & 1);
+          const shares = splitByResults(amount, [first, second], closeness);
+          expect(shares.reduce((sum, share) => sum + share.amount, 0)).toBe(amount);
+          expect(shares.map((share) => share.seat)).toEqual(closeness.filter((seat) => first.includes(seat) || second.includes(seat)));
+        }
+      }
+    }
+  });
+
+  it('refuses a result without winners or with a winner outside the order', () => {
+    expect(() => splitByResults(10, [], closeness)).toThrow();
+    expect(() => splitByResults(10, [[2], []], closeness)).toThrow();
+    expect(() => splitByResults(10, [[2], [4]], closeness)).toThrow();
   });
 });

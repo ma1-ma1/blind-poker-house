@@ -162,7 +162,7 @@ describe('B7: when nobody can bet any more, the streets come out by themselves',
     expect(state.result).not.toBeNull();
     expect(state.toAct).toBeNull();
     expect(state.street).toBe('river');
-    expect(state.board).toHaveLength(5);
+    expect(state.boards[0]).toHaveLength(5);
     expect(state.history.map((entry) => entry.type)).toEqual(['small-blind', 'big-blind', 'raise', 'call']);
   });
 
@@ -177,7 +177,7 @@ describe('B7: when nobody can bet any more, the streets come out by themselves',
       '1 fold',
     ]);
     expect(state.result).not.toBeNull();
-    expect(state.board).toHaveLength(5);
+    expect(state.boards[0]).toHaveLength(5);
     expect(new Set(state.history.map((entry) => entry.street))).toEqual(new Set(['preflop', 'flop']));
     expect(state.seats.find((seat) => seat.seat === 3)?.allIn).toBe(false);
   });
@@ -185,7 +185,7 @@ describe('B7: when nobody can bet any more, the streets come out by themselves',
   it('blinds that put both players all-in finish the hand at once', () => {
     const state = startHand(table({ players: [[1, 5], [2, 10]], button: 1 }));
     expect(state.toAct).toBeNull();
-    expect(state.board).toHaveLength(5);
+    expect(state.boards[0]).toHaveLength(5);
     expect(state.result?.returned).toEqual({ seat: 2, amount: 5 });
     expect(state.result?.pots.map(({ amount, contenders }) => ({ amount, contenders }))).toEqual([
       { amount: 10, contenders: [2, 1] },
@@ -206,10 +206,10 @@ describe('B8: everyone folds to one player', () => {
   it('he takes the pot without a showdown, no cards are shown', () => {
     const state = play(threeHanded(), ['3 raise 30', '1 fold', '2 fold']);
     expect(state.toAct).toBeNull();
-    expect(state.board).toEqual([]);
+    expect(state.boards).toEqual([[]]);
     expect(state.result).toMatchObject({ wonByFold: true, shown: [], hands: [], returned: { seat: 3, amount: 20 } });
     expect(state.result?.pots).toEqual([
-      { amount: 25, contenders: [3], winners: [3], shares: [{ seat: 3, amount: 25 }], showdown: false },
+      { amount: 25, contenders: [3], winners: [3], results: [[3]], shares: [{ seat: 3, amount: 25 }], showdown: false },
     ]);
     expect(bySeat(state.result?.net ?? [])).toEqual({ 1: -5, 2: -10, 3: 15 });
   });
@@ -222,7 +222,7 @@ describe('B8: everyone folds to one player', () => {
 
   it('a fold on the river keeps the cards closed', () => {
     const state = play(threeHanded(), ['3 call', '1 call', '2 check', ...checks(2, 1, 2, 3), '1 raise 50', '2 fold', '3 fold']);
-    expect(state.board).toHaveLength(5);
+    expect(state.boards[0]).toHaveLength(5);
     expect(state.result).toMatchObject({ wonByFold: true, shown: [], hands: [] });
     expect(bySeat(state.result?.net ?? [])).toEqual({ 1: 20, 2: -10, 3: -10 });
   });

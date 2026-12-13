@@ -90,14 +90,50 @@ export function buildPots(contributions: readonly Contribution[]): PotLayout {
  * The result follows the same order.
  */
 export function splitPot(amount: number, winners: readonly number[], closeness: readonly number[]): SeatAmount[] {
+  return splitByResults(amount, [winners], closeness);
+}
+
+/**
+ * Shares one pot that has several results: two boards, or two runs. Each
+ * result gets an equal part of the pot, shared equally among its winners.
+ * In whole chips, by the plan's formula: for winner counts w_1..w_k,
+ * D = k * w_1 * ... * w_k, a player's numerator is the sum over the results
+ * he won of the product of the other results' winner counts, and he gets
+ * floor(amount * numerator / D). The chips left over (fewer than the winners)
+ * go one each to the winners closest to the dealer, in `closeness` order.
+ */
+export function splitByResults(
+  amount: number,
+  results: ReadonlyArray<readonly number[]>,
+  closeness: readonly number[],
+): SeatAmount[] {
   assertChips(amount, 'pot');
-  if (winners.length === 0) throw new RangeError('a pot needs a winner');
-  if (new Set(winners).size !== winners.length) throw new RangeError('a winner is listed twice');
-  for (const seat of winners) {
-    if (!closeness.includes(seat)) throw new RangeError(`winner ${seat} is not in the seating order`);
+  if (results.length === 0) throw new RangeError('a pot needs at least one result');
+  for (const winners of results) {
+    if (winners.length === 0) throw new RangeError('every result needs a winner');
+    if (new Set(winners).size !== winners.length) throw new RangeError('a winner is listed twice');
+    for (const seat of winners) {
+      if (!closeness.includes(seat)) throw new RangeError(`winner ${seat} is not in the seating order`);
+    }
   }
-  const ordered = closeness.filter((seat) => winners.includes(seat));
-  const share = Math.floor(amount / ordered.length);
-  const oddChips = amount - share * ordered.length;
-  return ordered.map((seat, index) => ({ seat, amount: share + (index < oddChips ? 1 : 0) }));
+
+  const counts = results.map((winners) => winners.length);
+  const denominator = results.length * counts.reduce((product, count) => product * count, 1);
+  const ordered = closeness.filter((seat) => results.some((winners) => winners.includes(seat)));
+  const shares = ordered.map((seat) => {
+    const numerator = results.reduce(
+      (sum, winners, r) =>
+        winners.includes(seat) ? sum + counts.reduce((product, count, j) => (j === r ? product : product * count), 1) : sum,
+      0,
+    );
+    return { seat, amount: Math.floor((amount * numerator) / denominator) };
+  });
+
+  let oddChips = amount - shares.reduce((sum, share) => sum + share.amount, 0);
+  for (const share of shares) {
+    if (oddChips === 0) break;
+    share.amount += 1;
+    oddChips -= 1;
+  }
+  return shares;
 }
