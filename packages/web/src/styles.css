@@ -43,3 +43,11 @@ body {
 .status-offline {
   color: #e08a7a;
 }
+
+.stub-link {
+  margin-top: 1.5rem;
+}
+
+.stub-link a {
+  color: #9fd8b1;
+}

@@ -33,6 +33,9 @@ export function App() {
       <h1>Blind Poker House</h1>
       <p>Стол ещё строится. Играть пока нельзя.</p>
       <p className={`status status-${state}`}>{STATE_TEXT[state]}</p>
+      <p className="stub-link">
+        <a href="/verify">Проверить файл раскрытия стола</a>
+      </p>
     </main>
   );
 }

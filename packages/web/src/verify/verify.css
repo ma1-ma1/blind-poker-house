@@ -1,0 +1,385 @@
+/* The verification page. Mobile first: one column, wider gaps on a laptop. */
+
+.verify {
+  --muted: #a9b8ad;
+  --line: #24382c;
+  --panel: #16251c;
+  --ok: #6fd08c;
+  --bad: #e08a7a;
+  --mono: ui-monospace, 'SF Mono', Menlo, Consolas, monospace;
+
+  box-sizing: border-box;
+  max-width: 46rem;
+  margin: 0 auto;
+  padding: max(1rem, env(safe-area-inset-top)) max(1rem, env(safe-area-inset-right)) 3rem
+    max(1rem, env(safe-area-inset-left));
+  line-height: 1.45;
+}
+
+.verify *,
+.verify *::before,
+.verify *::after {
+  box-sizing: inherit;
+}
+
+.verify a {
+  color: #9fd8b1;
+}
+
+.verify .brand {
+  color: var(--muted);
+  font-size: 0.875rem;
+  text-decoration: none;
+}
+
+.verify h1 {
+  margin: 0.25rem 0 0.5rem;
+  font-size: 1.75rem;
+}
+
+.verify .lead,
+.verify .privacy,
+.verify .muted {
+  color: var(--muted);
+}
+
+.verify .lead {
+  margin: 0 0 1rem;
+}
+
+/* Choosing a file */
+
+.drop {
+  border: 2px dashed var(--line);
+  border-radius: 0.75rem;
+  padding: 1rem;
+  background: var(--panel);
+  transition: border-color 0.15s, background 0.15s;
+}
+
+.drop-active {
+  border-color: var(--ok);
+  background: #1b3324;
+}
+
+.drop-hint {
+  display: none;
+  margin: 0 0 0.75rem;
+  text-align: center;
+  color: var(--muted);
+}
+
+/* Dragging a file only makes sense with a mouse. */
+@media (hover: hover) and (pointer: fine) {
+  .drop-hint {
+    display: block;
+  }
+}
+
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+}
+
+.actions button {
+  flex: 1 1 10rem;
+  min-height: 3rem;
+  border: 1px solid #3c5a47;
+  border-radius: 0.6rem;
+  padding: 0.6rem 1rem;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.actions button.primary {
+  border-color: transparent;
+  background: #2f7d4b;
+}
+
+.actions button:focus-visible,
+.hand summary:focus-visible {
+  outline: 2px solid var(--ok);
+  outline-offset: 2px;
+}
+
+.privacy {
+  margin: 0.75rem 0 1.5rem;
+  font-size: 0.875rem;
+}
+
+/* The result */
+
+.result {
+  scroll-margin-top: 1rem;
+}
+
+.checking,
+.source {
+  margin: 0 0 0.5rem;
+  color: var(--muted);
+  font-size: 0.875rem;
+  overflow-wrap: anywhere;
+}
+
+.summary {
+  border-radius: 0.75rem;
+  padding: 0.9rem 1rem;
+  border: 1px solid;
+}
+
+.summary h2 {
+  display: flex;
+  gap: 0.5rem;
+  margin: 0 0 0.25rem;
+  font-size: 1.25rem;
+}
+
+.summary p {
+  margin: 0.25rem 0 0;
+  overflow-wrap: anywhere;
+}
+
+.summary-ok {
+  border-color: #2f7d4b;
+  background: #15301f;
+}
+
+.summary-ok .mark {
+  color: var(--ok);
+}
+
+.summary-bad {
+  border-color: #8a4a3f;
+  background: #2e1b18;
+}
+
+.summary-bad .mark {
+  color: var(--bad);
+}
+
+.tap-hint {
+  margin: 1rem 0 0.5rem;
+  color: var(--muted);
+  font-size: 0.875rem;
+}
+
+.hands {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 0.5rem;
+}
+
+.hand {
+  border: 1px solid var(--line);
+  border-radius: 0.6rem;
+  background: var(--panel);
+}
+
+.hand-bad {
+  border-color: #8a4a3f;
+}
+
+.hand summary {
+  position: relative;
+  display: block;
+  padding: 0.75rem 2.2rem 0.75rem 0.9rem;
+  cursor: pointer;
+  list-style: none;
+}
+
+.hand summary::-webkit-details-marker {
+  display: none;
+}
+
+.hand-line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0.25rem 0.6rem;
+}
+
+.hand summary::after {
+  content: '▸';
+  position: absolute;
+  top: 0.75rem;
+  right: 0.9rem;
+  color: var(--muted);
+}
+
+.hand details[open] summary::after {
+  content: '▾';
+}
+
+.hand-ok .mark,
+.hand-ok .hand-status {
+  color: var(--ok);
+}
+
+.hand-bad .mark,
+.hand-bad .hand-status {
+  color: var(--bad);
+}
+
+.hand-title {
+  font-weight: 700;
+}
+
+.badge {
+  border: 1px solid #8a7a3f;
+  border-radius: 999px;
+  padding: 0 0.5rem;
+  color: #e2cf8a;
+  font-size: 0.8rem;
+}
+
+.reasons {
+  display: block;
+  margin-top: 0.4rem;
+}
+
+.reason {
+  display: block;
+  padding-left: 1.4rem;
+  color: #f0b3a8;
+  overflow-wrap: anywhere;
+}
+
+/* Details of a hand */
+
+.details {
+  border-top: 1px solid var(--line);
+  padding: 0.25rem 0.9rem 0.9rem;
+}
+
+.details h3 {
+  margin: 1rem 0 0.4rem;
+  font-size: 0.8rem;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--muted);
+}
+
+.facts {
+  margin: 0.6rem 0 0;
+  padding-left: 1.1rem;
+}
+
+.note {
+  margin: 0.4rem 0 0;
+  font-size: 0.875rem;
+}
+
+.seats {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(15rem, 1fr));
+  gap: 0.5rem;
+}
+
+.seat {
+  border: 1px solid var(--line);
+  border-radius: 0.5rem;
+  padding: 0.5rem 0.6rem;
+}
+
+.seat-head {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 0 0.5rem;
+  margin-bottom: 0.35rem;
+  font-size: 0.875rem;
+}
+
+.board {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.35rem 0.6rem;
+  margin: 0.35rem 0;
+}
+
+.board-title {
+  min-width: 4.5rem;
+  font-size: 0.875rem;
+}
+
+.cards {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 0.25rem;
+}
+
+.card {
+  display: inline-block;
+  min-width: 2.2rem;
+  border-radius: 0.3rem;
+  padding: 0.15rem 0.25rem;
+  background: #f4f1ea;
+  color: #1a1a1a;
+  font-weight: 700;
+  text-align: center;
+  white-space: nowrap;
+}
+
+.card-red {
+  color: #c62828;
+}
+
+.cards-small .card {
+  min-width: 2rem;
+  padding: 0.05rem 0.2rem;
+  font-size: 0.8rem;
+}
+
+.voided {
+  border-left: 3px solid #8a7a3f;
+  padding-left: 0.6rem;
+  margin-bottom: 0.75rem;
+}
+
+.voided p {
+  margin: 0 0 0.25rem;
+}
+
+.values {
+  margin: 0;
+}
+
+.values div {
+  padding: 0.3rem 0;
+  border-bottom: 1px solid var(--line);
+}
+
+.values dt {
+  color: var(--muted);
+  font-size: 0.8rem;
+}
+
+.values dd {
+  margin: 0;
+  font-family: var(--mono);
+  font-size: 0.8rem;
+  word-break: break-all;
+}
+
+@media (min-width: 48rem) {
+  .verify {
+    padding-top: 2.5rem;
+  }
+
+  .verify h1 {
+    font-size: 2.1rem;
+  }
+
+  .values div {
+    display: grid;
+    grid-template-columns: 12rem 1fr;
+    gap: 1rem;
+  }
+}
