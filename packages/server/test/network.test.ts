@@ -115,7 +115,7 @@ describe('three program clients over the network', () => {
 
 describe('the fairness protocol over the network', () => {
   it('D9: a player who does not reveal his key is put away, the attempt is voided, the hand is dealt again without him', async () => {
-    running = await startServer({ timing: { keyWindowMs: 300, turnMs: 60_000, pauseMs: 0 } });
+    running = await startServer({ timing: { keyWindowMs: 300, turnMs: 60_000, pauseMs: 0, runoutStepMs: 0 } });
     const { tableId, clients } = await openTable(
       running.base,
       { nick: 'Alice', pin: '1111', seat: 1, buyIn: 500 },
@@ -145,7 +145,7 @@ describe('the fairness protocol over the network', () => {
   });
 
   it('D10: a client whose commitment came too late gets cards and marks the hand', async () => {
-    running = await startServer({ timing: { keyWindowMs: 300, turnMs: 60_000, pauseMs: 0 } });
+    running = await startServer({ timing: { keyWindowMs: 300, turnMs: 60_000, pauseMs: 0, runoutStepMs: 0 } });
     const { clients } = await openTable(
       running.base,
       { nick: 'Alice', pin: '1111', seat: 1, buyIn: 500 },
@@ -164,7 +164,7 @@ describe('the fairness protocol over the network', () => {
   });
 
   it('three attempts with no key at all pause the table; a player coming back lifts the pause', async () => {
-    running = await startServer({ timing: { keyWindowMs: 100, turnMs: 60_000, pauseMs: 0 } });
+    running = await startServer({ timing: { keyWindowMs: 100, turnMs: 60_000, pauseMs: 0, runoutStepMs: 0 } });
     const { clients } = await openTable(
       running.base,
       { nick: 'Alice', pin: '1111', seat: 1, buyIn: 500 },

@@ -14,7 +14,7 @@ export async function startServer(options: Partial<AppOptions> = {}): Promise<Ru
   const app = await buildApp({
     dbPath: ':memory:',
     ownerCode: OWNER,
-    timing: { keyWindowMs: 1000, turnMs: 60_000, pauseMs: 0 },
+    timing: { keyWindowMs: 1000, turnMs: 60_000, pauseMs: 0, runoutStepMs: 0 },
     ...options,
   });
   await app.listen({ port: 0, host: '127.0.0.1' });

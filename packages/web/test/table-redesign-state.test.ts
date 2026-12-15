@@ -323,8 +323,10 @@ describe('the sounds', () => {
     expect(play(base, acted('bet'))).toEqual(['chips']);
     expect(play(base, acted('fold'))).toEqual(['fold']);
     expect(play(base, view({ hand: { ...turnOf(6), boards: [['2h', '3h', '4h']] } }))).toEqual(['street']);
-    const ending = view({ hand: { ...done(), phase: 'betting', result: null } });
-    expect(play(ending, view({ hand: done() }))).toEqual(['win']);
+    // A hand that ends on the river: the pot sounds at once; after an all-in run-out the screen plays it at the end of the show.
+    const onRiver = done({ history: [...done().history, { street: 'river', seat: 4, type: 'check', amount: 0, to: 0, allIn: false }] });
+    expect(play(view({ hand: { ...onRiver, phase: 'betting', result: null } }), view({ hand: onRiver }))).toEqual(['win']);
+    expect(play(view({ hand: { ...done(), phase: 'betting', result: null } }), view({ hand: done() }))).toEqual([]);
     expect(play(view({ hand: done() }), view({ hand: done() }))).toEqual([]);
     expect(tableSounds(null, view(), quiet)).toEqual([]);
   });

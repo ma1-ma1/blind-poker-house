@@ -39,6 +39,10 @@ import {
   rebuyPanel,
   rebuyRequests,
   resultRows,
+  RUNOUT_STEP_MS,
+  runoutPlan,
+  runoutSeats,
+  runoutStatus,
   RIT_WORDS,
   SOUND_WORDS,
   soundsFor,
@@ -59,6 +63,8 @@ import {
   voteOptions,
   waitingForPlayers,
   type Prefs,
+  type RunoutSeat,
+  type RunoutStep,
   type SoundMode,
   type Reaction,
   type SeatModel,
@@ -228,7 +234,15 @@ function TableScreen({ tableId, session, onSignedOut }: { tableId: string; sessi
   const connection = useRef<TableConnection | null>(null);
 
   const view = state?.view ?? null;
-  const zone: ZoneKind = view === null ? 'wait' : bottomZone(view);
+  // When the hand ended, by this screen's clock: the countdown to the next one, and the show of an all-in run-out.
+  if (view?.hand?.phase === 'complete' && ended.current?.handNo !== view.hand.handNo) ended.current = { handNo: view.hand.handNo, at: now };
+  const sinceEnd = ended.current !== null && ended.current.handNo === view?.hand?.handNo ? now - ended.current.at : 0;
+  const plan = view === null ? null : runoutPlan(view.hand);
+  const stepMs = view?.config.runoutStepMs ?? RUNOUT_STEP_MS;
+  const showStep = plan !== null ? Math.floor(sinceEnd / Math.max(1, stepMs)) : -1;
+  const showing = plan !== null && stepMs > 0 && showStep >= 0 && showStep < plan.length;
+  const showMs = plan === null ? 0 : plan.length * stepMs;
+  const zone: ZoneKind = view === null ? 'wait' : showing ? 'runout' : bottomZone(view);
   const chatOpen = sheet === 'chat';
   const newest = view?.chat.at(-1)?.seq ?? 0;
 
@@ -275,8 +289,6 @@ function TableScreen({ tableId, session, onSignedOut }: { tableId: string; sessi
   const handNo = view?.hand?.handNo ?? 0;
   useEffect(() => setPicked(null), [handNo, zone]);
 
-  // When the hand ended, by this screen's clock: the countdown to the next one.
-  if (view?.hand?.phase === 'complete' && ended.current?.handNo !== view.hand.handNo) ended.current = { handNo: view.hand.handNo, at: now };
 
   // The table closed: its summary opens by itself, once.
   const closed = view?.closed != null;
@@ -321,6 +333,18 @@ function TableScreen({ tableId, session, onSignedOut }: { tableId: string; sessi
     if (crossedWarning(lastSeconds.current, myTurnSeconds)) for (const one of soundsFor(['warn'], prefs.sound)) playSound(one.name, one.volume);
     lastSeconds.current = myTurnSeconds;
   }, [myTurnSeconds, prefs.sound]);
+
+  // The show of a run-out: a card sound each street, the pot at its end.
+  const lastStep = useRef(-1);
+  const shownStep = plan === null ? -1 : Math.min(showStep, plan.length);
+  useEffect(() => {
+    if (shownStep > lastStep.current && lastStep.current >= 0 && plan !== null) {
+      const name = shownStep >= plan.length ? 'win' : 'street';
+      for (const one of soundsFor([name], prefs.sound)) playSound(one.name, one.volume);
+    }
+    lastStep.current = shownStep;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [shownStep]);
 
   // Run it twice by my setting: the answer goes by itself, once a hand.
   const answered = useRef(0);
@@ -367,7 +391,6 @@ function TableScreen({ tableId, session, onSignedOut }: { tableId: string; sessi
 
   const elapsed = state === null ? 0 : now - state.receivedAt;
   const unread = view === null || chatOpen || laptop ? 0 : chatUnread(view, seen);
-  const sinceEnd = ended.current !== null && ended.current.handNo === view?.hand?.handNo ? now - ended.current.at : 0;
   const mark = view?.hand != null && state !== null ? (state.marks[view.hand.handNo] ?? null) : null;
   const toggle = (next: Sheet) => setSheet((open) => (open === next ? 'none' : next));
 
@@ -403,12 +426,14 @@ function TableScreen({ tableId, session, onSignedOut }: { tableId: string; sessi
             picking={zone === 'discard'}
             picked={picked}
             onPick={setPicked}
+            runout={showing && plan !== null ? { step: plan[showStep] as RunoutStep, seats: runoutSeats(view, showStep, state.equity) } : null}
           />
           <Zone
             view={view}
             zone={zone}
             elapsed={elapsed}
-            sinceEnd={sinceEnd}
+            sinceEnd={sinceEnd - showMs}
+            runoutStep={showStep}
             send={send}
             raising={raising}
             onRaise={setRaising}
@@ -652,6 +677,7 @@ function Felt({
   picking,
   picked,
   onPick,
+  runout,
 }: {
   view: TableView;
   elapsed: number;
@@ -661,6 +687,7 @@ function Felt({
   picking: boolean;
   picked: string | null;
   onPick: (card: string) => void;
+  runout: { step: RunoutStep; seats: Record<number, RunoutSeat> } | null;
 }) {
   const seats = seatModels(view);
   const phone = tableSpots(seats.length, 'phone');
@@ -671,7 +698,7 @@ function Felt({
   const marks = showdownMarks(view);
   const share = turnShare(view, elapsed);
   const urgent = isUrgent(turnSecondsLeft(view, elapsed));
-  const rows = hand === null ? [] : boardRows(hand);
+  const rows = hand === null ? [] : runout !== null ? runout.step.rows : boardRows(hand);
   const pot = hand === null ? 0 : potAmount(hand);
   const ref = useRef<HTMLElement>(null);
   // Hand names on a crowded table give way, measured after every render and on every resize.
@@ -706,7 +733,10 @@ function Felt({
                 row.cards[k] !== undefined ? (
                   <Card key={k} card={row.cards[k] as string} size={rows.length > 1 ? 'board2' : 'board'} />
                 ) : (
-                  <span key={k} className={`slot card-${rows.length > 1 ? 'board2' : 'board'}`} />
+                  <span
+                    key={k}
+                    className={`slot card-${rows.length > 1 ? 'board2' : 'board'} ${runout !== null && k < row.cards.length + (runout.step.coming[r] ?? 0) ? 'slot-next' : ''}`}
+                  />
                 ),
               )}
             </div>
@@ -722,7 +752,8 @@ function Felt({
           laptop={laptop[k] as Spot}
           side={side[k] as Spot}
           action={actions[seat.seat]}
-          mark={marks[seat.seat]}
+          mark={runout !== null ? undefined : marks[seat.seat]}
+          runout={runout?.seats[seat.seat]}
           share={seat.toAct ? share : null}
           urgent={seat.me && seat.toAct && urgent}
           reaction={reactions.find((reaction) => reaction.seat === seat.seat)?.emoji}
@@ -737,9 +768,9 @@ function Felt({
   );
 }
 
-/** What hand names must not cover. */
+/** What hand names must not cover; my cards after my Fold do not count, the names of the hands still in matter more. */
 const NAME_OBSTACLES =
-  '.plate, .free, .board .card, .board .slot, .pot:not(.pot-none), .mine .card, .shown .card, .backs .back, .bet, .say, .gain, .dealer, .eq';
+  '.plate, .free, .board .card, .board .slot, .pot:not(.pot-none), .mine:not(.mine-folded) .card, .shown .card, .backs .back, .bet, .say, .gain, .dealer, .eq';
 
 function fitNames(table: HTMLElement) {
   const tags = [...table.querySelectorAll<HTMLElement>('.tags .tag')];
@@ -772,6 +803,7 @@ function Seat({
   mark,
   share,
   urgent,
+  runout,
   reaction,
   canSit,
   onSit,
@@ -788,6 +820,7 @@ function Seat({
   mark: SeatShowdown | undefined;
   share: number | null;
   urgent: boolean;
+  runout: RunoutSeat | undefined;
   reaction: string | undefined;
   canSit: boolean;
   onSit: (seat: number) => void;
@@ -826,13 +859,13 @@ function Seat({
   const off = model.folded || model.away || (!model.inHand && hand !== null && !complete);
   const plateClass = ['plate', off && 'plate-off', share !== null && 'plate-turn', won && 'plate-win', !model.connected && 'plate-gone'].filter(Boolean).join(' ');
   const mine = model.me && model.cards !== null;
-  const tags = model.me ? myHandTags(view) : (mark?.tags.map((tag) => tag.text) ?? []);
+  const tags = runout !== undefined ? runout.tags : model.me ? myHandTags(view) : (mark?.tags.map((tag) => tag.text) ?? []);
   const tagInfo = mark?.tags ?? [];
   const lit = mark?.lit ?? [];
   const lift = (card: string) => (!complete || !won ? '' : lit.includes(card) ? 'card-up' : 'card-dim');
   const say = model.bet === 0 && action !== undefined && action !== 'Fold' && !complete ? action : null;
   return (
-    <div className={`${place} ${model.me ? 'seat-me' : ''}`} style={style} data-seat={model.seat}>
+    <div className={`${place} ${model.me ? 'seat-me' : ''} ${runout?.percent != null ? 'seat-eq' : ''}`} style={style} data-seat={model.seat}>
       {mine && <MyCards view={view} model={model} lift={lift} picking={picking} picked={picked} onPick={onPick} />}
       {!model.me && model.cards !== null && (
         <div className="shown">
@@ -853,7 +886,7 @@ function Seat({
           {plateLine(model)}
           {model.host && <span className="plate-host" title="Хост"> ★</span>}
         </b>
-        <i>{model.allIn && !complete ? 'All-in' : chips(model.stack)}</i>
+        <i>{runout !== undefined ? (model.allIn ? 'All-in' : chips(runout.stack)) : model.allIn && !complete ? 'All-in' : chips(model.stack)}</i>
         {share !== null && (
           <span className={`timebar ${urgent ? 'timebar-urgent' : ''}`}>
             <span style={{ width: `${Math.round(share * 100)}%` }} />
@@ -873,6 +906,7 @@ function Seat({
           })}
         </div>
       )}
+      {runout?.percent != null && <span className={`eq ${runout.leader ? 'eq-lead' : ''}`}>{runout.percent}%</span>}
       {model.bet > 0 && <span className="bet">{chips(model.bet)}</span>}
       {say !== null && <span className="say">{say}</span>}
       {won && complete && <span className="gain">+{chips(mark?.gain ?? 0)}</span>}
@@ -990,11 +1024,13 @@ function Zone({
   onLog,
   onClosed,
   awayBy,
+  runoutStep,
 }: {
   view: TableView;
   zone: ZoneKind;
   elapsed: number;
   sinceEnd: number;
+  runoutStep: number;
   send: Send;
   awayBy: 'turns' | 'key' | null;
   raising: boolean;
@@ -1043,6 +1079,17 @@ function Zone({
       <footer className="zone zone-whole" aria-label="Выбор игры">
         {sideCards}
         <ChoicePanel view={view} send={send} elapsed={elapsed} />
+      </footer>
+    );
+  }
+  if (zone === 'runout') {
+    const status = runoutStatus(view, runoutStep);
+    return (
+      <footer className="zone" aria-label="Олл-ин">
+        {sideCards}
+        <StatusRow text={status.text} right={status.right} />
+        {canReact(view) ? <Reactions send={send} /> : <div className="acts acts-empty" />}
+        {bottom}
       </footer>
     );
   }

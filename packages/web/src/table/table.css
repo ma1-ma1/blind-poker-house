@@ -955,6 +955,11 @@
   top: calc(var(--plate-h) / -2 - 20px);
 }
 
+/* During the all-in show their percent is above the plate: the name goes beside it, as on the mock-up (stage D2). */
+.seat-eq:where(.spot-LH, .spot-RH) .tags {
+  top: calc(var(--plate-h) / -2 + 13px);
+}
+
 .seat-me .tags {
   top: auto;
   bottom: calc(var(--plate-h) / 2 + clamp(62px, 13.6cqh, 82px) + 16px);
@@ -3122,5 +3127,112 @@
     left: auto;
     right: 12px;
     width: 280px;
+  }
+}
+
+/* ------------------------------------------------ stage D2: the run-out */
+
+.eq {
+  position: absolute;
+  z-index: 5;
+  top: calc(var(--plate-h) / -2 - 32px);
+  left: calc(var(--plate-w) / 2 - 22px);
+  height: 26px;
+  padding: 0 10px;
+  border-radius: 13px;
+  background: #0e0f12;
+  color: #fff;
+  font-size: 15px;
+  line-height: 26px;
+  font-weight: 800;
+  white-space: nowrap;
+}
+
+.ph-r .eq {
+  left: auto;
+  right: calc(var(--plate-w) / 2 - 22px);
+}
+
+.seat-me .eq {
+  top: auto;
+  right: auto;
+  bottom: calc(var(--plate-h) / 2 + 30px);
+  left: calc(var(--plate-w) / 2 - 13px);
+}
+
+.eq-lead {
+  color: var(--green);
+}
+
+.slot-next {
+  border: 2px dashed rgba(255, 255, 255, 0.35);
+  border-radius: calc(var(--h) * 0.085);
+}
+
+/* The button does not matter once the betting is over: it gives its corner to the percent. */
+.seat-eq .dealer {
+  visibility: hidden;
+}
+
+@media (max-height: 740px) and (orientation: portrait) {
+  .eq {
+    top: calc(var(--plate-h) / -2 - 26px);
+    height: 22px;
+    padding: 0 8px;
+    font-size: 13px;
+    line-height: 22px;
+  }
+
+  /* On a short phone the side seats come down beside my cards: my percent goes inside my plate, on the right. */
+  .seat-me .eq {
+    top: -11px;
+    bottom: auto;
+    left: auto;
+    right: calc(var(--plate-w) / -2 + 8px);
+  }
+}
+
+@media (min-width: 900px) and (min-height: 560px) {
+  .lside-right .eq {
+    left: auto;
+    right: calc(var(--plate-w) / 2 - 22px);
+  }
+
+  .lside-left .eq,
+  .lside-top .eq,
+  .lside-bottom .eq {
+    left: calc(var(--plate-w) / 2 - 22px);
+    right: auto;
+  }
+
+  /* On the laptop my hand's name is beside my cards: my percent goes inside my plate, on the right. */
+  .seat-me .eq {
+    top: -13px;
+    bottom: auto;
+    left: auto;
+    right: calc(var(--plate-w) / -2 + 10px);
+  }
+}
+
+@media (max-height: 512px) and (orientation: landscape) {
+  /* On the side there is no room around the plates: the percent sits inside the plate, on the right. */
+  .eq,
+  .sside-left .eq,
+  .sside-right .eq,
+  .sside-top .eq,
+  .sside-bottom .eq,
+  .seat-me .eq {
+    top: -10px;
+    bottom: auto;
+    left: auto;
+    right: calc(var(--plate-w) / -2 + 5px);
+    height: 20px;
+    padding: 0 7px;
+    font-size: 12px;
+    line-height: 20px;
+  }
+
+  .seat-eq .plate {
+    padding-right: 46px;
   }
 }

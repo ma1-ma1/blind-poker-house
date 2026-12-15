@@ -29,6 +29,9 @@ import {
   type TableConfigInput,
   type TableState,
   type VariantId,
+  runoutEquity,
+  runoutSteps,
+  type HandState,
 } from '@bph/engine';
 import { checkPin, hashPin, PIN_PATTERN } from './pin.js';
 import type { Store } from './store.js';
@@ -46,6 +49,8 @@ export interface Timing {
   hostAwayMs: number;
   /** A new table closes by itself after this long with nothing happening. */
   idleMs: number;
+  /** One step of the show of an all-in run-out; the next hand waits for the show. */
+  runoutStepMs: number;
 }
 
 /**
@@ -62,6 +67,7 @@ export const DEFAULT_TIMING: Timing = {
   rebuyMs: 10_000,
   hostAwayMs: 120_000,
   idleMs: 30 * 60_000,
+  runoutStepMs: 1200,
 };
 
 export const PIN_TRIES = 5;
@@ -116,6 +122,8 @@ function randomId(random: (bytes: number) => Buffer, length: number): string {
 class TableRunner {
   state: TableState;
   readonly peers = new Map<string, Peer>();
+  /** The shares of the last all-in run-out, for whoever comes in during the show. */
+  private equity: { handNo: number; text: string } | null = null;
   private timer: NodeJS.Timeout | null = null;
   private hostTimer: NodeJS.Timeout | null = null;
 
@@ -141,6 +149,7 @@ class TableRunner {
       this.hub.store.append(this.tableId, firstSeq, result.events);
       alongside?.();
     });
+    const before = this.state.hand;
     let next = this.state;
     for (const event of result.events) next = apply(next, event);
     this.state = next;
@@ -151,7 +160,33 @@ class TableRunner {
     this.broadcast();
     this.schedule();
     this.watchHost();
+    const hand = this.state.hand;
+    if (hand !== null && hand.state.phase === 'complete' && (before?.handNo !== hand.handNo || before.state.phase !== 'complete')) this.sendEquity(hand.handNo, hand.state);
     return result;
+  }
+
+  /**
+   * An all-in hand that ran out: everyone's share of the pot at each step of the show.
+   * After the view has gone out, so the hand is never held up; not journaled. By now
+   * every card it uses is turned up on the table.
+   */
+  private sendEquity(handNo: number, state: HandState): void {
+    if (runoutSteps(state) === 0) return;
+    setImmediate(() => {
+      try {
+        const steps = runoutEquity(state, this.hub.random(4).readUInt32BE(0));
+        const text = JSON.stringify({ type: 'equity', handNo, steps: steps.map((step) => Object.fromEntries(step.map(({ seat, percent }) => [seat, percent]))) });
+        this.equity = { handNo, text };
+        for (const peer of this.peers.values()) peer.send(text);
+      } catch (error) {
+        this.hub.log(`table ${this.tableId}: equity failed`, error);
+      }
+    });
+  }
+
+  /** Who comes in during a show gets its shares too. */
+  sendLastEquity(playerId: string): void {
+    if (this.equity !== null && this.equity.handNo === this.state.hand?.handNo) this.peers.get(playerId)?.send(this.equity.text);
   }
 
   /** The host out of touch for a while: his right goes to the next player in touch. */
@@ -407,6 +442,7 @@ export class TableHub {
     runner.peers.set(playerId, peer);
     const result = runner.handle({ type: 'connected', playerId });
     if (!result.ok || result.events.length === 0) runner.broadcast();
+    runner.sendLastEquity(playerId);
     // The creator of the table is back: his right comes back to him.
     if (playerId === runner.state.hostId) runner.handle({ type: 'host-online', playerId });
     runner.watchHost();

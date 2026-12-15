@@ -10,7 +10,7 @@ import { Store } from '../src/store.js';
 import { ProgramClient, post } from './client.js';
 import { OWNER, openTable, startServer, type Running } from './helpers.js';
 
-const FAST = { keyWindowMs: 1000, turnMs: 60_000, pauseMs: 0, choiceMs: 60_000, discardMs: 60_000, runItTwiceMs: 60_000, rebuyMs: 300, hostAwayMs: 400 };
+const FAST = { keyWindowMs: 1000, turnMs: 60_000, pauseMs: 0, runoutStepMs: 0, choiceMs: 60_000, discardMs: 60_000, runItTwiceMs: 60_000, rebuyMs: 300, hostAwayMs: 400 };
 
 let running: Running | null = null;
 afterEach(async () => {

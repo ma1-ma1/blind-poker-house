@@ -23,6 +23,7 @@ export const CONFIG: TableConfigInput = {
   keyWindowMs: 2000,
   turnMs: 25000,
   pauseMs: 0,
+  runoutStepMs: 0,
 };
 
 export const hex = (seed: string): string => createHash('sha256').update(seed).digest('hex');

@@ -11,7 +11,7 @@ afterEach(async () => {
   running = undefined;
 });
 
-const FAST = { keyWindowMs: 1000, turnMs: 60_000, pauseMs: 0, choiceMs: 60_000, discardMs: 60_000, runItTwiceMs: 60_000 };
+const FAST = { keyWindowMs: 1000, turnMs: 60_000, pauseMs: 0, runoutStepMs: 0, choiceMs: 60_000, discardMs: 60_000, runItTwiceMs: 60_000 };
 const SHARED = { preflop: 0, flop: 3, turn: 4 } as const;
 
 /** What is wrong with a frame: cards beyond mine, the boards so far, the second run and the hands turned up. */

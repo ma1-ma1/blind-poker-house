@@ -15,3 +15,4 @@ export * from './equity.js';
 export * from './luck.js';
 export * from './table.js';
 export * from './log.js';
+export * from './runout.js';

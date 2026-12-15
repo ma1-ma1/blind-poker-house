@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { ProgramClient } from './client.js';
 import { openTable, startServer, type Running } from './helpers.js';
 
-const FAST = { keyWindowMs: 1000, turnMs: 60_000, pauseMs: 0, rebuyMs: 0, hostAwayMs: 600_000 };
+const FAST = { keyWindowMs: 1000, turnMs: 60_000, pauseMs: 0, runoutStepMs: 0, rebuyMs: 0, hostAwayMs: 600_000 };
 
 let running: Running | null = null;
 afterEach(async () => {

@@ -20,7 +20,7 @@ function must<T>(value: T | undefined): T {
 }
 
 async function start(dbPath: string, pauseMs = 0): Promise<Running> {
-  const server = await startServer({ dbPath, timing: { keyWindowMs: 500, turnMs: 60_000, pauseMs } });
+  const server = await startServer({ dbPath, timing: { keyWindowMs: 500, turnMs: 60_000, pauseMs, runoutStepMs: 0 } });
   servers.push(server);
   return server;
 }

@@ -931,7 +931,7 @@ export function nextHandSeconds(view: TableView, sinceEndMs: number): number | n
   return left > 0 ? left : null;
 }
 
-export type ZoneKind = 'closed' | 'turn' | 'discard' | 'rit' | 'choice' | 'away' | 'rebuy' | 'requests' | 'show' | 'result' | 'wait';
+export type ZoneKind = 'closed' | 'turn' | 'discard' | 'rit' | 'choice' | 'away' | 'rebuy' | 'requests' | 'show' | 'result' | 'wait' | 'runout';
 
 /** Which panel the bottom zone holds: one at a time, always in the same place. */
 export function bottomZone(view: TableView): ZoneKind {
@@ -1185,7 +1185,8 @@ export function tableSounds(before: TableView | null, after: TableView, context:
     }
     const cards = (hand: HandView): number => hand.boards.reduce((sum, board) => sum + board.length, 0) + (hand.secondRun?.length ?? 0);
     if (cards(now) > cards(was)) add('street');
-    if (now.phase === 'complete' && was.phase !== 'complete' && now.result !== null && now.result.pots.length > 0) add('win');
+    // After an all-in run-out the pot is won at the end of the show: the screen plays it then.
+    if (now.phase === 'complete' && was.phase !== 'complete' && now.result !== null && now.result.pots.length > 0 && runoutPlan(now) === null) add('win');
   }
   const mine = (v: TableView) => actionPanel(v) !== null;
   if (mine(after) && !mine(before)) add('turn');
@@ -1254,4 +1255,118 @@ export function crowdedNames(names: readonly NameBox[], fixed: readonly Box[], t
     else hidden.add(name.key);
   }
   return hidden;
+}
+
+// ---------------------------------------------------------------------------
+// Stage D2: the all-in run-out, shown street by street with the shares
+// ---------------------------------------------------------------------------
+
+export const RUNOUT_STEP_MS = 1200;
+
+const STREET_ORDER = ['preflop', 'flop', 'turn', 'river'] as const;
+const SHOWN_AT: Record<(typeof STREET_ORDER)[number], number> = { preflop: 0, flop: 3, turn: 4, river: 5 };
+const STREET_WORDS: Record<number, string> = { 3: 'флоп', 4: 'тёрн', 5: 'ривер' };
+
+export interface RunoutStep {
+  /** The board rows as they stand at this step. */
+  rows: Array<{ label: string | null; cards: string[] }>;
+  /** Cards the next step adds on each row: their places are drawn dashed. */
+  coming: number[];
+  /** What comes next, in words: "флоп", "тёрн", "ривер"; null on the last step. */
+  next: string | null;
+}
+
+/**
+ * The steps of the show of an all-in hand, the same as the engine's
+ * (runoutCounts): the board when the betting closed, then each street of the
+ * first run, then each street of the second. Null when there is nothing to show.
+ */
+export function runoutPlan(hand: HandView | null): RunoutStep[] | null {
+  if (hand === null || hand.phase !== 'complete' || hand.result === null || hand.result.wonByFold) return null;
+  let last = hand.bombPot !== null ? 1 : 0;
+  for (const entry of hand.history) {
+    if (entry.type === 'ante' || entry.type === 'small-blind' || entry.type === 'big-blind') continue;
+    last = Math.max(last, STREET_ORDER.indexOf(entry.street));
+  }
+  if (hand.variant === 'pineapple') last = Math.max(last, 1);
+  if (last >= 3) return null;
+  const from = STREET_ORDER[last] as 'preflop' | 'flop' | 'turn';
+  const after = (street: 'preflop' | 'flop' | 'turn'): number[] => STREET_ORDER.slice(STREET_ORDER.indexOf(street) + 1).map((s) => SHOWN_AT[s]);
+  const first = [SHOWN_AT[from], ...after(from)];
+  const second = hand.secondRun === null ? [] : after(hand.runItTwice?.from ?? from);
+  const shared = SHOWN_AT[hand.runItTwice?.from ?? from];
+  const boards = hand.boards;
+  const steps: RunoutStep[] = [];
+  const counts = [...first.map((count) => ({ run: 1, count })), ...second.map((count) => ({ run: 2, count }))];
+  counts.forEach(({ run, count }, k) => {
+    const following = counts[k + 1];
+    let rows: RunoutStep['rows'];
+    let coming: number[];
+    if (hand.secondRun !== null) {
+      const one = run === 1 ? (boards[0] ?? []).slice(0, count) : (boards[0] ?? []);
+      const two = run === 1 ? hand.secondRun.slice(0, shared) : hand.secondRun.slice(0, count);
+      rows = [
+        { label: '1', cards: one },
+        { label: '2', cards: two },
+      ];
+      coming = following === undefined ? [0, 0] : following.run === 1 ? [following.count - count, 0] : [0, following.count - two.length];
+    } else {
+      rows = boards.map((board, b) => ({ label: boards.length > 1 ? String(b + 1) : null, cards: board.slice(0, count) }));
+      coming = boards.map(() => (following === undefined ? 0 : following.count - count));
+    }
+    steps.push({ rows, coming, next: following === undefined ? null : (STREET_WORDS[following.count] ?? null) });
+  });
+  return steps;
+}
+
+/** The names of a hand on the rows shown: "PAIR (K)", by board when there are two. */
+export function handTagsOn(variant: string, cards: readonly string[], rows: RunoutStep['rows']): string[] {
+  return rows.flatMap((row, k) => {
+    const best = bestFive(variant, cards, row.cards);
+    if (best === null) return [];
+    return [rows.length > 1 ? `${k + 1} · ${handTag(best.five)}` : handTag(best.five)];
+  });
+}
+
+export interface RunoutSeat {
+  /** Whole percent of the pot at this step, when the server has sent it. */
+  percent: number | null;
+  /** Ahead of the others at this step. */
+  leader: boolean;
+  tags: string[];
+  /** The stack before the pot was paid. */
+  stack: number;
+}
+
+/** What each player still in shows at a step of the show. */
+export function runoutSeats(view: TableView, step: number, equity: { handNo: number; steps: Array<Record<string, number>> } | null): Record<number, RunoutSeat> {
+  const hand = view.hand;
+  const plan = runoutPlan(hand);
+  const at = plan?.[step];
+  if (hand === null || at === undefined) return {};
+  const shares = equity !== null && equity.handNo === hand.handNo ? (equity.steps[step] ?? null) : null;
+  const top = shares === null ? null : Math.max(...Object.values(shares));
+  const gains = showdownMarks(view);
+  const out: Record<number, RunoutSeat> = {};
+  for (const seat of hand.seats) {
+    if (seat.folded || seat.cards === null) continue;
+    const cards = seat.cards.filter((card) => card !== seat.thrown);
+    const percent = shares?.[String(seat.seat)] ?? null;
+    const player = view.players.find((p) => p.seat === seat.seat);
+    out[seat.seat] = {
+      percent,
+      leader: percent !== null && top !== null && percent === top && percent > 0,
+      tags: handTagsOn(hand.variant, cards, at.rows),
+      stack: (player?.stack ?? seat.stack) - (gains[seat.seat]?.gain ?? 0),
+    };
+  }
+  return out;
+}
+
+/** The status line of the show: "All-in · выходит ривер". */
+export function runoutStatus(view: TableView, step: number): { text: string; right: string | null } {
+  const hand = view.hand;
+  const at = runoutPlan(hand)?.[step];
+  const right = hand?.secondRun != null ? 'Run twice' : hand?.runItTwice != null ? 'Run once' : null;
+  return { text: at?.next != null ? `All-in · выходит ${at.next}` : 'All-in · вскрытие', right };
 }

@@ -22,6 +22,7 @@
  * board, and other cards only when the hand turned them face up.
  */
 
+import { RUNOUT_STEP_MS, runoutSteps } from './runout.js';
 import { cardFromString, cardToString, type Card } from './cards.js';
 import type { AllInStreet } from './deal.js';
 import { commitmentOf, deriveDeck, fromHex, matchesCommitment, TABLE_ID_PATTERN } from './deck.js';
@@ -94,12 +95,14 @@ export interface TableConfig {
   rebuyMs: number;
   /** The table closes by itself after this long with nothing happening; 0: never. */
   idleMs: number;
+  /** One step of the show of an all-in run-out (stage D2): the next hand waits for the show. */
+  runoutStepMs: number;
 }
 
 /** What older journals left out: a texas-only table without run it twice, the time and rebuy rules of the plan. */
 export const TABLE_DEFAULTS: Pick<
   TableConfig,
-  'schedule' | 'bombPot' | 'runItTwice' | 'choiceMs' | 'discardMs' | 'runItTwiceMs' | 'timeBank' | 'rebuyMs' | 'idleMs'
+  'schedule' | 'bombPot' | 'runItTwice' | 'choiceMs' | 'discardMs' | 'runItTwiceMs' | 'timeBank' | 'rebuyMs' | 'idleMs' | 'runoutStepMs'
 > = {
   schedule: { mode: 'sequence', games: ['texas'], change: { every: 'hand' } },
   bombPot: DEFAULT_BOMB_POT,
@@ -112,6 +115,8 @@ export const TABLE_DEFAULTS: Pick<
   rebuyMs: 0,
   // Nor does it close by itself: new tables get their idle time from the server.
   idleMs: 0,
+  // Older tables show a run-out too: the client shows it whatever the table, so the pause waits for it.
+  runoutStepMs: RUNOUT_STEP_MS,
 };
 
 /** What the host may change during the game. */
@@ -467,7 +472,7 @@ export function validateConfig(config: TableConfig): void {
   if (typeof timeBank !== 'object' || timeBank === null || !isChips(timeBank.price) || !isChips(timeBank.ms)) {
     throw new RangeError('more time is a whole number of ms for a whole number of chips');
   }
-  for (const key of ['keyWindowMs', 'turnMs', 'pauseMs', 'choiceMs', 'discardMs', 'runItTwiceMs', 'rebuyMs', 'idleMs'] as const) {
+  for (const key of ['keyWindowMs', 'turnMs', 'pauseMs', 'choiceMs', 'discardMs', 'runItTwiceMs', 'rebuyMs', 'idleMs', 'runoutStepMs'] as const) {
     if (!Number.isSafeInteger(config[key]) || config[key] < 0) throw new RangeError(`${key} must be a whole number of ms`);
   }
 }
@@ -1412,7 +1417,8 @@ function afterHandStep(next: TableState, at: number, before: HandState['phase'] 
     next.config = { ...next.config, ...next.pendingConfig };
     next.pendingConfig = null;
   }
-  next.nextAttemptAt = at + next.config.pauseMs;
+  // An all-in hand is shown street by street: the pause waits for the show (stage D2).
+  next.nextAttemptAt = at + next.config.pauseMs + runoutSteps(hand.state) * next.config.runoutStepMs;
   // The host closed the table during the hand: it closes now.
   if (next.closing) {
     next.closed = { at, reason: 'host' };

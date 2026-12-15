@@ -130,6 +130,8 @@ export interface TableConfigView {
   timeBank: { ms: number; price: number };
   rebuyMs: number;
   idleMs: number;
+  /** One step of the show of an all-in run-out; older servers did not send it. */
+  runoutStepMs?: number;
 }
 
 export interface TableView {
@@ -206,7 +208,9 @@ export type ServerMessage =
   | { type: 'error'; code: string; message: string }
   | { type: 'notice'; text: string }
   | { type: 'log'; entries: LogEntryView[] }
-  | { type: 'reaction'; seat: number; emoji: string };
+  | { type: 'reaction'; seat: number; emoji: string }
+  /** An all-in run-out: each player's share of the pot, in whole percents, at each step of the show (seat to percent). */
+  | { type: 'equity'; handNo: number; steps: Array<Record<string, number>> };
 
 /** One entry of the table log, as the server sends it. */
 export type LogEntryView =
