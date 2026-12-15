@@ -4,6 +4,7 @@ import { Card, CardBack, SuitShapes } from './Card';
 import { TableConnection, type ClientState } from './connection';
 import {
   actionPanel,
+  awayNote,
   betPresets,
   bottomZone,
   boardRows,
@@ -48,6 +49,7 @@ import {
   turnSecondsLeft,
   turnShare,
   voteOptions,
+  waitingForPlayers,
   type Prefs,
   type Reaction,
   type SeatModel,
@@ -207,6 +209,10 @@ function TableScreen({ tableId, session, onSignedOut }: { tableId: string; sessi
   const [prefs, setPrefs] = useState<Prefs>(loadPrefs);
   const [seen, setSeen] = useState(() => loadSeen(tableId));
   const ended = useRef<{ handNo: number; at: number } | null>(null);
+  // Away: did I press it, or did the table put me there (two turns without an answer, or no key in time)?
+  const pressedAway = useRef(0);
+  const before = useRef<TableView | null>(null);
+  const [awayBy, setAwayBy] = useState<'turns' | 'key' | null>(null);
   const connection = useRef<TableConnection | null>(null);
 
   const view = state?.view ?? null;
@@ -266,7 +272,18 @@ function TableScreen({ tableId, session, onSignedOut }: { tableId: string; sessi
     if (closed) setSheet('closed');
   }, [closed]);
 
-  const send: Send = (message) => connection.current?.send(message);
+  const send: Send = (message) => {
+    if (message.type === 'away') pressedAway.current = performance.now();
+    connection.current?.send(message);
+  };
+  useEffect(() => {
+    const was = before.current?.you?.away ?? null;
+    const now = view?.you?.away ?? null;
+    if (was === false && now === true) {
+      setAwayBy(performance.now() - pressedAway.current < 10_000 ? null : before.current?.attempt != null ? 'key' : 'turns');
+    } else if (now !== true) setAwayBy(null);
+    before.current = view;
+  }, [view]);
   const canRebuyNow = view !== null && rebuyPanel(view, 0) !== null;
   const asked = view?.you?.rebuyRequest ?? null;
   useEffect(() => {
@@ -342,6 +359,7 @@ function TableScreen({ tableId, session, onSignedOut }: { tableId: string; sessi
             onChat={() => toggle('chat')}
             onLog={() => toggle('log')}
             onClosed={() => setSheet('closed')}
+            awayBy={awayBy}
           />
           <aside className="side-chat" aria-label="Чат">
             <ChatPanel view={view} send={send} draft={draft} onDraft={setDraft} />
@@ -766,12 +784,14 @@ function Zone({
   onChat,
   onLog,
   onClosed,
+  awayBy,
 }: {
   view: TableView;
   zone: ZoneKind;
   elapsed: number;
   sinceEnd: number;
   send: Send;
+  awayBy: 'turns' | 'key' | null;
   raising: boolean;
   onRaise: (open: boolean) => void;
   picked: string | null;
@@ -796,7 +816,7 @@ function Zone({
         <Icon d="M8 7h11M8 12h11M8 17h11M4.5 7h.01M4.5 12h.01M4.5 17h.01" />
         Лог
       </button>
-      {you?.seat != null && view.closed === null && <AwayButton away={you.away} send={send} className="zone-away" />}
+      {you?.seat != null && view.closed === null && zone !== 'away' && <AwayButton away={you.away} send={send} className="zone-away" />}
     </div>
   );
   if (zone === 'turn' && raising) {
@@ -823,7 +843,7 @@ function Zone({
   }
   return (
     <footer className="zone" aria-label="Действия">
-      <ZoneBody view={view} zone={zone} elapsed={elapsed} sinceEnd={sinceEnd} send={send} onRaise={() => onRaise(true)} picked={picked} onClosed={onClosed} />
+      <ZoneBody view={view} zone={zone} elapsed={elapsed} sinceEnd={sinceEnd} send={send} onRaise={() => onRaise(true)} picked={picked} onClosed={onClosed} awayBy={awayBy} />
       {bottom}
     </footer>
   );
@@ -851,6 +871,7 @@ function ZoneBody({
   onRaise,
   picked,
   onClosed,
+  awayBy,
 }: {
   view: TableView;
   zone: ZoneKind;
@@ -860,6 +881,7 @@ function ZoneBody({
   onRaise: () => void;
   picked: string | null;
   onClosed: () => void;
+  awayBy: 'turns' | 'key' | null;
 }) {
   const seconds = turnSecondsLeft(view, elapsed);
   const act = (action: ClientMessage & { type: 'act' }) => send(action);
@@ -935,6 +957,17 @@ function ZoneBody({
             </button>
             <button className="act act-main" type="button" onClick={() => act({ type: 'act', action: { type: 'run-it-twice', agree: true } })}>
               Run twice
+            </button>
+          </div>
+        </>
+      );
+    case 'away':
+      return (
+        <>
+          <StatusRow text="Вы в Away" hot right={awayNote(awayBy)} />
+          <div className="acts acts-1">
+            <button className="act act-main" type="button" onClick={() => send({ type: 'back' })}>
+              Вернуться
             </button>
           </div>
         </>
@@ -1189,6 +1222,8 @@ function RequestPanel({ view, send }: { view: TableView; send: Send }) {
 }
 
 function nextLine(view: TableView, sinceEnd: number): { text: string; seconds: number | null; game: string | null } {
+  const stalled = waitingForPlayers(view);
+  if (stalled !== null) return { text: stalled, seconds: null, game: null };
   const seconds = view.attempt !== null ? null : nextHandSeconds(view, sinceEnd);
   const next = headerTitle(view).next;
   return {

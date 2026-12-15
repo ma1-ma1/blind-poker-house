@@ -263,7 +263,7 @@ describe('what the table says', () => {
       players: PLAYERS.map((p) => (p.playerId === 'ann' ? { ...p, away: true } : p)),
       hand: hand({ toAct: 4, legal: null }),
     });
-    expect(statusLine(away)).toBe('Вы отошли. Раздачи идут без вас');
+    expect(statusLine(away)).toBe('Вы в Away');
     // Still in the hand that is being played: the turn comes first.
     expect(statusLine({ ...away, hand: hand() })).toBe('Ваш ход');
   });

@@ -360,14 +360,39 @@ export function statusLine(view: TableView): string {
       ? `Докупить фишки? Не больше ${rebuyLimit(view)} — сразу, больше — через хоста`
       : 'Фишки кончились. Докуп — через хоста';
   }
-  if (you.away) return 'Вы отошли. Раздачи идут без вас';
+  if (you.away) return 'Вы в Away';
   if (!view.running) return you.host ? 'Начните игру, когда все сядут' : 'Ждём, когда хост начнёт игру';
+  const stalled = waitingForPlayers(view);
+  if (stalled !== null) return stalled;
   if (live && view.closing) return 'Стол закроется после этой раздачи';
   if (live && hand.toAct !== null) return `Ходит ${nickAt(view, hand.toAct)}`;
   if (live) return 'Открываем карты';
   if (view.attempt !== null) return 'Сдаём следующую раздачу';
   if (hand !== null) return resultLines(view)[0] ?? 'Раздача окончена';
   return 'Ждём второго игрока с фишками';
+}
+
+/**
+ * The next hand cannot start: fewer than two seated players are in with chips.
+ * Who it waits for: the players in Away, else those out of chips.
+ */
+export function waitingForPlayers(view: TableView): string | null {
+  if (!view.running || view.paused || view.closed !== null || view.attempt !== null || view.choosing !== null) return null;
+  if (view.hand !== null && view.hand.phase !== 'complete') return null;
+  const seated = view.players.filter((player) => player.seat !== null);
+  if (seated.filter((player) => !player.away && player.stack > 0).length >= 2) return null;
+  const away = seated.filter((player) => player.away && player.stack > 0).map((player) => player.nick);
+  if (away.length > 0) return `Ждём игроков: ${joinNames(away)} в Away`;
+  const broke = seated.filter((player) => !player.away && player.stack === 0).map((player) => player.nick);
+  if (broke.length > 0) return `Ждём докупа: ${joinNames(broke)}`;
+  return 'Ждём второго игрока с фишками';
+}
+
+/** Why I am in Away, when the table put me there; null when I went myself or it is not known. */
+export function awayNote(reason: 'turns' | 'key' | null): string | null {
+  if (reason === 'turns') return 'стол перевёл: два хода без ответа';
+  if (reason === 'key') return 'стол перевёл: нет связи';
+  return null;
 }
 
 export function keyNotice(mark: KeyMark | null): string | null {
@@ -903,7 +928,7 @@ export function nextHandSeconds(view: TableView, sinceEndMs: number): number | n
   return left > 0 ? left : null;
 }
 
-export type ZoneKind = 'closed' | 'turn' | 'discard' | 'rit' | 'choice' | 'rebuy' | 'requests' | 'show' | 'result' | 'wait';
+export type ZoneKind = 'closed' | 'turn' | 'discard' | 'rit' | 'choice' | 'away' | 'rebuy' | 'requests' | 'show' | 'result' | 'wait';
 
 /** Which panel the bottom zone holds: one at a time, always in the same place. */
 export function bottomZone(view: TableView): ZoneKind {
@@ -912,6 +937,7 @@ export function bottomZone(view: TableView): ZoneKind {
   if (discardPanel(view) !== null) return 'discard';
   if (ritPanel(view) !== null) return 'rit';
   if (choicePanel(view) !== null) return 'choice';
+  if (view.you?.seat != null && view.you.away) return 'away';
   const rebuy = rebuyPanel(view, 0);
   if (rebuy !== null && view.you?.stack === 0 && rebuy.waiting === null) return 'rebuy';
   if (hostRequests(view).length > 0 || rebuyRequests(view).length > 0) return 'requests';
