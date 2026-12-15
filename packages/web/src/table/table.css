@@ -2124,10 +2124,11 @@
 
   .table {
     justify-self: center;
-    align-self: start;
-    width: min(940px, calc(100vw - 340px));
-    height: min(480px, calc(100% - 36px));
-    margin: 36px 0 0;
+    align-self: center;
+    width: min(1500px, calc(100vw - 340px), calc((100dvh - 300px) * 1.958));
+    height: auto;
+    aspect-ratio: 940 / 480;
+    margin: 0;
     --plate-w: 156px;
     --plate-h: 56px;
     --me-w: 180px;
@@ -2218,19 +2219,19 @@
   }
 
   .card-board {
-    --h: clamp(70px, 24.6cqh, 118px);
+    --h: clamp(70px, 24.6cqh, 170px);
   }
 
   .card-board2 {
-    --h: clamp(56px, 17cqh, 84px);
+    --h: clamp(56px, 17cqh, 120px);
   }
 
   .card-hand {
-    --h: clamp(72px, 24.6cqh, 118px);
+    --h: clamp(72px, 24.6cqh, 170px);
   }
 
   .card-fan {
-    --h: clamp(60px, 18cqh, 88px);
+    --h: clamp(60px, 18cqh, 125px);
   }
 
   .card-mini {
@@ -2453,11 +2454,13 @@
     width: 44px;
   }
 
+  /* Over the table, never over my buttons: the bottom zone stays free. */
   .sheet {
     top: 64px;
+    bottom: 200px;
     left: auto;
     width: 440px;
-    border-radius: 20px 0 0 0;
+    border-radius: 20px 0 0 20px;
   }
 
   .sheet-chat {

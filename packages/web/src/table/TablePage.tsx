@@ -202,6 +202,8 @@ function TableScreen({ tableId, session, onSignedOut }: { tableId: string; sessi
   const [raising, setRaising] = useState(false);
   const [picked, setPicked] = useState<string | null>(null);
   const [draft, setDraft] = useState('');
+  // A rebuy asked for during a hand: it goes to the table when the hand ends or after a fold.
+  const [queued, setQueued] = useState<number | null>(null);
   const [prefs, setPrefs] = useState<Prefs>(loadPrefs);
   const [seen, setSeen] = useState(() => loadSeen(tableId));
   const ended = useRef<{ handNo: number; at: number } | null>(null);
@@ -265,6 +267,16 @@ function TableScreen({ tableId, session, onSignedOut }: { tableId: string; sessi
   }, [closed]);
 
   const send: Send = (message) => connection.current?.send(message);
+  const canRebuyNow = view !== null && rebuyPanel(view, 0) !== null;
+  const asked = view?.you?.rebuyRequest ?? null;
+  useEffect(() => {
+    if (queued === null) return;
+    if (asked !== null) setQueued(null);
+    else if (canRebuyNow) {
+      connection.current?.send({ type: 'rebuy', amount: queued });
+      setQueued(null);
+    }
+  }, [queued, canRebuyNow, asked]);
   const setPref = (next: Prefs) => {
     setPrefs(next);
     try {
@@ -341,7 +353,7 @@ function TableScreen({ tableId, session, onSignedOut }: { tableId: string; sessi
           )}
           {sheet === 'menu' && (
             <SheetBox title="Стол" kind="full" note={menuNote(view)} onClose={() => setSheet('none')}>
-              <TableMenu view={view} send={send} prefs={prefs} onPrefs={setPref} />
+              <TableMenu view={view} send={send} prefs={prefs} onPrefs={setPref} queued={queued} onQueue={setQueued} />
             </SheetBox>
           )}
           {sheet === 'log' && (
@@ -1334,7 +1346,21 @@ const ALL_GAMES = ['texas', 'super-texas', 'pineapple', 'omaha-4', 'omaha-5', 'o
 
 type MenuPart = null | 'rebuy' | 'options' | 'settings' | 'players' | 'close';
 
-function TableMenu({ view, send, prefs, onPrefs }: { view: TableView; send: Send; prefs: Prefs; onPrefs: (prefs: Prefs) => void }) {
+function TableMenu({
+  view,
+  send,
+  prefs,
+  onPrefs,
+  queued,
+  onQueue,
+}: {
+  view: TableView;
+  send: Send;
+  prefs: Prefs;
+  onPrefs: (prefs: Prefs) => void;
+  queued: number | null;
+  onQueue: (amount: number | null) => void;
+}) {
   const [open, setOpen] = useState<MenuPart>(null);
   const you = view.you;
   const rows = [...tableChart(view)].sort((a, b) => b.result - a.result);
@@ -1352,11 +1378,9 @@ function TableMenu({ view, send, prefs, onPrefs }: { view: TableView; send: Send
         <>
           <div className="sec">МОИ ДЕЙСТВИЯ</div>
           <div className="mb-grid">
-            {rebuy !== null && (
-              <button className={`mb ${open === 'rebuy' ? 'mb-on' : ''}`} type="button" onClick={() => flip('rebuy')}>
-                Докуп
-              </button>
-            )}
+            <button className={`mb ${open === 'rebuy' ? 'mb-on' : ''}`} type="button" onClick={() => flip('rebuy')}>
+              Докуп
+            </button>
             {rebuy !== null && (
               <button className="mb" type="button" onClick={() => send({ type: 'leave-seat' })}>
                 Leave seat
@@ -1366,17 +1390,27 @@ function TableMenu({ view, send, prefs, onPrefs }: { view: TableView; send: Send
               Сукно, колода, карты
             </button>
           </div>
-          {open === 'rebuy' && rebuy !== null && (
+          {open === 'rebuy' && (
             <div className="menu-open">
-              {rebuy.waiting !== null ? (
-                <p className="menu-note">Хост подтвердит докуп {chips(rebuy.waiting)}.</p>
+              {you?.rebuyRequest != null ? (
+                <p className="menu-note">Хост подтвердит докуп {chips(you?.rebuyRequest ?? 0)}.</p>
+              ) : queued !== null ? (
+                <>
+                  <p className="menu-note">Докуп {chips(queued)} уйдёт хосту, когда раздача кончится или после Fold.</p>
+                  <button className="mb" type="button" onClick={() => onQueue(null)}>
+                    Отменить
+                  </button>
+                </>
               ) : (
                 <form
                   className="inline-form"
                   onSubmit={(event) => {
                     event.preventDefault();
                     const amount = Number(more.replace(/\s/g, ''));
-                    if (Number.isSafeInteger(amount) && amount > 0) send({ type: 'rebuy', amount });
+                    if (Number.isSafeInteger(amount) && amount > 0) {
+                      if (rebuy !== null) send({ type: 'rebuy', amount });
+                      else onQueue(amount);
+                    }
                     setMore('');
                   }}
                 >
@@ -1386,7 +1420,10 @@ function TableMenu({ view, send, prefs, onPrefs }: { view: TableView; send: Send
                   </button>
                 </form>
               )}
-              {rebuy.limit !== null && <p className="menu-note">До {chips(rebuy.limit)} — сразу, больше — через хоста.</p>}
+              {rebuy?.limit != null && <p className="menu-note">До {chips(rebuy.limit)} — сразу, больше — через хоста.</p>}
+              {rebuy === null && you?.rebuyRequest == null && queued === null && (
+                <p className="menu-note">Вы в раздаче: просьба уйдёт хосту, когда раздача кончится или после Fold.</p>
+              )}
             </div>
           )}
         </>
