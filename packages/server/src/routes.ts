@@ -1,0 +1,137 @@
+/**
+ * HTTP and WebSocket routes of the table.
+ *
+ *   POST /api/tables                    create a table (owner code); the creator is its host
+ *   GET  /api/tables/:tableId           what the login screen shows of a table
+ *   POST /api/tables/:tableId/join      nick and pin: a new player, or the same one on another device
+ *   GET  /api/tables/:tableId/ws        the table's socket; the first message is {type: 'hello', token}
+ *
+ * Over the socket the server sends only {type: 'view'} (made by the engine's
+ * viewFor for that player), {type: 'error'} and {type: 'notice'}.
+ */
+
+import type { FastifyInstance } from 'fastify';
+import type { PlayerAction, TableCommand } from '@bph/engine';
+import { HubError, type Peer, type TableHub } from './hub.js';
+
+const HELLO_MS = 5000;
+
+function isAction(value: unknown): value is PlayerAction {
+  if (typeof value !== 'object' || value === null) return false;
+  const { type, to } = value as Record<string, unknown>;
+  if (type === 'fold' || type === 'check' || type === 'call') return true;
+  return type === 'raise' && typeof to === 'number';
+}
+
+/** A message from a player as a table command, or null if it is not one. */
+export function toCommand(playerId: string, message: Record<string, unknown>): TableCommand | null {
+  const int = (value: unknown): number | null => (Number.isSafeInteger(value) ? (value as number) : null);
+  switch (message.type) {
+    case 'request-seat': {
+      const seat = int(message.seat);
+      const buyIn = typeof message.buyIn === 'number' ? message.buyIn : null;
+      return seat === null || buyIn === null ? null : { type: 'request-seat', playerId, seat, buyIn };
+    }
+    case 'approve':
+    case 'decline':
+      return typeof message.playerId === 'string' ? { type: message.type, playerId, target: message.playerId } : null;
+    case 'start':
+    case 'away':
+    case 'back':
+    case 'resume':
+      return { type: message.type, playerId };
+    case 'commit':
+    case 'reveal': {
+      const handNo = int(message.handNo);
+      const attemptNo = int(message.attemptNo);
+      if (handNo === null || attemptNo === null) return null;
+      if (message.type === 'commit') {
+        return typeof message.commitment === 'string' ? { type: 'commit', playerId, handNo, attemptNo, commitment: message.commitment } : null;
+      }
+      return typeof message.key === 'string' ? { type: 'reveal', playerId, handNo, attemptNo, key: message.key } : null;
+    }
+    case 'act':
+      return isAction(message.action) ? { type: 'act', playerId, action: message.action } : null;
+    default:
+      return null;
+  }
+}
+
+export function tableRoutes(app: FastifyInstance, hub: TableHub): void {
+  const reply = (error: unknown) => {
+    if (error instanceof HubError) return { status: error.status, body: { error: error.code, message: error.message, ...error.extra } };
+    hub.log('request failed', error);
+    return { status: 500, body: { error: 'server-error', message: 'ошибка сервера' } };
+  };
+
+  app.post('/api/tables', async (request, response) => {
+    try {
+      const created = await hub.createTable((request.body ?? {}) as Record<string, unknown>);
+      return response.code(201).send({ ...created, link: `/t/${created.tableId}` });
+    } catch (error) {
+      const { status, body } = reply(error);
+      return response.code(status).send(body);
+    }
+  });
+
+  app.get<{ Params: { tableId: string } }>('/api/tables/:tableId', async (request, response) => {
+    const info = hub.info(request.params.tableId);
+    if (info === undefined) return response.code(404).send({ error: 'no-table', message: 'такого стола нет' });
+    return info;
+  });
+
+  app.post<{ Params: { tableId: string } }>('/api/tables/:tableId/join', async (request, response) => {
+    try {
+      return await hub.join(request.params.tableId, (request.body ?? {}) as Record<string, unknown>);
+    } catch (error) {
+      const { status, body } = reply(error);
+      return response.code(status).send(body);
+    }
+  });
+
+  app.get<{ Params: { tableId: string } }>('/api/tables/:tableId/ws', { websocket: true }, (socket, request) => {
+    const { tableId } = request.params;
+    let playerId: string | null = null;
+    const peer: Peer = {
+      send: (text) => {
+        if (socket.readyState === socket.OPEN) socket.send(text);
+      },
+      close: (code, reason) => socket.close(code, reason),
+    };
+    const hello = setTimeout(() => socket.close(4401, 'нет входа'), HELLO_MS);
+    const error = (code: string, message: string): void => peer.send(JSON.stringify({ type: 'error', code, message }));
+
+    socket.on('message', (data: Buffer) => {
+      let message: Record<string, unknown>;
+      try {
+        const parsed: unknown = JSON.parse(data.toString('utf8'));
+        if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) throw new Error('not an object');
+        message = parsed as Record<string, unknown>;
+      } catch {
+        error('bad-message', 'сообщение не прочитано');
+        return;
+      }
+      if (playerId === null) {
+        clearTimeout(hello);
+        playerId = message.type === 'hello' ? hub.authenticate(tableId, message.token) : null;
+        if (playerId === null) {
+          socket.close(4401, 'нет входа');
+          return;
+        }
+        hub.attach(tableId, playerId, peer);
+        return;
+      }
+      const command = toCommand(playerId, message);
+      if (command === null) {
+        error('bad-message', 'неизвестное сообщение');
+        return;
+      }
+      const failed = hub.command(tableId, command);
+      if (failed !== null) error(failed.code, failed.message);
+    });
+    socket.on('close', () => {
+      clearTimeout(hello);
+      if (playerId !== null) hub.detach(tableId, playerId, peer);
+    });
+  });
+}

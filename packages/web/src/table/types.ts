@@ -1,0 +1,143 @@
+/**
+ * What the server sends and accepts at a table, as the client sees it.
+ * The engine has the same shapes; the web client never imports the engine,
+ * so they are written out here. A server test assigns the engine's view to
+ * these types, so the two cannot drift apart without a type error.
+ */
+
+export type Street = 'preflop' | 'flop' | 'turn' | 'river';
+export type HandPhase = 'betting' | 'discard' | 'run-it-twice' | 'complete';
+
+export interface SeatAmount {
+  seat: number;
+  amount: number;
+}
+
+export interface LegalActions {
+  seat: number;
+  canCheck: boolean;
+  /** Chips a call puts in; 0 when there is nothing to call. */
+  call: number;
+  /** Street totals a raise may go to, or null. */
+  raise: { min: number; max: number } | null;
+}
+
+export interface HistoryEntry {
+  street: Street;
+  seat: number;
+  type: string;
+  amount: number;
+  to: number;
+  allIn: boolean;
+}
+
+export interface SeatView {
+  seat: number;
+  playerId: string | null;
+  nick: string | null;
+  stack: number;
+  bet: number;
+  committed: number;
+  folded: boolean;
+  allIn: boolean;
+  cards: string[] | null;
+}
+
+export interface HandResultView {
+  wonByFold: boolean;
+  returned: SeatAmount | null;
+  pots: Array<{ amount: number; winners: number[]; shares: SeatAmount[] }>;
+  shown: number[];
+  hands: Array<{ seat: number; category: string; cards: string[] }>;
+  net: SeatAmount[];
+}
+
+export interface HandView {
+  handNo: number;
+  variant: string;
+  button: number;
+  smallBlind: number;
+  bigBlind: number;
+  serverCommitment: string;
+  commitments: Record<string, string>;
+  seats: SeatView[];
+  boards: string[][];
+  street: Street;
+  phase: HandPhase;
+  toAct: number | null;
+  turnDeadline: number | null;
+  pot: number;
+  legal: LegalActions | null;
+  history: HistoryEntry[];
+  result: HandResultView | null;
+}
+
+export interface AttemptView {
+  handNo: number;
+  attemptNo: number;
+  seats: number[];
+  serverCommitment: string;
+  phase: 'commit' | 'reveal';
+  deadline: number;
+  committed: number[];
+  commitments: Record<string, string> | null;
+  revealed: number[];
+}
+
+export interface PlayerView {
+  playerId: string;
+  nick: string;
+  seat: number | null;
+  stack: number;
+  away: boolean;
+  host: boolean;
+  connected: boolean;
+  request: { seat: number; buyIn: number } | null;
+}
+
+export interface TableConfigView {
+  tableId: string;
+  smallBlind: number;
+  bigBlind: number;
+  buyIn: number;
+  seats: number;
+  keyWindowMs: number;
+  turnMs: number;
+  pauseMs: number;
+}
+
+export interface TableView {
+  tableId: string;
+  seq: number;
+  serverTime: number;
+  you: PlayerView | null;
+  config: TableConfigView;
+  running: boolean;
+  paused: boolean;
+  players: PlayerView[];
+  attempt: AttemptView | null;
+  hand: HandView | null;
+  handsPlayed: number;
+}
+
+export type PlayerAction = { type: 'fold' } | { type: 'check' } | { type: 'call' } | { type: 'raise'; to: number };
+
+/** Messages to the server over the table's socket. */
+export type ClientMessage =
+  | { type: 'hello'; token: string }
+  | { type: 'request-seat'; seat: number; buyIn: number }
+  | { type: 'approve'; playerId: string }
+  | { type: 'decline'; playerId: string }
+  | { type: 'start' }
+  | { type: 'away' }
+  | { type: 'back' }
+  | { type: 'resume' }
+  | { type: 'commit'; handNo: number; attemptNo: number; commitment: string }
+  | { type: 'reveal'; handNo: number; attemptNo: number; key: string }
+  | { type: 'act'; action: PlayerAction };
+
+/** Messages from the server. */
+export type ServerMessage =
+  | { type: 'view'; view: TableView }
+  | { type: 'error'; code: string; message: string }
+  | { type: 'notice'; text: string };

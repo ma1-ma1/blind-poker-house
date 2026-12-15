@@ -1,0 +1,352 @@
+/**
+ * The tables this server runs. Each table is its journal folded by the
+ * engine; this file adds what the engine leaves out on purpose: the clock,
+ * the server's randomness, the database, the players' sockets and their
+ * credentials.
+ *
+ * Every change goes the same way: decide, append the events to the journal,
+ * apply them, send every connected player his view, and set the one timer
+ * the table needs next (the key window, the turn clock or the next deal),
+ * from the times in the journal. After a restart the journal is replayed, an
+ * attempt to deal that was not finished is voided, and the timers are set
+ * again the same way.
+ */
+
+import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
+import {
+  apply,
+  createTable,
+  decide,
+  initialState,
+  nextDue,
+  normalizeNick,
+  replayTable,
+  viewFor,
+  type DecideResult,
+  type TableCommand,
+  type TableConfig,
+  type TableState,
+} from '@bph/engine';
+import { checkPin, hashPin, PIN_PATTERN } from './pin.js';
+import type { Store } from './store.js';
+
+export interface Timing {
+  keyWindowMs: number;
+  turnMs: number;
+  pauseMs: number;
+}
+
+/** 2 s for the keys (build plan), 20 + 5 s to act (design), 6 s between hands. */
+export const DEFAULT_TIMING: Timing = { keyWindowMs: 2000, turnMs: 25_000, pauseMs: 6000 };
+
+export const PIN_TRIES = 5;
+export const LOCK_MS = 5 * 60_000;
+
+/** The part of a socket the hub needs. */
+export interface Peer {
+  send(text: string): void;
+  close(code: number, reason: string): void;
+}
+
+export interface HubOptions {
+  store: Store;
+  /** Code that opens table creation; creation is closed without it. */
+  ownerCode?: string | undefined;
+  timing?: Partial<Timing>;
+  now?: () => number;
+  random?: (bytes: number) => Buffer;
+  log?: (message: string, error?: unknown) => void;
+}
+
+export class HubError extends Error {
+  constructor(
+    readonly status: number,
+    readonly code: string,
+    message: string,
+    readonly extra: Record<string, unknown> = {},
+  ) {
+    super(message);
+  }
+}
+
+const sha256 = (text: string): string => createHash('sha256').update(text).digest('hex');
+const nickKey = (nick: string): string => nick.toLocaleLowerCase('ru');
+
+function randomId(random: (bytes: number) => Buffer, length: number): string {
+  const alphabet = 'abcdefghijklmnopqrstuvwxyz0123456789';
+  let id = '';
+  while (id.length < length) {
+    for (const byte of random(length)) {
+      // 252 = 7 * 36: no letter is likelier than another.
+      if (byte < 252 && id.length < length) id += alphabet[byte % 36];
+    }
+  }
+  return id;
+}
+
+class TableRunner {
+  state: TableState;
+  readonly peers = new Map<string, Peer>();
+  private timer: NodeJS.Timeout | null = null;
+
+  constructor(
+    private readonly hub: TableHub,
+    state: TableState,
+  ) {
+    this.state = state;
+  }
+
+  get tableId(): string {
+    return this.state.config.tableId;
+  }
+
+  /** Decides, journals, applies, tells everyone and sets the next timer. `alongside` runs in the same transaction. */
+  handle(command: TableCommand, alongside?: () => void): DecideResult {
+    const now = this.hub.now();
+    const result = decide(this.state, command, now);
+    if (!result.ok) return result;
+    if (result.events.length === 0 && alongside === undefined) return result;
+    const firstSeq = this.state.seq + 1;
+    this.hub.store.transaction(() => {
+      this.hub.store.append(this.tableId, firstSeq, result.events);
+      alongside?.();
+    });
+    let next = this.state;
+    for (const event of result.events) next = apply(next, event);
+    this.state = next;
+    this.broadcast();
+    this.schedule();
+    return result;
+  }
+
+  broadcast(): void {
+    for (const playerId of this.peers.keys()) this.sendView(playerId);
+  }
+
+  sendView(playerId: string): void {
+    const peer = this.peers.get(playerId);
+    if (peer === undefined) return;
+    const view = viewFor(this.state, playerId, new Set(this.peers.keys()), this.hub.now());
+    peer.send(JSON.stringify({ type: 'view', view }));
+  }
+
+  notify(playerId: string, text: string): void {
+    this.peers.get(playerId)?.send(JSON.stringify({ type: 'notice', text }));
+  }
+
+  schedule(): void {
+    if (this.timer !== null) clearTimeout(this.timer);
+    this.timer = null;
+    const due = nextDue(this.state);
+    if (due === null || this.hub.closed) return;
+    const delay = Math.max(0, due.at - this.hub.now());
+    this.timer = setTimeout(() => this.fire(), delay);
+  }
+
+  private fire(): void {
+    this.timer = null;
+    const due = nextDue(this.state);
+    if (due === null) return;
+    if (this.hub.now() < due.at) {
+      this.schedule();
+      return;
+    }
+    try {
+      const command: TableCommand =
+        due.kind === 'start-attempt' ? { type: 'start-attempt', serverSecret: this.hub.random(32).toString('hex') } : { type: 'tick' };
+      const result = this.handle(command);
+      if (!result.ok) this.schedule();
+    } catch (error) {
+      this.hub.log(`table ${this.tableId}: timer failed`, error);
+    }
+  }
+
+  stop(): void {
+    if (this.timer !== null) clearTimeout(this.timer);
+    this.timer = null;
+  }
+}
+
+export class TableHub {
+  readonly store: Store;
+  readonly now: () => number;
+  readonly random: (bytes: number) => Buffer;
+  readonly log: (message: string, error?: unknown) => void;
+  closed = false;
+  private readonly timing: Timing;
+  private readonly ownerHash: Buffer | null;
+  private readonly runners = new Map<string, TableRunner>();
+  private readonly failures = new Map<string, { count: number; lockedUntil: number }>();
+
+  constructor(options: HubOptions) {
+    this.store = options.store;
+    this.now = options.now ?? Date.now;
+    this.random = options.random ?? randomBytes;
+    this.log = options.log ?? ((message, error) => console.error(message, error));
+    this.timing = { ...DEFAULT_TIMING, ...options.timing };
+    this.ownerHash = options.ownerCode ? Buffer.from(sha256(options.ownerCode), 'hex') : null;
+  }
+
+  /** Replays every table's journal; voids attempts a restart cut short; sets the timers. */
+  restore(): void {
+    for (const tableId of this.store.tableIds()) {
+      const runner = new TableRunner(this, replayTable(this.store.events(tableId)));
+      this.runners.set(tableId, runner);
+      runner.handle({ type: 'restart' });
+      runner.schedule();
+    }
+  }
+
+  stateOf(tableId: string): TableState | undefined {
+    return this.runners.get(tableId)?.state;
+  }
+
+  journal(tableId: string) {
+    return this.store.events(tableId);
+  }
+
+  info(tableId: string): Record<string, unknown> | undefined {
+    const state = this.stateOf(tableId);
+    if (state === undefined) return undefined;
+    const { smallBlind, bigBlind, buyIn, seats } = state.config;
+    return { tableId, smallBlind, bigBlind, buyIn, seats, players: state.players.length, running: state.running };
+  }
+
+  async createTable(body: Record<string, unknown>): Promise<{ tableId: string; playerId: string; token: string }> {
+    if (this.ownerHash === null) throw new HubError(403, 'creation-closed', 'создание столов закрыто');
+    const code = typeof body.ownerCode === 'string' ? Buffer.from(sha256(body.ownerCode), 'hex') : Buffer.alloc(32);
+    if (!timingSafeEqual(code, this.ownerHash)) throw new HubError(403, 'wrong-owner-code', 'неверный код владельца');
+    const nick = normalizeNick(body.nick);
+    if (nick === null) throw new HubError(400, 'bad-nick', 'ник — от 1 до 20 символов');
+    const pin = body.pin;
+    if (typeof pin !== 'string' || !PIN_PATTERN.test(pin)) throw new HubError(400, 'bad-pin', 'пин-код — от 4 до 12 цифр');
+
+    const tableId = randomId(this.random, 10);
+    const playerId = randomId(this.random, 12);
+    const config: TableConfig = {
+      tableId,
+      smallBlind: Number(body.smallBlind),
+      bigBlind: Number(body.bigBlind),
+      buyIn: Number(body.buyIn),
+      seats: body.seats === undefined ? 9 : Number(body.seats),
+      ...this.timing,
+    };
+    let events;
+    try {
+      events = createTable(config, { playerId, nick }, this.now());
+    } catch (error) {
+      throw new HubError(400, 'bad-table', error instanceof Error ? error.message : 'bad table');
+    }
+    const { salt, pinHash } = await hashPin(pin);
+    const token = this.random(32).toString('base64url');
+    this.store.transaction(() => {
+      this.store.append(tableId, 1, events);
+      this.store.addCredentials({ tableId, playerId, nickKey: nickKey(nick), salt, pinHash, tokenHash: sha256(token) });
+    });
+    const runner = new TableRunner(this, initialState(events[0] as (typeof events)[number]));
+    this.runners.set(tableId, runner);
+    return { tableId, playerId, token };
+  }
+
+  async join(tableId: string, body: Record<string, unknown>): Promise<{ playerId: string; token: string }> {
+    const runner = this.runners.get(tableId);
+    if (runner === undefined) throw new HubError(404, 'no-table', 'такого стола нет');
+    const nick = normalizeNick(body.nick);
+    if (nick === null) throw new HubError(400, 'bad-nick', 'ник — от 1 до 20 символов');
+    const pin = body.pin;
+    if (typeof pin !== 'string' || !PIN_PATTERN.test(pin)) throw new HubError(400, 'bad-pin', 'пин-код — от 4 до 12 цифр');
+
+    const lockKey = `${tableId}:${nickKey(nick)}`;
+    const failure = this.failures.get(lockKey);
+    if (failure !== undefined && failure.lockedUntil > this.now()) {
+      throw new HubError(429, 'locked', 'вход под этим ником временно закрыт', {
+        retryAfterSeconds: Math.ceil((failure.lockedUntil - this.now()) / 1000),
+      });
+    }
+
+    const known = this.store.byNick(tableId, nickKey(nick));
+    if (known !== undefined) {
+      if (!(await checkPin(pin, known.salt, known.pinHash))) {
+        // A lock that has run out starts the count again.
+        const expired = failure !== undefined && failure.lockedUntil !== 0 && failure.lockedUntil <= this.now();
+        const count = expired ? 1 : (failure?.count ?? 0) + 1;
+        const lockedUntil = count >= PIN_TRIES ? this.now() + LOCK_MS : 0;
+        this.failures.set(lockKey, { count, lockedUntil });
+        if (lockedUntil > 0) {
+          runner.notify(
+            runner.state.hostId,
+            `Пять неверных пин-кодов подряд для ника «${nick}»: вход под ним закрыт на ${LOCK_MS / 60_000} минут.`,
+          );
+          throw new HubError(429, 'locked', 'вход под этим ником временно закрыт', { retryAfterSeconds: LOCK_MS / 1000 });
+        }
+        throw new HubError(401, 'wrong-pin', 'неверный пин-код');
+      }
+      this.failures.delete(lockKey);
+      const token = this.random(32).toString('base64url');
+      this.store.setToken(tableId, known.playerId, sha256(token));
+      // One device at a time: the old one is let go.
+      const old = runner.peers.get(known.playerId);
+      if (old !== undefined) {
+        runner.peers.delete(known.playerId);
+        old.close(4001, 'вход с другого устройства');
+        runner.broadcast();
+      }
+      return { playerId: known.playerId, token };
+    }
+
+    const { salt, pinHash } = await hashPin(pin);
+    const playerId = randomId(this.random, 12);
+    const token = this.random(32).toString('base64url');
+    // The pin hash took a while: the nick could have been taken since. The table decides.
+    const result = runner.handle({ type: 'join', playerId, nick }, () =>
+      this.store.addCredentials({ tableId, playerId, nickKey: nickKey(nick), salt, pinHash, tokenHash: sha256(token) }),
+    );
+    if (!result.ok) throw new HubError(409, result.error.code, 'этот ник за столом занят');
+    return { playerId, token };
+  }
+
+  /** The player a session token belongs to, or null. */
+  authenticate(tableId: string, token: unknown): string | null {
+    if (typeof token !== 'string' || token.length === 0 || !this.runners.has(tableId)) return null;
+    return this.store.byToken(tableId, sha256(token))?.playerId ?? null;
+  }
+
+  attach(tableId: string, playerId: string, peer: Peer): void {
+    const runner = this.runners.get(tableId);
+    if (runner === undefined) return;
+    const old = runner.peers.get(playerId);
+    if (old !== undefined && old !== peer) old.close(4001, 'вход с другого устройства');
+    runner.peers.set(playerId, peer);
+    const result = runner.handle({ type: 'connected', playerId });
+    if (!result.ok || result.events.length === 0) runner.broadcast();
+  }
+
+  detach(tableId: string, playerId: string, peer: Peer): void {
+    const runner = this.runners.get(tableId);
+    if (runner === undefined || runner.peers.get(playerId) !== peer) return;
+    runner.peers.delete(playerId);
+    runner.broadcast();
+  }
+
+  /** A player's command; the error to send back, if any. */
+  command(tableId: string, command: TableCommand): { code: string; message: string } | null {
+    const runner = this.runners.get(tableId);
+    if (runner === undefined) return { code: 'no-table', message: 'такого стола нет' };
+    try {
+      const result = runner.handle(command);
+      return result.ok ? null : result.error;
+    } catch (error) {
+      this.log(`table ${tableId}: command ${command.type} failed`, error);
+      return { code: 'server-error', message: 'ошибка сервера' };
+    }
+  }
+
+  close(): void {
+    this.closed = true;
+    for (const runner of this.runners.values()) {
+      runner.stop();
+      for (const peer of runner.peers.values()) peer.close(1001, 'сервер перезапускается');
+      runner.peers.clear();
+    }
+  }
+}

@@ -1,0 +1,186 @@
+/**
+ * A program client for the server tests: joins a table over HTTP, plays over
+ * the table's socket with the web client's own fairness code, and keeps every
+ * frame it received so that tests can look at exactly what was sent to it.
+ */
+
+import { commitFor, handKeyMark, protocolStep, type KeyMark, type KeyRing } from '../../web/src/table/protocol.js';
+import type { ClientMessage, PlayerAction, ServerMessage, TableView } from '../../web/src/table/types.js';
+
+export interface Behaviour {
+  commit: boolean;
+  reveal: boolean;
+  act: boolean;
+  /** Stop acting once this is true of a view, until cleared. */
+  stopAt?: ((view: TableView) => boolean) | undefined;
+}
+
+export function seeded(seed: number): () => number {
+  let a = seed >>> 0;
+  return () => {
+    a = (a + 0x6d2b79f5) >>> 0;
+    let t = a;
+    t = Math.imul(t ^ (t >>> 15), t | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+export async function post(base: string, path: string, body: unknown): Promise<{ status: number; json: any }> {
+  const response = await fetch(`${base}${path}`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify(body),
+  });
+  return { status: response.status, json: await response.json() };
+}
+
+export class ProgramClient {
+  frames: string[] = [];
+  view: TableView | null = null;
+  keys: KeyRing = {};
+  marks = new Map<number, KeyMark>();
+  errors: Array<{ code: string; message: string }> = [];
+  notices: string[] = [];
+  closed: { code: number; reason: string } | null = null;
+  token = '';
+  playerId = '';
+  behaviour: Behaviour = { commit: true, reveal: true, act: true };
+  private socket: WebSocket | null = null;
+  private committing = new Set<string>();
+  private revealed = new Set<string>();
+  private acted = new Set<string>();
+  private waiters: Array<() => void> = [];
+  private readonly rand: () => number;
+
+  constructor(
+    public base: string,
+    readonly tableId: string,
+    readonly nick: string,
+    readonly pin: string,
+    seed = 1,
+  ) {
+    this.rand = seeded(seed);
+  }
+
+  async join(): Promise<void> {
+    const { status, json } = await post(this.base, `/api/tables/${this.tableId}/join`, { nick: this.nick, pin: this.pin });
+    if (status !== 200) throw new Error(`${this.nick} could not join: ${status} ${JSON.stringify(json)}`);
+    this.token = json.token;
+    this.playerId = json.playerId;
+  }
+
+  connect(): Promise<void> {
+    const url = `${this.base.replace(/^http/, 'ws')}/api/tables/${this.tableId}/ws`;
+    const socket = new WebSocket(url);
+    this.socket = socket;
+    this.closed = null;
+    socket.addEventListener('message', (event) => this.receive(String(event.data)));
+    socket.addEventListener('close', (event) => {
+      this.closed = { code: event.code, reason: event.reason };
+      this.wake();
+    });
+    return new Promise((resolve, reject) => {
+      socket.addEventListener('open', () => {
+        this.send({ type: 'hello', token: this.token });
+        resolve();
+      });
+      socket.addEventListener('error', () => reject(new Error(`${this.nick}: socket error`)));
+    });
+  }
+
+  send(message: ClientMessage): void {
+    this.socket?.send(JSON.stringify(message));
+  }
+
+  /** Sends text as it is, for tests of malformed messages. */
+  socketSendRaw(text: string): void {
+    this.socket?.send(text);
+  }
+
+  close(): void {
+    this.socket?.close();
+    this.socket = null;
+  }
+
+  /** Resolves when the predicate holds of the latest view. */
+  waitFor(predicate: (view: TableView) => boolean, what: string, timeoutMs = 20000): Promise<TableView> {
+    return new Promise((resolve, reject) => {
+      const timer = setTimeout(() => reject(new Error(`${this.nick}: timed out waiting for ${what}`)), timeoutMs);
+      const check = (): void => {
+        if (this.view !== null && predicate(this.view)) {
+          clearTimeout(timer);
+          resolve(this.view);
+          return;
+        }
+        this.waiters.push(check);
+      };
+      check();
+    });
+  }
+
+  private wake(): void {
+    const waiters = this.waiters;
+    this.waiters = [];
+    for (const waiter of waiters) waiter();
+  }
+
+  private receive(raw: string): void {
+    this.frames.push(raw);
+    const message = JSON.parse(raw) as ServerMessage;
+    if (message.type === 'error') this.errors.push({ code: message.code, message: message.message });
+    if (message.type === 'notice') this.notices.push(message.text);
+    if (message.type === 'view') {
+      this.view = message.view;
+      const mark = handKeyMark(message.view, this.keys);
+      if (mark !== null && message.view.hand !== null) this.marks.set(message.view.hand.handNo, mark);
+      void this.react(message.view);
+    }
+    this.wake();
+  }
+
+  /** Re-reads the latest view, after the behaviour changed. */
+  poke(): void {
+    if (this.view !== null) void this.react(this.view);
+  }
+
+  private async react(view: TableView): Promise<void> {
+    const step = protocolStep(view, this.keys);
+    if (step?.kind === 'commit' && this.behaviour.commit) {
+      const id = `${step.handNo}:${step.attemptNo}`;
+      if (!this.committing.has(id)) {
+        this.committing.add(id);
+        const { entry, message } = await commitFor(step);
+        this.keys[id] = entry;
+        this.send(message);
+      }
+    }
+    if (step?.kind === 'reveal' && this.behaviour.reveal) {
+      const id = `${step.message.handNo}:${step.message.attemptNo}`;
+      if (!this.revealed.has(id)) {
+        this.revealed.add(id);
+        this.send(step.message);
+      }
+    }
+    const hand = view.hand;
+    if (hand === null || hand.legal === null || !this.behaviour.act) return;
+    if (this.behaviour.stopAt?.(view) === true) return;
+    const id = `${hand.handNo}:${hand.history.length}`;
+    if (this.acted.has(id)) return;
+    this.acted.add(id);
+    this.send({ type: 'act', action: this.choose(view) });
+  }
+
+  /** Random play with no voluntary all-in: deep stacks keep everyone in the game. */
+  private choose(view: TableView): PlayerAction {
+    const hand = view.hand as NonNullable<TableView['hand']>;
+    const legal = hand.legal as NonNullable<typeof hand.legal>;
+    const roll = this.rand();
+    if (legal.raise !== null && roll < 0.25) {
+      const to = Math.min(legal.raise.max, legal.raise.min + Math.floor(this.rand() * hand.bigBlind * 3));
+      return { type: 'raise', to };
+    }
+    if (legal.call > 0) return roll < 0.45 ? { type: 'fold' } : { type: 'call' };
+    return { type: 'check' };
+  }
+}
