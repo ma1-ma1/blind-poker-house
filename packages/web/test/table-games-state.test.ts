@@ -31,7 +31,7 @@ function view(over: Partial<TableView> = {}, you = 'ann'): TableView {
       schedule: { mode: 'sequence', games: ['pineapple'], change: { every: 'hand' } }, bombPot: { enabled: true, bigBlinds: 3 },
       runItTwice: true, choiceMs: 10000, discardMs: 15000, runItTwiceMs: 15000, timeBank: { ms: 20000, price: 10 }, rebuyMs: 10000, idleMs: 0,
     },
-    running: true, paused: false, players: PLAYERS, attempt: null, hand: hand(), handsPlayed: 6, choosing: null, noGame: false, votes: {}, myVote: null, configNext: null, closed: null, closing: false,
+    running: true, paused: false, players: PLAYERS, attempt: null, hand: hand(), handsPlayed: 6, choosing: null, noGame: false, votes: {}, myVote: null, configNext: null, closed: null, closing: false, chat: [],
     ...over,
   };
 }

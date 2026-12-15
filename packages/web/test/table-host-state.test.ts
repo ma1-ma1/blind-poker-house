@@ -47,7 +47,7 @@ function view(over: Partial<TableView> = {}, you = 'ann'): TableView {
       runItTwice: true, choiceMs: 10000, discardMs: 15000, runItTwiceMs: 15000, timeBank: { ms: 20000, price: 10 }, rebuyMs: 10000, idleMs: 0,
     },
     running: true, paused: false, players, attempt: null, hand: hand(), handsPlayed: 6, choosing: null, noGame: false,
-    votes: {}, myVote: null, configNext: null, closed: null, closing: false,
+    votes: {}, myVote: null, configNext: null, closed: null, closing: false, chat: [],
     ...over,
   };
 }

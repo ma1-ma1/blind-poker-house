@@ -6,7 +6,13 @@ import {
   actionPanel,
   betPresets,
   boardRows,
+  canChat,
+  canReact,
+  chatLines,
+  chatUnread,
   choicePanel,
+  liveReactions,
+  type Reaction,
   gameTitle,
   logText,
   ownKeysCheck,
@@ -40,7 +46,7 @@ import {
   type Session,
 } from './state';
 import type { KeyRing } from './protocol';
-import type { ClientMessage, TableView } from './types';
+import { REACTIONS, type ClientMessage, type TableView } from './types';
 import './table.css';
 
 export function TablePage({ tableId }: { tableId: string }) {
@@ -164,6 +170,18 @@ function TableScreen({ tableId, session, onSignedOut }: { tableId: string; sessi
   const [now, setNow] = useState(() => performance.now());
   const [choosing, setChoosing] = useState<number | null>(null);
   const [menu, setMenu] = useState(false);
+  const [chat, setChat] = useState(false);
+  const [seen, setSeen] = useState(() => loadSeen(tableId));
+  const view0 = state?.view ?? null;
+  const newest = view0?.chat.at(-1)?.seq ?? 0;
+  // An open chat is read.
+  useEffect(() => {
+    if (chat && newest > seen) {
+      setSeen(newest);
+      saveSeen(tableId, newest);
+    }
+  }, [chat, newest, seen, tableId]);
+  const unread = view0 === null || chat ? 0 : chatUnread(view0, seen);
   const connection = useRef<TableConnection | null>(null);
 
   useEffect(() => {
@@ -227,7 +245,12 @@ function TableScreen({ tableId, session, onSignedOut }: { tableId: string; sessi
 
       {view !== null && (
         <>
-          <Felt view={view} canSit={view.you?.seat == null && view.you?.request == null} onSit={setChoosing} />
+          <Felt
+            view={view}
+            canSit={view.you?.seat == null && view.you?.request == null}
+            onSit={setChoosing}
+            reactions={liveReactions((state as ClientState).reactions, now)}
+          />
           <div className="dock">
             <MyCorner view={view} state={state as ClientState} elapsed={now - (state as ClientState).receivedAt} send={send} />
             <ActionBar view={view} send={send} />
@@ -244,7 +267,8 @@ function TableScreen({ tableId, session, onSignedOut }: { tableId: string; sessi
             }} />
           )}
           {view.closed !== null && <ClosedPanel view={view} ownKeys={() => connection.current?.ownKeys() ?? {}} />}
-          <TableControls view={view} send={send} menu={menu} onMenu={() => setMenu(!menu)} />
+          <TableControls view={view} send={send} menu={menu} onMenu={() => setMenu(!menu)} chat={chat} onChat={() => setChat(!chat)} unread={unread} />
+          {chat && <ChatPanel view={view} send={send} />}
           {menu && <TableMenu view={view} send={send} log={(state as ClientState).log} />}
         </>
       )}
@@ -265,7 +289,7 @@ function TableScreen({ tableId, session, onSignedOut }: { tableId: string; sessi
   );
 }
 
-function Felt({ view, canSit, onSit }: { view: TableView; canSit: boolean; onSit: (seat: number) => void }) {
+function Felt({ view, canSit, onSit, reactions }: { view: TableView; canSit: boolean; onSit: (seat: number) => void; reactions: Reaction[] }) {
   const seats = seatModels(view);
   const spots = seatSpots(seats.length);
   const hand = view.hand;
@@ -302,6 +326,7 @@ function Felt({ view, canSit, onSit }: { view: TableView; canSit: boolean; onSit
             canSit={canSit}
             onSit={onSit}
             showdown={hand?.phase === 'complete'}
+            reaction={reactions.find((reaction) => reaction.seat === seat.seat)?.emoji}
           />
         ))}
       </div>
@@ -316,6 +341,7 @@ function Seat({
   canSit,
   onSit,
   showdown,
+  reaction,
 }: {
   model: SeatModel;
   spot: { x: number; y: number };
@@ -323,6 +349,7 @@ function Seat({
   canSit: boolean;
   onSit: (seat: number) => void;
   showdown: boolean;
+  reaction: string | undefined;
 }) {
   const style = {
     '--x': `${spot.x}%`,
@@ -367,6 +394,11 @@ function Seat({
         </div>
         {action !== undefined && !showdown && <span className="seat-action">{action}</span>}
         {model.away && <span className="seat-action">отошёл</span>}
+        {reaction !== undefined && (
+          <span className="reaction" key={reaction} aria-label={`Реакция ${reaction}`}>
+            {reaction}
+          </span>
+        )}
         {model.button && (
           <span className="dealer" aria-label="Баттон">
             D
@@ -610,11 +642,17 @@ function TableControls({
   send,
   menu,
   onMenu,
+  chat,
+  onChat,
+  unread,
 }: {
   view: TableView;
   send: (message: ClientMessage) => void;
   menu: boolean;
   onMenu: () => void;
+  chat: boolean;
+  onChat: () => void;
+  unread: number;
 }) {
   const requests = hostRequests(view);
   const rebuys = rebuyRequests(view);
@@ -677,7 +715,24 @@ function TableControls({
         <button className="btn btn-quiet room-menu" type="button" aria-expanded={menu} onClick={onMenu}>
           {menu ? 'Закрыть меню стола' : 'Стол: таблица и настройки'}
         </button>
+        <button className="btn btn-quiet room-chat" type="button" aria-expanded={chat} onClick={onChat}>
+          {chat ? 'Свернуть чат' : 'Чат'}
+          {unread > 0 && (
+            <span className="unread" aria-label={`непрочитанных: ${unread}`}>
+              {unread}
+            </span>
+          )}
+        </button>
       </div>
+      {canReact(view) && (
+        <div className="reactions" aria-label="Реакции">
+          {REACTIONS.map((emoji) => (
+            <button key={emoji} className="react" type="button" aria-label={`Реакция ${emoji}`} onClick={() => send({ type: 'react', emoji })}>
+              {emoji}
+            </button>
+          ))}
+        </div>
+      )}
     </section>
   );
 }
@@ -1134,6 +1189,66 @@ function ClosedPanel({ view, ownKeys }: { view: TableView; ownKeys: () => KeyRin
           </a>
         </div>
       </div>
+    </section>
+  );
+}
+
+const seenKey = (tableId: string): string => `bph:chat-seen:${tableId}`;
+
+function loadSeen(tableId: string): number {
+  try {
+    return Number(localStorage.getItem(seenKey(tableId)) ?? 0) || 0;
+  } catch {
+    return 0;
+  }
+}
+
+function saveSeen(tableId: string, seq: number): void {
+  try {
+    localStorage.setItem(seenKey(tableId), String(seq));
+  } catch {
+    // Storage may be off: the counter starts again next time.
+  }
+}
+
+const clock = (at: number): string => new Date(at).toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit' });
+
+function ChatPanel({ view, send }: { view: TableView; send: (message: ClientMessage) => void }) {
+  const [text, setText] = useState('');
+  const list = useRef<HTMLOListElement | null>(null);
+  const lines = chatLines(view, clock);
+  const last = lines.at(-1)?.key ?? 0;
+  useEffect(() => {
+    if (list.current !== null) list.current.scrollTop = list.current.scrollHeight;
+  }, [last]);
+  return (
+    <section className="chat" aria-label="Чат">
+      <ol className="chat-lines" ref={list}>
+        {lines.length === 0 && <li className="menu-note">Сообщений пока нет.</li>}
+        {lines.map((line) => (
+          <li key={line.key} className={line.mine ? 'chat-mine' : undefined}>
+            <span className="chat-time">{line.time}</span> <span className="chat-nick">{line.nick}</span> {line.text}
+          </li>
+        ))}
+      </ol>
+      {canChat(view) ? (
+        <form
+          className="chat-form"
+          onSubmit={(event) => {
+            event.preventDefault();
+            if (text.trim().length === 0) return;
+            send({ type: 'chat', text });
+            setText('');
+          }}
+        >
+          <input value={text} maxLength={300} placeholder="Сообщение" aria-label="Сообщение" onChange={(event) => setText(event.target.value)} />
+          <button className="btn" type="submit" disabled={text.trim().length === 0}>
+            Отправить
+          </button>
+        </form>
+      ) : (
+        <p className="menu-note">Писать в чат могут те, кого хост посадил за стол.</p>
+      )}
     </section>
   );
 }

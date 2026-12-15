@@ -151,6 +151,7 @@ export interface TableView {
   configNext: TableSettingsView | null;
   closed: { at: number; reason: 'host' | 'idle' } | null;
   closing: boolean;
+  chat: Array<{ seq: number; at: number; playerId: string; nick: string; text: string }>;
 }
 
 export type PlayerAction =
@@ -187,7 +188,12 @@ export type ClientMessage =
   | { type: 'vote-host'; playerId: string }
   | { type: 'show-cards'; cards: string[] }
   | { type: 'close-table' }
-  | { type: 'get-log' };
+  | { type: 'get-log' }
+  | { type: 'chat'; text: string }
+  | { type: 'react'; emoji: string };
+
+/** The quick reactions, in the order of the buttons. */
+export const REACTIONS = ['👍', '👏', '😂', '😮', '😢', '🔥'] as const;
 
 /** What the host may change during the game. */
 export type TableSettingsView = Partial<
@@ -199,7 +205,8 @@ export type ServerMessage =
   | { type: 'view'; view: TableView }
   | { type: 'error'; code: string; message: string }
   | { type: 'notice'; text: string }
-  | { type: 'log'; entries: LogEntryView[] };
+  | { type: 'log'; entries: LogEntryView[] }
+  | { type: 'reaction'; seat: number; emoji: string };
 
 /** One entry of the table log, as the server sends it. */
 export type LogEntryView =

@@ -101,6 +101,7 @@ function view(over: Partial<TableView> = {}, you: string | null = 'ann'): TableV
     configNext: null,
     closed: null,
     closing: false,
+    chat: [],
     ...over,
   };
 }

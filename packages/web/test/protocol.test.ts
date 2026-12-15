@@ -58,6 +58,7 @@ function view(seat: number | null, attempt: Partial<AttemptView> | null, hand: P
     configNext: null,
     closed: null,
     closing: false,
+    chat: [],
   };
 }
 

@@ -1078,6 +1078,250 @@ a.btn {
   min-width: 2.75rem;
 }
 
+/* ------------------------------------------------------------------ the chat and the reactions */
+
+.reaction {
+  position: absolute;
+  bottom: 100%;
+  left: 50%;
+  z-index: 3;
+  font-size: 1.75rem;
+  line-height: 1;
+  transform: translate(-50%, -0.25rem);
+  pointer-events: none;
+  animation: reaction-up 2.5s ease-out forwards;
+}
+
+@keyframes reaction-up {
+  0% {
+    opacity: 0;
+    transform: translate(-50%, 0.5rem) scale(0.6);
+  }
+  12% {
+    opacity: 1;
+    transform: translate(-50%, -0.25rem) scale(1.1);
+  }
+  80% {
+    opacity: 1;
+    transform: translate(-50%, -0.75rem) scale(1);
+  }
+  100% {
+    opacity: 0;
+    transform: translate(-50%, -1.25rem) scale(1);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .reaction {
+    animation: none;
+  }
+}
+
+.reactions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.375rem;
+}
+
+.react {
+  min-width: 2.75rem;
+  min-height: 2.75rem;
+  border: 1px solid var(--line);
+  border-radius: 0.5rem;
+  background: var(--panel);
+  font-size: 1.25rem;
+  cursor: pointer;
+}
+
+.room-chat {
+  position: relative;
+}
+
+.unread {
+  display: inline-grid;
+  place-items: center;
+  min-width: 1.375rem;
+  height: 1.375rem;
+  margin-left: 0.5rem;
+  padding: 0 0.375rem;
+  border-radius: 0.6875rem;
+  background: var(--brass);
+  color: var(--room);
+  font-size: 0.8125rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.chat {
+  display: grid;
+  gap: 0.5rem;
+  padding: 0.75rem;
+  border: 1px solid var(--line);
+  border-radius: 0.75rem;
+  background: var(--panel);
+}
+
+.chat-lines {
+  display: grid;
+  align-content: start;
+  gap: 0.25rem;
+  max-height: 14rem;
+  margin: 0;
+  padding: 0;
+  overflow-y: auto;
+  list-style: none;
+  font-size: 0.875rem;
+  overflow-wrap: anywhere;
+}
+
+.chat-time {
+  color: var(--muted);
+  font-size: 0.75rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.chat-nick {
+  color: var(--ivory);
+  font-weight: 600;
+}
+
+.chat-mine .chat-nick {
+  color: var(--brass);
+}
+
+.chat-form {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 0.5rem;
+}
+
+.chat-form input {
+  min-height: 2.75rem;
+  padding: 0.5rem;
+  border: 1px solid var(--line);
+  border-radius: 0.5rem;
+  background: var(--room);
+  color: inherit;
+  font: inherit;
+}
+
+/* ------------------------------------------------------------------ a phone on its side */
+
+/* Low and wide: the table on the left, my cards and buttons on the right, all on one screen. */
+@media (orientation: landscape) and (max-height: 32rem) {
+  .room {
+    display: grid;
+    grid-template-columns: minmax(0, 1.4fr) minmax(16rem, 1fr);
+    column-gap: 0.75rem;
+    row-gap: 0.5rem;
+    max-width: none;
+  }
+
+  .room > * {
+    grid-column: 1 / -1;
+  }
+
+  .room > .table {
+    grid-column: 1;
+    height: calc(100dvh - 3.25rem);
+    max-height: none;
+    min-height: 0;
+    aspect-ratio: auto;
+  }
+
+  .room > .dock {
+    grid-column: 2;
+    display: flex;
+    flex-direction: column;
+    justify-content: flex-end;
+    gap: 0.25rem;
+    max-height: calc(100dvh - 3.25rem);
+    overflow-y: auto;
+  }
+
+  .dock .actions {
+    position: static;
+    margin: 0;
+    padding: 0.375rem 0 max(0.375rem, env(safe-area-inset-bottom));
+    border-top: 0;
+    background: transparent;
+  }
+
+  .dock .me-cards .card-lg {
+    width: 2.75rem;
+    height: 3.875rem;
+    font-size: 1.25rem;
+  }
+
+  .dock .me-cards {
+    min-height: 0;
+  }
+
+  .dock .status {
+    font-size: 0.9375rem;
+  }
+
+  .dock .sizer-row input[type='range'] {
+    min-height: 2.75rem;
+  }
+
+  /* The table is low: the board sits lower, below the top seats, smaller, with smaller seats. */
+  .room > .table .felt {
+    padding-top: 18%;
+  }
+
+  /* The table is low: smaller board and seats keep the board clear. */
+  .room > .table .board .card-md {
+    width: 2rem;
+    height: 2.75rem;
+    font-size: 1rem;
+  }
+
+  .room > .table .seat {
+    width: 5.5rem;
+  }
+
+  .room > .table .plate {
+    padding: 0.125rem 0.25rem;
+  }
+
+  .room > .table .plate-nick,
+  .room > .table .plate-stack {
+    font-size: 0.75rem;
+  }
+
+  .room > .table .seat-cards .card-sm {
+    width: 1.5rem;
+    height: 2.125rem;
+    font-size: 0.8125rem;
+  }
+
+  /* Two boards or two runs: smaller still, the labels short. */
+  .room > .table .boards-2 .card-sm {
+    width: 1.625rem;
+    height: 2.25rem;
+    font-size: 0.875rem;
+  }
+
+  .room > .table .boards-2 {
+    gap: 0.125rem;
+  }
+
+  .room > .table .board-label {
+    width: 3.25rem;
+    font-size: 0.625rem;
+  }
+
+  .room > .table .felt:has(.boards-2) {
+    padding-top: 16%;
+  }
+
+  /* The chips of a bet nearer the seat: the middle of the low table is the board's. */
+  .room > .table .bet {
+    left: calc(var(--x) + (50% - var(--x)) * 0.3);
+    top: calc(var(--y) + (50% - var(--y)) * 0.3);
+  }
+}
+
 @media (max-width: 40rem) {
   /* A free seat is a numbered circle: it stays clear of the board. */
   .seat-sit {

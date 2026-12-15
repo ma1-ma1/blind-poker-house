@@ -682,6 +682,47 @@ export function logText(entry: LogEntryView): { title: string | null; lines: str
   return { title: `Раздача ${entry.handNo}: ${gameTitle(entry.variant)}`, lines };
 }
 
+// ---------------------------------------------------------------------------
+// The chat and the reactions
+// ---------------------------------------------------------------------------
+
+/** The players the host let in write in the chat: seated once, away or out of the seat now. */
+export const canChat = (view: TableView): boolean => {
+  const you = view.you;
+  return you !== null && (you.owner || you.buyIns > 0 || you.seat !== null);
+};
+
+export const canReact = (view: TableView): boolean => view.you?.seat != null;
+
+export function chatLines(view: TableView, time: (at: number) => string): Array<{ key: number; time: string; nick: string; text: string; mine: boolean }> {
+  return view.chat.map((message) => ({
+    key: message.seq,
+    time: time(message.at),
+    nick: message.nick,
+    text: message.text,
+    mine: message.playerId === view.you?.playerId,
+  }));
+}
+
+/** Messages of others after the last one I saw. */
+export const chatUnread = (view: TableView, lastSeen: number): number =>
+  view.chat.filter((message) => message.seq > lastSeen && message.playerId !== view.you?.playerId).length;
+
+export interface Reaction {
+  seat: number;
+  emoji: string;
+  /** performance.now() when it came. */
+  at: number;
+}
+
+export const REACTION_MS = 2500;
+
+/** The reactions still up: one per seat, the newest. */
+export function liveReactions(list: readonly Reaction[], now: number): Reaction[] {
+  const live = list.filter((reaction) => now - reaction.at < REACTION_MS);
+  return live.filter((reaction, k) => !live.slice(k + 1).some((later) => later.seat === reaction.seat));
+}
+
 /** Whole seconds left to act, by the server's clock: `elapsedMs` since the view arrived. */
 export function turnSecondsLeft(view: TableView, elapsedMs: number): number | null {
   const deadline = view.hand?.turnDeadline ?? null;
@@ -715,6 +756,9 @@ const ERRORS: Record<string, string> = {
   'not-owner': 'Забрать право хоста может только создатель стола',
   closed: 'Стол закрыт',
   'bad-card': 'Показать можно только свои карты, которыми вы играли',
+  'bad-message': 'Сообщение — от 1 до 300 символов',
+  'too-fast': 'Слишком часто. Подождите немного',
+  'bad-reaction': 'Такой реакции нет',
 };
 
 export const errorText = (code: string): string => ERRORS[code] ?? 'Не получилось. Попробуйте ещё раз';

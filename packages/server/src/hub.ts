@@ -65,6 +65,10 @@ export const DEFAULT_TIMING: Timing = {
 };
 
 export const PIN_TRIES = 5;
+
+/** The quick reactions; at most one a second from a player. */
+export const REACTIONS = ['👍', '👏', '😂', '😮', '😢', '🔥'];
+const REACTION_GAP_MS = 1000;
 export const LOCK_MS = 5 * 60_000;
 
 /** The part of a socket the hub needs. */
@@ -229,6 +233,7 @@ export class TableHub {
   private readonly ownerHash: Buffer | null;
   private readonly runners = new Map<string, TableRunner>();
   private readonly failures = new Map<string, { count: number; lockedUntil: number }>();
+  private readonly reacted = new Map<string, number>();
 
   constructor(options: HubOptions) {
     this.store = options.store;
@@ -256,6 +261,22 @@ export class TableHub {
 
   journal(tableId: string) {
     return this.store.events(tableId);
+  }
+
+  /** A quick reaction of a seated player, to everyone at the table at once. Not kept. */
+  react(tableId: string, playerId: string, emoji: unknown): { code: string; message: string } | null {
+    const runner = this.runners.get(tableId);
+    if (runner === undefined) return { code: 'no-table', message: 'такого стола нет' };
+    const seat = runner.state.players.find((player) => player.playerId === playerId)?.seat ?? null;
+    if (seat === null) return { code: 'not-seated', message: 'реакции — у тех, кто за столом' };
+    if (typeof emoji !== 'string' || !REACTIONS.includes(emoji)) return { code: 'bad-reaction', message: 'такой реакции нет' };
+    const key = `${tableId}:${playerId}`;
+    const last = this.reacted.get(key) ?? -Infinity;
+    if (this.now() - last < REACTION_GAP_MS) return { code: 'too-fast', message: 'не чаще раза в секунду' };
+    this.reacted.set(key, this.now());
+    const text = JSON.stringify({ type: 'reaction', seat, emoji });
+    for (const peer of runner.peers.values()) peer.send(text);
+    return null;
   }
 
   /** The table log as this player may see it now. */

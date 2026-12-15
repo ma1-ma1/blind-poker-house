@@ -22,6 +22,8 @@ export interface ClientState {
   notices: string[];
   /** The table log, once asked for. */
   log: LogEntryView[] | null;
+  /** Quick reactions as they came, the last few. */
+  reactions: Array<{ seat: number; emoji: string; at: number }>;
 }
 
 function loadKeys(tableId: string): KeyRing {
@@ -34,7 +36,7 @@ function loadKeys(tableId: string): KeyRing {
 }
 
 export class TableConnection {
-  state: ClientState = { link: 'connecting', view: null, receivedAt: 0, marks: {}, error: null, notices: [], log: null };
+  state: ClientState = { link: 'connecting', view: null, receivedAt: 0, marks: {}, error: null, notices: [], log: null, reactions: [] };
   private socket: WebSocket | null = null;
   private keys: KeyRing;
   private readonly committing = new Set<string>();
@@ -113,6 +115,9 @@ export class TableConnection {
     if (message.type === 'error') return this.update({ error: { code: message.code, message: message.message } });
     if (message.type === 'notice') return this.update({ notices: [...this.state.notices, message.text].slice(-3) });
     if (message.type === 'log') return this.update({ log: message.entries });
+    if (message.type === 'reaction') {
+      return this.update({ reactions: [...this.state.reactions, { seat: message.seat, emoji: message.emoji, at: performance.now() }].slice(-12) });
+    }
     const view = message.view;
     const marks = { ...this.state.marks };
     const mark = handKeyMark(view, this.keys);

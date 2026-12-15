@@ -65,6 +65,8 @@ export function toCommand(playerId: string, message: Record<string, unknown>): T
     case 'take-host':
     case 'close-table':
       return { type: message.type, playerId };
+    case 'chat':
+      return typeof message.text === 'string' ? { type: 'chat', playerId, text: message.text } : null;
     case 'show-cards':
       return Array.isArray(message.cards) && message.cards.every((card) => typeof card === 'string')
         ? { type: 'show-cards', playerId, cards: message.cards as string[] }
@@ -163,6 +165,12 @@ export function tableRoutes(app: FastifyInstance, hub: TableHub): void {
       // The log is read, not played: it goes back to this player alone.
       if (message.type === 'get-log') {
         peer.send(JSON.stringify({ type: 'log', entries: hub.logFor(tableId, playerId) }));
+        return;
+      }
+      // A reaction pops up and is gone: it is not a table event.
+      if (message.type === 'react') {
+        const failed = hub.react(tableId, playerId, message.emoji);
+        if (failed !== null) error(failed.code, failed.message);
         return;
       }
       const command = toCommand(playerId, message);

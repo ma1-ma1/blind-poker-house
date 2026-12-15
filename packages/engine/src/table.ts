@@ -277,7 +277,23 @@ export interface TableState {
   closing: boolean;
   /** Time of the last event: the idle clock. */
   lastActiveAt: number;
+  /** The chat at the table, the last CHAT_KEPT messages. Not in the hand log, not in the reveal file. */
+  chat: ChatMessage[];
 }
+
+export interface ChatMessage {
+  seq: number;
+  at: number;
+  playerId: string;
+  text: string;
+}
+
+export const CHAT_KEPT = 200;
+export const CHAT_SHOWN = 50;
+export const CHAT_MAX = 300;
+/** At most this many messages from one player in CHAT_WINDOW_MS. */
+export const CHAT_BURST = 5;
+export const CHAT_WINDOW_MS = 10_000;
 
 export type HostReason = 'owner' | 'transfer' | 'offline' | 'vote' | 'back';
 
@@ -327,7 +343,8 @@ export type TableEvent =
   | { type: 'host-voted'; at: number; voter: string; candidate: string }
   | { type: 'cards-shown'; at: number; seat: number; cards: Card[] }
   | { type: 'close-requested'; at: number; by: string }
-  | { type: 'table-closed'; at: number; reason: 'host' | 'idle' };
+  | { type: 'table-closed'; at: number; reason: 'host' | 'idle' }
+  | { type: 'chat'; at: number; playerId: string; text: string };
 
 // ---------------------------------------------------------------------------
 // Commands
@@ -367,6 +384,7 @@ export type TableCommand =
   | { type: 'vote-host'; playerId: string; candidate: string; connected: readonly string[] }
   | { type: 'show-cards'; playerId: string; cards: readonly string[] }
   | { type: 'close-table'; playerId: string }
+  | { type: 'chat'; playerId: string; text: string }
   // From the server itself:
   | { type: 'host-offline'; connected: readonly string[] }
   | { type: 'host-online'; playerId: string }
@@ -404,7 +422,9 @@ export type TableErrorCode =
   | 'already-asked'
   | 'not-owner'
   | 'bad-card'
-  | 'closed';
+  | 'closed'
+  | 'bad-message'
+  | 'too-fast';
 
 export interface TableError {
   code: TableErrorCode;
@@ -541,6 +561,7 @@ export function decide(state: TableState, command: TableCommand, now: number): D
   if (state.closed !== null) {
     switch (command.type) {
       case 'join':
+      case 'chat':
         break;
       case 'connected':
       case 'close-table':
@@ -636,6 +657,8 @@ export function decide(state: TableState, command: TableCommand, now: number): D
       return decideVote(state, command, now);
     case 'show-cards':
       return decideShowCards(state, command, now);
+    case 'chat':
+      return decideChat(state, command, now);
     case 'close-table':
       if (command.playerId !== state.actingHostId) return fail('not-host', 'only the host closes the table');
       if (state.closing) return ok();
@@ -705,6 +728,20 @@ function decideApproval(
 function dealtIn(state: TableState, seat: number): boolean {
   if (state.attempt !== null && state.attempt.seats.includes(seat)) return true;
   return handInPlay(state) && (state.hand?.state.order.includes(seat) ?? false);
+}
+
+function decideChat(state: TableState, command: Extract<TableCommand, { type: 'chat' }>, now: number): DecideResult {
+  const player = playerOf(state, command.playerId);
+  if (player === undefined) return fail('unknown-player', 'no such player at this table');
+  // Everyone the host let in: seated once, away, or out of his seat now.
+  if (player.playerId !== state.hostId && player.buyIns === 0 && player.seat === null) {
+    return fail('not-seated', 'the chat is for the players the host let in');
+  }
+  const text = typeof command.text === 'string' ? command.text.replace(/\s+/g, ' ').trim() : '';
+  if (text.length === 0 || [...text].length > CHAT_MAX) return fail('bad-message', `a message is 1 to ${CHAT_MAX} characters`);
+  const recent = state.chat.filter((message) => message.playerId === player.playerId && message.at > now - CHAT_WINDOW_MS);
+  if (recent.length >= CHAT_BURST) return fail('too-fast', 'too many messages at once');
+  return ok({ type: 'chat', at: now, playerId: player.playerId, text });
 }
 
 function decideShowCards(state: TableState, command: Extract<TableCommand, { type: 'show-cards' }>, now: number): DecideResult {
@@ -1002,6 +1039,7 @@ export function initialState(event: TableEvent): TableState {
     closed: null,
     closing: false,
     lastActiveAt: event.at,
+    chat: [],
     players: [newPlayer(event.host.playerId, event.host.nick)],
     running: false,
     paused: false,
@@ -1227,6 +1265,9 @@ export function apply(state: TableState, event: TableEvent): TableState {
     case 'table-closed':
       next.closed = { at: event.at, reason: event.reason };
       next.closing = false;
+      break;
+    case 'chat':
+      next.chat = [...next.chat, { seq: next.seq, at: event.at, playerId: event.playerId, text: event.text }].slice(-CHAT_KEPT);
       break;
   }
   return next;
@@ -1500,6 +1541,8 @@ export interface TableView {
   closed: { at: number; reason: 'host' | 'idle' } | null;
   /** The host closed the table during a hand: it closes when the hand ends. */
   closing: boolean;
+  /** The last messages of the chat. */
+  chat: Array<{ seq: number; at: number; playerId: string; nick: string; text: string }>;
 }
 
 const names = (cards: readonly Card[]): string[] => cards.map(cardToString);
@@ -1564,6 +1607,10 @@ export function viewFor(state: TableState, playerId: string, connected: Readonly
     configNext: state.pendingConfig === null ? null : structuredClone(state.pendingConfig),
     closed: state.closed === null ? null : { ...state.closed },
     closing: state.closing,
+    chat: state.chat.slice(-CHAT_SHOWN).map((message) => ({
+      ...message,
+      nick: state.players.find((player) => player.playerId === message.playerId)?.nick ?? '',
+    })),
   };
 }
 
