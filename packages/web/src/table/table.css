@@ -1,0 +1,747 @@
+/*
+ * The room and the table. Phone first.
+ *
+ * One thing is allowed to be loud: the table itself, a baize oval in a walnut
+ * rail, with cards that look printed (serif corner index, four-colour suits so
+ * that a diamond is never misread for a heart on a small screen). Everything
+ * around it is flat and quiet. Brass marks only what wants the player: his
+ * turn and his main button.
+ */
+
+:root {
+  --room: #0f1a14;
+  --panel: #16251c;
+  --line: #24382c;
+  --muted: #a9b8ad;
+  --felt: #1f5a3f;
+  --felt-deep: #174732;
+  --rail: #3b2a1e;
+  --rail-edge: #5a4030;
+  --ivory: #f7f3e8;
+  --brass: #d9a441;
+  --brass-dark: #a97b26;
+  --spades: #1b1b1b;
+  --hearts: #c4162a;
+  --diamonds: #1d5fc9;
+  --clubs: #18803d;
+  --bad: #e08a7a;
+  --card-face: 'Iowan Old Style', 'Palatino Linotype', Palatino, 'Book Antiqua', Georgia, serif;
+}
+
+.room,
+.door {
+  box-sizing: border-box;
+  min-height: 100dvh;
+  padding: max(0.75rem, env(safe-area-inset-top)) max(0.75rem, env(safe-area-inset-right)) 0 max(0.75rem, env(safe-area-inset-left));
+  font-variant-numeric: tabular-nums;
+}
+
+.room *,
+.door * {
+  box-sizing: border-box;
+}
+
+.room a,
+.door a {
+  color: #9fd8b1;
+}
+
+:is(.room, .door) :focus-visible {
+  outline: 2px solid var(--brass);
+  outline-offset: 2px;
+}
+
+/* ------------------------------------------------------------------ door */
+
+.door {
+  max-width: 34rem;
+  margin: 0 auto;
+  padding-bottom: 3rem;
+  line-height: 1.45;
+}
+
+.door-title {
+  margin: 1.5rem 0 0.5rem;
+  font-family: var(--card-face);
+  font-size: 2.25rem;
+  font-weight: 700;
+  letter-spacing: 0.01em;
+}
+
+.door-lead,
+.door-hint {
+  margin: 0 0 0.75rem;
+  color: var(--muted);
+}
+
+.door-form {
+  display: grid;
+  gap: 0.75rem;
+  margin-top: 1.5rem;
+  padding: 1rem;
+  border: 1px solid var(--line);
+  border-radius: 0.75rem;
+  background: var(--panel);
+}
+
+.door-form h2 {
+  margin: 0;
+  font-size: 1.125rem;
+}
+
+.door-row {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 0.75rem;
+}
+
+.door-row-3 {
+  grid-template-columns: 1fr 1fr 1fr;
+}
+
+.door label,
+.panel label {
+  display: grid;
+  gap: 0.25rem;
+  color: var(--muted);
+  font-size: 0.875rem;
+}
+
+.door input,
+.panel input,
+.sizer-number {
+  width: 100%;
+  min-height: 2.75rem;
+  padding: 0.5rem 0.625rem;
+  border: 1px solid var(--line);
+  border-radius: 0.5rem;
+  background: var(--room);
+  color: inherit;
+  font: inherit;
+  font-size: 1rem;
+}
+
+.door-foot {
+  margin-top: 2rem;
+  font-size: 0.875rem;
+}
+
+.form-error {
+  margin: 0;
+  color: var(--bad);
+}
+
+/* --------------------------------------------------------------- buttons */
+
+.btn {
+  min-height: 2.875rem;
+  padding: 0.5rem 1rem;
+  border: 1px solid var(--line);
+  border-radius: 0.625rem;
+  background: var(--panel);
+  color: inherit;
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.btn:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+
+.btn-main {
+  border-color: var(--brass-dark);
+  background: var(--brass);
+  color: #1d1406;
+}
+
+.btn-fold {
+  color: var(--muted);
+}
+
+.btn-quiet {
+  background: transparent;
+  color: var(--muted);
+}
+
+/* ------------------------------------------------------------------ room */
+
+.room {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+  max-width: 64rem;
+  margin: 0 auto;
+}
+
+.room-bar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem 1rem;
+  align-items: baseline;
+  color: var(--muted);
+  font-size: 0.875rem;
+}
+
+.wide-only {
+  display: none;
+}
+
+.room-home {
+  margin-right: auto;
+  font-family: var(--card-face);
+  font-size: 1rem;
+  font-weight: 700;
+  text-decoration: none;
+}
+
+.room-bar .room-home {
+  color: var(--ivory);
+}
+
+.banner {
+  margin: 0;
+  padding: 0.5rem 0.75rem;
+  border-radius: 0.5rem;
+  background: var(--panel);
+  color: var(--muted);
+}
+
+/* ----------------------------------------------------------------- table */
+
+.table {
+  position: relative;
+  width: 100%;
+  aspect-ratio: 4 / 5;
+  max-height: calc(100dvh - 20rem);
+  min-height: 15rem;
+  margin: 0 auto;
+}
+
+.rail {
+  position: absolute;
+  inset: 8% 9%;
+  padding: 0.6rem;
+  border-radius: 50%;
+  background: var(--rail);
+  box-shadow: inset 0 0 0 1px var(--rail-edge), 0 0.75rem 2rem rgb(0 0 0 / 0.35);
+}
+
+.felt {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 0.5rem;
+  /* On a tall oval the side seats come low: the board sits below them. */
+  padding-top: 16%;
+  width: 100%;
+  height: 100%;
+  border-radius: 50%;
+  background: radial-gradient(ellipse at 50% 45%, var(--felt) 55%, var(--felt-deep) 100%);
+}
+
+.board {
+  display: flex;
+  gap: 0.25rem;
+}
+
+.pot {
+  min-height: 1.25rem;
+  margin: 0;
+  color: var(--ivory);
+  font-size: 0.9375rem;
+  font-weight: 600;
+}
+
+/* Seats sit on the rail: their ellipse is the rail's, a little wider. */
+.ring {
+  position: absolute;
+  inset: 7% 6%;
+}
+
+/* On a phone the bar sticks to the bottom of the room, not of this box. */
+.dock {
+  display: contents;
+}
+
+/* ------------------------------------------------------------------ seats */
+
+.seat {
+  position: absolute;
+  /* An end seat stays on the screen. */
+  left: clamp(2.375rem, var(--x), calc(100% - 2.375rem));
+  top: var(--y);
+  display: grid;
+  justify-items: center;
+  gap: 0.125rem;
+  width: 4.75rem;
+  transform: translate(-50%, -50%);
+}
+
+.seat-cards {
+  display: flex;
+  gap: 0.125rem;
+}
+
+.plate {
+  display: grid;
+  width: 100%;
+  padding: 0.25rem 0.375rem;
+  border: 1px solid var(--line);
+  border-radius: 0.5rem;
+  background: var(--room);
+  text-align: center;
+  line-height: 1.2;
+}
+
+.plate-nick {
+  overflow: hidden;
+  font-size: 0.8125rem;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.plate-host {
+  color: var(--brass);
+}
+
+.plate-stack {
+  color: var(--muted);
+  font-size: 0.8125rem;
+}
+
+.seat-me .plate {
+  border-color: var(--rail-edge);
+  background: var(--panel);
+}
+
+.seat-turn .plate {
+  border-color: var(--brass);
+  box-shadow: 0 0 0 2px var(--brass);
+}
+
+.seat-folded .plate,
+.seat-quiet .plate {
+  opacity: 0.55;
+}
+
+.seat-action {
+  padding: 0 0.375rem;
+  border-radius: 0.25rem;
+  background: rgb(15 26 20 / 0.85);
+  color: var(--ivory);
+  font-size: 0.75rem;
+  white-space: nowrap;
+}
+
+.dealer {
+  position: absolute;
+  top: 0.25rem;
+  right: -0.5rem;
+  display: grid;
+  place-items: center;
+  width: 1.25rem;
+  height: 1.25rem;
+  border-radius: 50%;
+  background: var(--ivory);
+  color: var(--spades);
+  font-size: 0.6875rem;
+  font-weight: 800;
+}
+
+.bet {
+  position: absolute;
+  left: var(--bx);
+  top: var(--by);
+  padding: 0.0625rem 0.4375rem;
+  border: 2px solid var(--brass);
+  border-radius: 1rem;
+  background: var(--room);
+  color: var(--ivory);
+  font-size: 0.8125rem;
+  font-weight: 600;
+  transform: translate(-50%, -50%);
+}
+
+.seat-empty {
+  width: auto;
+}
+
+.seat-free {
+  display: grid;
+  place-items: center;
+  width: 2rem;
+  height: 2rem;
+  border: 1px dashed var(--line);
+  border-radius: 50%;
+  color: var(--muted);
+  font-size: 0.75rem;
+}
+
+.seat-sit {
+  display: grid;
+  min-width: 3.5rem;
+  min-height: 2.75rem;
+  padding: 0.25rem 0.5rem;
+  border: 1px dashed var(--brass-dark);
+  border-radius: 0.5rem;
+  background: rgb(15 26 20 / 0.7);
+  color: var(--ivory);
+  font: inherit;
+  font-size: 0.8125rem;
+  cursor: pointer;
+}
+
+.seat-no {
+  color: var(--muted);
+  font-size: 0.6875rem;
+}
+
+/* ------------------------------------------------------------------ cards */
+
+.card {
+  position: relative;
+  display: inline-grid;
+  flex: none;
+  place-items: center;
+  border-radius: 0.3rem;
+  background: var(--ivory);
+  box-shadow: 0 1px 0 rgb(0 0 0 / 0.35);
+  font-family: var(--card-face);
+  font-weight: 700;
+  line-height: 1;
+}
+
+.card-sm {
+  width: 1.75rem;
+  height: 2.375rem;
+  font-size: 0.875rem;
+}
+
+.card-md {
+  width: 2.125rem;
+  height: 2.95rem;
+  font-size: 1.0625rem;
+}
+
+.card-lg {
+  width: 3.75rem;
+  height: 5.25rem;
+  font-size: 1.75rem;
+}
+
+.card-rank {
+  position: absolute;
+  top: 0.15em;
+  left: 0.2em;
+}
+
+.card-suit {
+  margin-top: 0.7em;
+  font-family: system-ui, sans-serif;
+  font-size: 1.15em;
+}
+
+.card-lg .card-suit {
+  font-size: 1.35em;
+}
+
+.suit-spades {
+  color: var(--spades);
+}
+
+.suit-hearts {
+  color: var(--hearts);
+}
+
+.suit-diamonds {
+  color: var(--diamonds);
+}
+
+.suit-clubs {
+  color: var(--clubs);
+}
+
+.card-back {
+  background:
+    repeating-linear-gradient(45deg, transparent 0 4px, rgb(217 164 65 / 0.35) 4px 5px),
+    repeating-linear-gradient(-45deg, transparent 0 4px, rgb(217 164 65 / 0.35) 4px 5px),
+    var(--rail);
+  box-shadow: inset 0 0 0 2px var(--ivory);
+}
+
+.card-slot {
+  background: transparent;
+  box-shadow: inset 0 0 0 1px rgb(247 243 232 / 0.18);
+}
+
+/* --------------------------------------------------------------- my corner */
+
+.me-hand {
+  display: flex;
+  gap: 0.75rem;
+  align-items: center;
+}
+
+.me-cards {
+  display: flex;
+  gap: 0.25rem;
+  min-height: 4.5rem;
+}
+
+.me-cards .card-lg {
+  width: 3.25rem;
+  height: 4.5rem;
+  font-size: 1.5rem;
+}
+
+.me-empty {
+  width: 0;
+}
+
+.me-folded {
+  opacity: 0.45;
+}
+
+.me-words {
+  display: grid;
+  gap: 0.25rem;
+  min-width: 0;
+}
+
+.status {
+  margin: 0;
+  font-size: 1.0625rem;
+  font-weight: 600;
+}
+
+.me-turn .status {
+  color: var(--brass);
+}
+
+.clock {
+  color: var(--muted);
+  font-weight: 400;
+}
+
+.results {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  color: var(--ivory);
+  font-size: 0.9375rem;
+}
+
+.seal {
+  margin: 0;
+  color: var(--muted);
+  font-size: 0.8125rem;
+}
+
+.seal-missing,
+.seal-replaced {
+  color: var(--bad);
+}
+
+/* ---------------------------------------------------------------- actions */
+
+.actions {
+  position: sticky;
+  bottom: 0;
+  display: grid;
+  gap: 0.5rem;
+  margin: 0 calc(-1 * max(0.75rem, env(safe-area-inset-left)));
+  padding: 0.75rem max(0.75rem, env(safe-area-inset-right)) max(0.75rem, env(safe-area-inset-bottom));
+  border-top: 1px solid var(--line);
+  background: var(--room);
+}
+
+.action-row {
+  display: grid;
+  grid-template-columns: 1fr 1fr 1.3fr;
+  gap: 0.5rem;
+}
+
+.action-row .btn {
+  min-height: 3rem;
+  font-size: 1rem;
+}
+
+.sizer {
+  display: grid;
+  gap: 0.375rem;
+}
+
+.presets {
+  display: flex;
+  gap: 0.375rem;
+}
+
+.chip {
+  flex: 1;
+  min-height: 2.75rem;
+  border: 1px solid var(--line);
+  border-radius: 0.5rem;
+  background: var(--panel);
+  color: var(--muted);
+  font: inherit;
+  font-size: 0.875rem;
+  cursor: pointer;
+}
+
+.chip-on {
+  border-color: var(--brass-dark);
+  color: var(--ivory);
+}
+
+.sizer-row {
+  display: grid;
+  grid-template-columns: 1fr 5.5rem;
+  gap: 0.75rem;
+  align-items: center;
+}
+
+.sizer-row input[type='range'] {
+  width: 100%;
+  min-height: 2.75rem;
+  accent-color: var(--brass);
+}
+
+/* ---------------------------------------------------- panels and controls */
+
+.panel,
+.controls {
+  display: grid;
+  gap: 0.75rem;
+}
+
+.panel,
+.request {
+  padding: 0.75rem;
+  border: 1px solid var(--line);
+  border-radius: 0.75rem;
+  background: var(--panel);
+}
+
+.panel p,
+.request p {
+  margin: 0;
+}
+
+.request {
+  display: grid;
+  gap: 0.5rem;
+}
+
+.panel-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+.inline {
+  max-width: 12rem;
+}
+
+.controls {
+  padding-bottom: 1rem;
+}
+
+.toast {
+  position: fixed;
+  left: 50%;
+  bottom: 7rem;
+  margin: 0;
+  padding: 0.5rem 0.875rem;
+  border: 1px solid var(--bad);
+  border-radius: 0.5rem;
+  background: var(--room);
+  color: var(--bad);
+  transform: translateX(-50%);
+}
+
+.notices {
+  margin: 0;
+  padding: 0 0 1rem 1rem;
+  color: var(--muted);
+  font-size: 0.875rem;
+}
+
+/* ---------------------------------------------------------------- laptop */
+
+@media (min-width: 40rem) {
+  .wide-only {
+    display: inline;
+  }
+
+  .table {
+    aspect-ratio: 16 / 9;
+    max-height: calc(100dvh - 15rem);
+  }
+
+  .rail {
+    inset: 12% 9%;
+    padding: 0.9rem;
+  }
+
+  .felt {
+    padding-top: 0;
+  }
+
+  .ring {
+    inset: 9% 6.5%;
+  }
+
+  /* My cards and my buttons side by side under the table. */
+  .dock {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 34rem);
+    gap: 1.5rem;
+    align-items: end;
+  }
+
+  .seat {
+    left: clamp(3.5rem, var(--x), calc(100% - 3.5rem));
+    width: 7rem;
+  }
+
+  .plate-nick,
+  .plate-stack {
+    font-size: 0.875rem;
+  }
+
+  .card-sm {
+    width: 2rem;
+    height: 2.75rem;
+    font-size: 1rem;
+  }
+
+  .card-md {
+    width: 3rem;
+    height: 4.125rem;
+    font-size: 1.375rem;
+  }
+
+  .actions {
+    margin: 0;
+    padding: 0.75rem 0 max(0.75rem, env(safe-area-inset-bottom));
+  }
+
+  .actions {
+    position: static;
+    border-top: 0;
+    background: transparent;
+  }
+
+  .me-cards {
+    min-height: 5.25rem;
+  }
+
+  .me-cards .card-lg {
+    width: 3.75rem;
+    height: 5.25rem;
+    font-size: 1.75rem;
+  }
+}

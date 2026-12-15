@@ -1,0 +1,139 @@
+/**
+ * The table's socket in the browser: says hello with the session token, keeps
+ * the latest view, plays the player's side of the fairness protocol by
+ * itself, keeps the player's keys in this browser until the game is over,
+ * and comes back after a dropped connection.
+ */
+
+import { commitFor, handKeyMark, protocolStep, type KeyMark, type KeyRing } from './protocol.js';
+import { keysKey, type Session } from './state.js';
+import type { ClientMessage, ServerMessage, TableView } from './types.js';
+
+export type LinkStatus = 'connecting' | 'online' | 'offline' | 'replaced' | 'signed-out';
+
+export interface ClientState {
+  link: LinkStatus;
+  view: TableView | null;
+  /** performance.now() when the view came, for the turn clock. */
+  receivedAt: number;
+  /** D10: per hand number, whether my key went into its deck. */
+  marks: Record<number, KeyMark>;
+  error: { code: string; message: string } | null;
+  notices: string[];
+}
+
+function loadKeys(tableId: string): KeyRing {
+  try {
+    const text = localStorage.getItem(keysKey(tableId));
+    return text === null ? {} : (JSON.parse(text) as KeyRing);
+  } catch {
+    return {};
+  }
+}
+
+export class TableConnection {
+  state: ClientState = { link: 'connecting', view: null, receivedAt: 0, marks: {}, error: null, notices: [] };
+  private socket: WebSocket | null = null;
+  private keys: KeyRing;
+  private readonly committing = new Set<string>();
+  private readonly revealed = new Set<string>();
+  private retry = 0;
+  private retryTimer: number | undefined;
+  private stopped = false;
+
+  constructor(
+    private readonly tableId: string,
+    private readonly session: Session,
+    private readonly onChange: (state: ClientState) => void,
+  ) {
+    this.keys = loadKeys(tableId);
+  }
+
+  start(): void {
+    this.stopped = false;
+    this.open();
+  }
+
+  stop(): void {
+    this.stopped = true;
+    window.clearTimeout(this.retryTimer);
+    this.socket?.close(1000, 'leaving');
+    this.socket = null;
+  }
+
+  send(message: ClientMessage): void {
+    if (this.socket?.readyState === WebSocket.OPEN) this.socket.send(JSON.stringify(message));
+  }
+
+  clearError(): void {
+    this.update({ error: null });
+  }
+
+  private update(change: Partial<ClientState>): void {
+    this.state = { ...this.state, ...change };
+    this.onChange(this.state);
+  }
+
+  private open(): void {
+    const scheme = location.protocol === 'https:' ? 'wss' : 'ws';
+    const socket = new WebSocket(`${scheme}://${location.host}/api/tables/${this.tableId}/ws`);
+    this.socket = socket;
+    this.update({ link: 'connecting' });
+    socket.addEventListener('open', () => {
+      this.retry = 0;
+      socket.send(JSON.stringify({ type: 'hello', token: this.session.token }));
+    });
+    socket.addEventListener('message', (event) => this.receive(String(event.data)));
+    socket.addEventListener('close', (event) => {
+      if (this.socket !== socket) return;
+      this.socket = null;
+      if (event.code === 4001) return this.update({ link: 'replaced' });
+      if (event.code === 4401) return this.update({ link: 'signed-out' });
+      if (this.stopped) return;
+      this.update({ link: 'offline' });
+      this.retry += 1;
+      this.retryTimer = window.setTimeout(() => this.open(), Math.min(5000, 500 * 2 ** Math.min(this.retry, 4)));
+    });
+  }
+
+  private receive(raw: string): void {
+    let message: ServerMessage;
+    try {
+      message = JSON.parse(raw) as ServerMessage;
+    } catch {
+      return;
+    }
+    if (message.type === 'error') return this.update({ error: { code: message.code, message: message.message } });
+    if (message.type === 'notice') return this.update({ notices: [...this.state.notices, message.text].slice(-3) });
+    const view = message.view;
+    const marks = { ...this.state.marks };
+    const mark = handKeyMark(view, this.keys);
+    if (mark !== null && view.hand !== null) marks[view.hand.handNo] = mark;
+    this.update({ link: 'online', view, receivedAt: performance.now(), marks });
+    void this.protocol(view);
+  }
+
+  private async protocol(view: TableView): Promise<void> {
+    const step = protocolStep(view, this.keys);
+    if (step === null) return;
+    if (step.kind === 'commit') {
+      const id = `${step.handNo}:${step.attemptNo}`;
+      if (this.committing.has(id)) return;
+      this.committing.add(id);
+      const { entry, message } = await commitFor(step);
+      this.keys = { ...this.keys, [id]: entry };
+      // The key is kept before its commitment leaves: a reload cannot lose it.
+      try {
+        localStorage.setItem(keysKey(this.tableId), JSON.stringify(this.keys));
+      } catch {
+        // Private mode without storage: the key lives as long as the page.
+      }
+      this.send(message);
+      return;
+    }
+    const id = `${step.message.handNo}:${step.message.attemptNo}`;
+    if (this.revealed.has(id)) return;
+    this.revealed.add(id);
+    this.send(step.message);
+  }
+}

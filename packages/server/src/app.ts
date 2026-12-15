@@ -1,7 +1,7 @@
 import { existsSync } from 'node:fs';
 import fastifyStatic from '@fastify/static';
 import fastifyWebsocket from '@fastify/websocket';
-import Fastify, { type FastifyInstance } from 'fastify';
+import Fastify, { type FastifyInstance, type FastifyReply, type FastifyRequest } from 'fastify';
 import { DECK_PROTOCOL, VARIANT_IDS } from '@bph/engine';
 import { TableHub, type Timing } from './hub.js';
 import { tableRoutes } from './routes.js';
@@ -53,6 +53,13 @@ export async function buildApp(options: AppOptions = {}): Promise<FastifyInstanc
 
   if (options.webRoot && existsSync(options.webRoot)) {
     await app.register(fastifyStatic, { root: options.webRoot });
+    // The link of a table opens the table client; the client reads the table from the address.
+    const tablePage = (request: FastifyRequest<{ Params: { tableId: string } }>, reply: FastifyReply) => {
+      if (!/^[A-Za-z0-9_-]{1,64}$/.test(request.params.tableId)) return reply.code(404).send({ error: 'no-table' });
+      return reply.type('text/html; charset=utf-8').sendFile('index.html');
+    };
+    app.get('/t/:tableId', tablePage);
+    app.get('/t/:tableId/', tablePage);
   }
 
   return app;
