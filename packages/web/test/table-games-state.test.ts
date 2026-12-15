@@ -38,19 +38,19 @@ function view(over: Partial<TableView> = {}, you = 'ann'): TableView {
 
 describe('the game on the table', () => {
   it('its name, and a bomb pot said as such', () => {
-    expect(tableGameName(hand())).toBe('Пайнэппл');
-    expect(tableGameName(hand({ variant: 'omaha-5-double', bombPot: 6 }))).toBe('5-2, бомб-пот');
+    expect(tableGameName(hand())).toBe('Pineapple');
+    expect(tableGameName(hand({ variant: 'omaha-5-double', bombPot: 6 }))).toBe('5-2 · Bomb Pot 6');
   });
 
   it('one board, two boards, and the second run under the first', () => {
     expect(boardRows(hand())).toEqual([{ label: null, cards: ['2h', '9s', 'Tc'] }]);
     expect(boardRows(hand({ boards: [['2h'], ['3c']] }))).toEqual([
-      { label: 'Борд 1', cards: ['2h'] },
-      { label: 'Борд 2', cards: ['3c'] },
+      { label: '1', cards: ['2h'] },
+      { label: '2', cards: ['3c'] },
     ]);
     expect(boardRows(hand({ boards: [['2h', '9s', 'Tc', 'Jd', 'Qd']], secondRun: ['2h', '9s', 'Tc', '3s', '4s'] }))).toEqual([
-      { label: 'Первый прогон', cards: ['2h', '9s', 'Tc', 'Jd', 'Qd'] },
-      { label: 'Второй прогон', cards: ['2h', '9s', 'Tc', '3s', '4s'] },
+      { label: '1', cards: ['2h', '9s', 'Tc', 'Jd', 'Qd'] },
+      { label: '2', cards: ['2h', '9s', 'Tc', '3s', '4s'] },
     ]);
   });
 });
@@ -60,26 +60,26 @@ describe('waiting for me', () => {
     expect(discardPanel(view())).toEqual({ cards: ['As', 'Kd', '7c'] });
     expect(discardPanel(view({ hand: hand({ pending: [4] }) }))).toBeNull();
     expect(discardPanel(view({ hand: hand({ phase: 'betting', pending: [] }) }))).toBeNull();
-    expect(statusLine(view())).toBe('Сбросьте одну карту');
+    expect(statusLine(view())).toBe('Сбросьте карту');
     expect(statusLine(view({ hand: hand({ pending: [4] }) }))).toBe('Ждём, пока все сбросят карту');
   });
 
   it('run it twice: a question to me while I have not answered', () => {
     const rit = hand({ variant: 'texas', phase: 'run-it-twice', pending: [1], runItTwice: { from: 'flop', agreed: [4] } });
     expect(ritPanel(view({ hand: rit }))).toEqual({ from: 'flop' });
-    expect(statusLine(view({ hand: rit }))).toBe('Раздать оставшиеся карты дважды?');
+    expect(statusLine(view({ hand: rit }))).toBe('Run it twice?');
     expect(ritPanel(view({ hand: { ...rit, pending: [4] } }))).toBeNull();
-    expect(statusLine(view({ hand: { ...rit, pending: [4] } }))).toBe('Ждём ответа: раздать дважды или нет');
+    expect(statusLine(view({ hand: { ...rit, pending: [4] } }))).toBe('Ждём ответа: Run it twice');
   });
 
   it("dealer's choice: the games to pick from, only for the button", () => {
     const choosing = { chooser: 1, options: ['texas', 'omaha-4'], fallback: 'texas', deadline: 9000 };
     expect(choicePanel(view({ choosing, hand: null }))).toEqual({
       options: [
-        { game: 'texas', name: 'Техас' },
-        { game: 'omaha-4', name: 'Омаха 4' },
+        { game: 'texas', name: 'Texas' },
+        { game: 'omaha-4', name: 'Omaha 4' },
       ],
-      fallback: 'Техас',
+      fallback: 'Texas',
     });
     expect(statusLine(view({ choosing, hand: null }))).toBe('Выберите игру');
     expect(choicePanel(view({ choosing, hand: null }, 'bob'))).toBeNull();

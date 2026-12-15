@@ -4,7 +4,7 @@
  * what to say is made here, where it is tested.
  */
 
-import { GAME_NAMES } from '../verify/screen.js';
+import { bestFive, categoryWord, handTag, handWords } from './hands.js';
 import type { KeyMark } from './protocol.js';
 import type { KeyRing } from './protocol.js';
 import type { HandView, HistoryEntry, LegalActions, LogEntryView, TableConfigView, TableSettingsView, TableView } from './types.js';
@@ -53,19 +53,8 @@ export function cardFace(card: string): CardFace {
   return { rank: rank[0], suit: suit[0], suitName: suit[1], label: `${rank[1]} ${suit[2]}` };
 }
 
-const CATEGORIES: Record<string, string> = {
-  'high-card': 'старшая карта',
-  pair: 'пара',
-  'two-pair': 'две пары',
-  'three-of-a-kind': 'тройка',
-  straight: 'стрит',
-  flush: 'флеш',
-  'full-house': 'фулл-хаус',
-  'four-of-a-kind': 'каре',
-  'straight-flush': 'стрит-флеш',
-};
-
-export const categoryName = (category: string): string => CATEGORIES[category] ?? category;
+/** Poker words stay English at the table: "Two Pair". */
+export const categoryName = (category: string): string => categoryWord(category);
 
 /** Cards each player is dealt, for the backs of hands nobody sees. */
 const HOLE_CARDS: Record<string, number> = {
@@ -113,22 +102,33 @@ function backsOf(hand: HandView, seat: number): number {
   return hand.street === 'preflop' || hand.pending.includes(seat) ? dealt : dealt - 1;
 }
 
-export const gameTitle = (variant: string): string => GAME_NAMES[variant] ?? variant;
+/** Game names at the table, in English like the rest of the poker words. */
+const GAME_TITLES: Record<string, string> = {
+  texas: 'Texas',
+  'super-texas': 'Super Texas',
+  pineapple: 'Pineapple',
+  'omaha-4': 'Omaha 4',
+  'omaha-5': 'Omaha 5',
+  'omaha-4-double': '4-2',
+  'omaha-5-double': '5-2',
+};
+
+export const gameTitle = (variant: string): string => GAME_TITLES[variant] ?? variant;
 
 export function tableGameName(hand: HandView): string {
-  return hand.bombPot !== null ? `${gameTitle(hand.variant)}, бомб-пот` : gameTitle(hand.variant);
+  return hand.bombPot !== null ? `${gameTitle(hand.variant)} · Bomb Pot ${hand.bombPot}` : gameTitle(hand.variant);
 }
 
-/** The board rows to draw: one board; two boards; or a first and a second run. */
+/** The board rows to draw: one board; two boards; or a first and a second run, marked 1 and 2. */
 export function boardRows(hand: HandView): Array<{ label: string | null; cards: string[] }> {
   if (hand.secondRun !== null) {
     return [
-      { label: 'Первый прогон', cards: hand.boards[0] ?? [] },
-      { label: 'Второй прогон', cards: hand.secondRun },
+      { label: '1', cards: hand.boards[0] ?? [] },
+      { label: '2', cards: hand.secondRun },
     ];
   }
   if (hand.boards.length === 1) return [{ label: null, cards: hand.boards[0] ?? [] }];
-  return hand.boards.map((cards, k) => ({ label: `Борд ${k + 1}`, cards }));
+  return hand.boards.map((cards, k) => ({ label: String(k + 1), cards }));
 }
 
 const myTurnIn = (view: TableView, phase: HandView['phase']): HandView | null => {
@@ -210,24 +210,23 @@ export function seatSpots(count: number): Array<{ x: number; y: number }> {
 /** What each seat did last on this street, in words. */
 export function lastActions(hand: HandView): Record<number, string> {
   const words = (entry: HistoryEntry): string => {
-    if (entry.allIn && entry.type !== 'small-blind' && entry.type !== 'big-blind' && entry.type !== 'ante') return 'олл-ин';
+    if (entry.allIn && entry.type !== 'small-blind' && entry.type !== 'big-blind' && entry.type !== 'ante') return 'All-in';
     switch (entry.type) {
       case 'small-blind':
       case 'big-blind':
-        // The chips in front show the blinds.
-        return '';
       case 'ante':
-        return 'взнос';
+        // The chips in front show the blinds; the bomb pot ante is in the pot.
+        return '';
       case 'fold':
-        return 'пас';
+        return 'Fold';
       case 'check':
-        return 'чек';
+        return 'Check';
       case 'call':
-        return `колл ${entry.amount}`;
+        return 'Call';
       case 'bet':
-        return `ставка ${entry.to}`;
+        return 'Bet';
       case 'raise':
-        return `рейз до ${entry.to}`;
+        return 'Raise';
       default:
         return '';
     }
@@ -256,7 +255,7 @@ export interface ActionPanel {
   call: number;
   /** The call takes the whole stack. */
   callAllIn: boolean;
-  raise: { min: number; max: number; word: 'Ставка' | 'Рейз до' } | null;
+  raise: { min: number; max: number; word: 'Bet' | 'Raise' } | null;
 }
 
 /** The buttons for the player to act, or null when it is not his turn. */
@@ -270,7 +269,7 @@ export function actionPanel(view: TableView): ActionPanel | null {
     canCheck: legal.canCheck,
     call: legal.call,
     callAllIn: legal.call > 0 && me !== undefined && legal.call >= me.stack,
-    raise: legal.raise === null ? null : { ...legal.raise, word: level === 0 ? 'Ставка' : 'Рейз до' },
+    raise: legal.raise === null ? null : { ...legal.raise, word: level === 0 ? 'Bet' : 'Raise' },
   };
 }
 
@@ -284,10 +283,10 @@ export function betPresets(view: TableView): Array<{ label: string; to: number }
   // A pot-sized raise: the bet to match plus the pot after calling it.
   const potAfterCall = hand.pot + legal.call;
   const candidates = [
-    { label: 'Мин.', to: min },
-    { label: '½ банка', to: Math.floor(level + potAfterCall / 2) },
-    { label: 'Банк', to: level + potAfterCall },
-    { label: 'Всё', to: max },
+    { label: 'Min', to: min },
+    { label: '½ Pot', to: Math.floor(level + potAfterCall / 2) },
+    { label: 'Pot', to: level + potAfterCall },
+    { label: 'All-in', to: max },
   ];
   const out: Array<{ label: string; to: number }> = [];
   for (const candidate of candidates) {
@@ -348,9 +347,9 @@ export function statusLine(view: TableView): string {
   const hand = view.hand;
   const live = hand !== null && hand.phase !== 'complete';
   if (live && hand.toAct === you.seat) return 'Ваш ход';
-  if (live && hand.phase === 'discard') return hand.pending.includes(you.seat) ? 'Сбросьте одну карту' : 'Ждём, пока все сбросят карту';
+  if (live && hand.phase === 'discard') return hand.pending.includes(you.seat) ? 'Сбросьте карту' : 'Ждём, пока все сбросят карту';
   if (live && hand.phase === 'run-it-twice') {
-    return hand.pending.includes(you.seat) ? 'Раздать оставшиеся карты дважды?' : 'Ждём ответа: раздать дважды или нет';
+    return hand.pending.includes(you.seat) ? 'Run it twice?' : 'Ждём ответа: Run it twice';
   }
   if (view.choosing !== null) return view.choosing.chooser === you.seat ? 'Выберите игру' : `${nickAt(view, view.choosing.chooser)} выбирает игру`;
   if (view.noGame) return 'Ни одна игра из списка не подходит к столу';
@@ -762,6 +761,261 @@ const ERRORS: Record<string, string> = {
 };
 
 export const errorText = (code: string): string => ERRORS[code] ?? 'Не получилось. Попробуйте ещё раз';
+
+// ---------------------------------------------------------------------------
+// The table as redesigned (stage D1a): header, plates, showdown, bottom zone
+// ---------------------------------------------------------------------------
+
+/** Chips with a space between thousands: 2 879, −98. */
+export function chips(value: number): string {
+  const digits = String(Math.abs(Math.round(value))).replace(/\B(?=(\d{3})+(?!\d))/g, ' ');
+  return value < 0 ? `−${digits}` : digits;
+}
+
+/** The game on the felt now and the one after it, for the header. */
+export function headerTitle(view: TableView): { title: string; next: string | null } {
+  const hand = view.hand;
+  const blinds = `${view.config.smallBlind}/${view.config.bigBlind}`;
+  const variant = hand?.variant ?? view.attempt?.variant ?? (view.config.schedule.games.length === 1 ? view.config.schedule.games[0] : undefined);
+  const title =
+    hand?.bombPot != null ? tableGameName(hand) : variant === undefined ? `Блайнды ${blinds}` : `${gameTitle(variant)} · ${blinds}`;
+  return { title, next: nextGame(view) };
+}
+
+function nextGame(view: TableView): string | null {
+  const { schedule, bombPot } = view.config;
+  const name = (variant: string): string =>
+    `дальше ${gameTitle(variant)}${bombPot.enabled && variant.endsWith('-double') ? ' · Bomb Pot' : ''}`;
+  const hand = view.hand;
+  if (view.closed !== null || view.choosing !== null) return null;
+  if (hand !== null && hand.phase === 'complete' && view.attempt !== null) return name(view.attempt.variant);
+  if (schedule.mode === 'dealers-choice') return 'дальше выбор баттона';
+  if (schedule.games.length < 2 || schedule.change.every !== 'hand' || hand === null) return null;
+  const at = schedule.games.indexOf(hand.variant);
+  if (at < 0) return null;
+  return name(schedule.games[(at + 1) % schedule.games.length] as string);
+}
+
+/** The small line on a plate: the nick, and Fold or Away after it. */
+export function plateLine(model: SeatModel): string {
+  const nick = model.nick ?? '';
+  if (model.away) return `${nick} · Away`;
+  if (model.folded) return `${nick} · Fold`;
+  return nick;
+}
+
+/** How much of the turn is left, 0 to 1, for the bar inside the plate. */
+export function turnShare(view: TableView, elapsedMs: number): number | null {
+  const hand = view.hand;
+  if (hand === null || hand.turnDeadline === null || hand.phase !== 'betting') return null;
+  const total = view.config.turnMs + (hand.timeBought !== null ? view.config.timeBank.ms : 0);
+  const left = hand.turnDeadline - view.serverTime - elapsedMs;
+  return Math.max(0, Math.min(1, left / Math.max(total, left, 1)));
+}
+
+export interface SeatShowdown {
+  /** Chips the seat took from the pots. */
+  gain: number;
+  tags: Array<{ text: string; board: number | null; won: boolean }>;
+  /** The seat's own cards that played in a hand that won: raised; the rest dimmed. */
+  lit: string[];
+}
+
+/** After the hand: what each seat won, its hands by board, its winning cards. */
+export function showdownMarks(view: TableView): Record<number, SeatShowdown> {
+  const hand = view.hand;
+  const result = hand?.result ?? null;
+  if (hand === null || result === null) return {};
+  const runs = Math.max(1, ...result.pots.map((pot) => pot.results.length));
+  const out: Record<number, SeatShowdown> = {};
+  const seatOf = (seat: number): SeatShowdown => (out[seat] ??= { gain: 0, tags: [], lit: [] });
+  const wonOn = new Map<number, Set<number>>();
+  for (const pot of result.pots) {
+    for (const share of pot.shares) seatOf(share.seat).gain += share.amount;
+    pot.results.forEach((winners, k) => {
+      for (const seat of winners) (wonOn.get(seat) ?? wonOn.set(seat, new Set()).get(seat))?.add(k);
+    });
+  }
+  for (const entry of result.hands) {
+    const mark = seatOf(entry.seat);
+    const hole = hand.seats.find((seat) => seat.seat === entry.seat)?.cards ?? [];
+    const won = wonOn.get(entry.seat) ?? new Set<number>();
+    for (let k = 0; k < runs; k += 1) {
+      const best = entry.results[k] ?? (k === 0 ? { category: entry.category, cards: entry.cards } : null);
+      if (best === null) continue;
+      const words = best.cards.length === 5 ? handTag(best.cards) : categoryName(best.category).toUpperCase();
+      mark.tags.push({ text: runs > 1 ? `${k + 1} · ${words}` : words, board: runs > 1 ? k : null, won: won.has(k) });
+      if (won.has(k)) for (const card of best.cards) if (hole.includes(card) && !mark.lit.includes(card)) mark.lit.push(card);
+    }
+  }
+  return out;
+}
+
+/** My hand during play, by board: "PAIR (K)"; nothing before the flop or before the pineapple throw. */
+export function myHandTags(view: TableView): string[] {
+  const hand = view.hand;
+  const seat = view.you?.seat ?? null;
+  const mine = hand?.seats.find((entry) => entry.seat === seat) ?? null;
+  if (hand === null || mine === null || mine.cards === null || mine.folded) return [];
+  const shown = showdownMarks(view)[mine.seat];
+  if (shown !== undefined && shown.tags.length > 0) return shown.tags.map((tag) => tag.text);
+  const playing = mine.cards.filter((card) => card !== mine.thrown);
+  if (hand.variant === 'pineapple' && playing.length > 2) return [];
+  const rows = boardRows(hand);
+  return rows.flatMap((row, k) => {
+    if (row.cards.length < 3) return [];
+    const best = bestFive(hand.variant, playing, row.cards);
+    if (best === null) return [];
+    return [rows.length > 1 ? `${k + 1} · ${handTag(best.five)}` : handTag(best.five)];
+  });
+}
+
+/** The lines of the hand's result for the bottom zone: marks of the boards won, who, with what, how much. */
+export function resultRows(view: TableView): Array<{ boards: string | null; nick: string; words: string; amount: number }> {
+  const hand = view.hand;
+  const result = hand?.result ?? null;
+  if (hand === null || result === null) return [];
+  const marks = showdownMarks(view);
+  const runs = Math.max(1, ...result.pots.map((pot) => pot.results.length));
+  const order = hand.seats.map((seat) => seat.seat);
+  return Object.entries(marks)
+    .map(([seat, mark]) => ({ seat: Number(seat), mark }))
+    .filter(({ mark }) => mark.gain > 0)
+    .sort((a, b) => order.indexOf(a.seat) - order.indexOf(b.seat))
+    .map(({ seat, mark }) => {
+      const won = mark.tags.filter((tag) => tag.won);
+      const entry = result.hands.find((one) => one.seat === seat);
+      const first = won[0]?.board ?? 0;
+      const best = entry === undefined ? null : (entry.results[first] ?? { category: entry.category, cards: entry.cards });
+      const words = result.wonByFold ? 'остальные спасовали' : best === null ? '' : best.cards.length === 5 ? handWords(best.cards) : categoryName(best.category);
+      return {
+        boards: runs > 1 && won.length > 0 ? won.map((tag) => String((tag.board ?? 0) + 1)).join(', ') : null,
+        nick: nickAt(view, seat),
+        words,
+        amount: mark.gain,
+      };
+    });
+}
+
+/** Seconds to the next hand, counted from when this screen saw the hand end. */
+export function nextHandSeconds(view: TableView, sinceEndMs: number): number | null {
+  const left = Math.ceil((view.config.pauseMs - sinceEndMs) / 1000);
+  return left > 0 ? left : null;
+}
+
+export type ZoneKind = 'closed' | 'turn' | 'discard' | 'rit' | 'choice' | 'rebuy' | 'requests' | 'show' | 'result' | 'wait';
+
+/** Which panel the bottom zone holds: one at a time, always in the same place. */
+export function bottomZone(view: TableView): ZoneKind {
+  if (view.closed !== null) return 'closed';
+  if (actionPanel(view) !== null) return 'turn';
+  if (discardPanel(view) !== null) return 'discard';
+  if (ritPanel(view) !== null) return 'rit';
+  if (choicePanel(view) !== null) return 'choice';
+  const rebuy = rebuyPanel(view, 0);
+  if (rebuy !== null && view.you?.stack === 0 && rebuy.waiting === null) return 'rebuy';
+  if (hostRequests(view).length > 0 || rebuyRequests(view).length > 0) return 'requests';
+  const hand = view.hand;
+  if (hand !== null && hand.phase === 'complete' && showPanel(view) !== null) return 'show';
+  if (hand !== null && hand.phase === 'complete' && hand.result !== null) return 'result';
+  return 'wait';
+}
+
+// ---------------------------------------------------------------------------
+// Where the seats sit, phone and laptop
+// ---------------------------------------------------------------------------
+
+export type Side = 'me' | 'left' | 'right' | 'top' | 'bottom';
+
+export interface Spot {
+  /** Centre of the plate, in percent of the table box. */
+  x: number;
+  y: number;
+  side: Side;
+}
+
+const PHONE: Record<string, Spot> = {
+  me: { x: 50, y: 95.7, side: 'me' },
+  LL: { x: 15.2, y: 82.5, side: 'left' },
+  L2: { x: 15.2, y: 66, side: 'left' },
+  LH: { x: 15.2, y: 26, side: 'left' },
+  TL: { x: 25.9, y: 9.8, side: 'top' },
+  TC: { x: 50, y: 9.8, side: 'top' },
+  TR: { x: 74.1, y: 9.8, side: 'top' },
+  RH: { x: 84.8, y: 26, side: 'right' },
+  R2: { x: 84.8, y: 66, side: 'right' },
+  RL: { x: 84.8, y: 82.5, side: 'right' },
+};
+
+const PHONE_ORDER: Record<number, string[]> = {
+  2: ['TC'],
+  3: ['LH', 'RH'],
+  4: ['LH', 'TC', 'RH'],
+  5: ['L2', 'TL', 'TR', 'R2'],
+  6: ['LL', 'LH', 'TC', 'RH', 'R2'],
+  7: ['LL', 'LH', 'TL', 'TR', 'RH', 'R2'],
+  8: ['LL', 'L2', 'LH', 'TL', 'TR', 'RH', 'R2'],
+  9: ['LL', 'L2', 'LH', 'TL', 'TR', 'RH', 'R2', 'RL'],
+};
+
+const LAPTOP: Record<string, Spot> = {
+  me: { x: 50, y: 96.3, side: 'me' },
+  BL: { x: 18.1, y: 95, side: 'bottom' },
+  LL: { x: 1.5, y: 72, side: 'left' },
+  L: { x: 0.9, y: 50, side: 'left' },
+  LH: { x: 1.5, y: 28, side: 'left' },
+  TL: { x: 18.1, y: 5, side: 'top' },
+  TC: { x: 50, y: 1.7, side: 'top' },
+  TR: { x: 81.9, y: 5, side: 'top' },
+  RH: { x: 98.5, y: 28, side: 'right' },
+  R: { x: 99.1, y: 50, side: 'right' },
+  RL: { x: 98.5, y: 72, side: 'right' },
+  BR: { x: 81.9, y: 95, side: 'bottom' },
+};
+
+const LAPTOP_ORDER: Record<number, string[]> = {
+  2: ['TC'],
+  3: ['TL', 'TR'],
+  4: ['L', 'TC', 'R'],
+  5: ['L', 'TL', 'TR', 'R'],
+  6: ['BL', 'L', 'TC', 'R', 'BR'],
+  7: ['BL', 'L', 'TL', 'TC', 'TR', 'R'],
+  8: ['BL', 'L', 'TL', 'TC', 'TR', 'R', 'BR'],
+  9: ['BL', 'LL', 'LH', 'TL', 'TR', 'RH', 'RL', 'BR'],
+};
+
+/** Spots in screen order, mine first: the phone and the laptop layouts of the mock-ups. */
+export function tableSpots(count: number, laptop: boolean): Spot[] {
+  const points = laptop ? LAPTOP : PHONE;
+  const order = (laptop ? LAPTOP_ORDER : PHONE_ORDER)[Math.min(9, Math.max(2, count))] ?? [];
+  return [points.me as Spot, ...order.map((name) => points[name] as Spot)];
+}
+
+// ---------------------------------------------------------------------------
+// The player's own settings, kept on the device
+// ---------------------------------------------------------------------------
+
+export interface Prefs {
+  felt: 'emerald' | 'midnight' | 'graphite';
+  deck: 'two' | 'four';
+  face: 'jumbo' | 'corners';
+}
+
+export const DEFAULT_PREFS: Prefs = { felt: 'emerald', deck: 'two', face: 'jumbo' };
+export const prefsKey = 'bph:prefs';
+
+export function parsePrefs(text: string | null): Prefs {
+  try {
+    const value = (text === null ? {} : JSON.parse(text)) as Partial<Prefs>;
+    return {
+      felt: value.felt === 'midnight' || value.felt === 'graphite' ? value.felt : 'emerald',
+      deck: value.deck === 'four' ? 'four' : 'two',
+      face: value.face === 'corners' ? 'corners' : 'jumbo',
+    };
+  } catch {
+    return { ...DEFAULT_PREFS };
+  }
+}
 
 // ---------------------------------------------------------------------------
 // The address and the stored session

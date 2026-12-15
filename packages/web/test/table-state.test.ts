@@ -115,10 +115,10 @@ describe('cards', () => {
     expect(() => cardFace('1x')).toThrow();
   });
 
-  it('hand categories in Russian', () => {
-    expect(categoryName('two-pair')).toBe('две пары');
-    expect(categoryName('straight-flush')).toBe('стрит-флеш');
-    expect(categoryName('three-of-a-kind')).toBe('тройка');
+  it('hand categories in English', () => {
+    expect(categoryName('two-pair')).toBe('Two Pair');
+    expect(categoryName('straight-flush')).toBe('Straight Flush');
+    expect(categoryName('three-of-a-kind')).toBe('Three of a Kind');
     expect(categoryName('nothing')).toBe('nothing');
   });
 });
@@ -174,11 +174,11 @@ describe('the actions', () => {
       canCheck: false,
       call: 2,
       callAllIn: false,
-      raise: { min: 4, max: 200, word: 'Рейз до' },
+      raise: { min: 4, max: 200, word: 'Raise' },
     });
     const free = hand({ legal: { seat: 1, canCheck: true, call: 0, raise: { min: 2, max: 200 } }, street: 'flop' });
     free.seats = free.seats.map((seat) => ({ ...seat, bet: 0 }));
-    expect(actionPanel(view({ hand: free }))).toMatchObject({ canCheck: true, call: 0, raise: { word: 'Ставка' } });
+    expect(actionPanel(view({ hand: free }))).toMatchObject({ canCheck: true, call: 0, raise: { word: 'Bet' } });
     expect(actionPanel(view({ hand: hand({ legal: null, toAct: 4 }) }))).toBeNull();
     // A call that takes the whole stack is an all-in.
     const short = hand({ legal: { seat: 1, canCheck: false, call: 50, raise: null } });
@@ -189,23 +189,23 @@ describe('the actions', () => {
   it('presets: the minimum, half the pot, the pot and all in, within the limits, each once', () => {
     // Pot 3 + call 2 = 5; the bet to match is 2: half pot to 2 + 2.5, pot to 7.
     expect(betPresets(view())).toEqual([
-      { label: 'Мин.', to: 4 },
-      { label: 'Банк', to: 7 },
-      { label: 'Всё', to: 200 },
+      { label: 'Min', to: 4 },
+      { label: 'Pot', to: 7 },
+      { label: 'All-in', to: 200 },
     ]);
     const big = hand({ pot: 100, legal: { seat: 1, canCheck: true, call: 0, raise: { min: 2, max: 300 } }, street: 'flop' });
     big.seats = big.seats.map((s) => ({ ...s, bet: 0 }));
     expect(betPresets(view({ hand: big }))).toEqual([
-      { label: 'Мин.', to: 2 },
-      { label: '½ банка', to: 50 },
-      { label: 'Банк', to: 100 },
-      { label: 'Всё', to: 300 },
+      { label: 'Min', to: 2 },
+      { label: '½ Pot', to: 50 },
+      { label: 'Pot', to: 100 },
+      { label: 'All-in', to: 300 },
     ]);
     expect(betPresets(view({ hand: hand({ legal: null }) }))).toEqual([]);
     // A short stack: the pot is more than he has, so the pot button is his all-in.
     expect(betPresets(view({ hand: hand({ legal: { seat: 1, canCheck: false, call: 2, raise: { min: 4, max: 6 } } }) }))).toEqual([
-      { label: 'Мин.', to: 4 },
-      { label: 'Банк', to: 6 },
+      { label: 'Min', to: 4 },
+      { label: 'Pot', to: 6 },
     ]);
   });
 
@@ -227,7 +227,7 @@ describe('the actions', () => {
         { street: 'flop', seat: 1, type: 'call', amount: 198, to: 198, allIn: true },
       ],
     });
-    expect(lastActions(h)).toEqual({ 4: 'ставка 10', 6: 'рейз до 30', 1: 'олл-ин' });
+    expect(lastActions(h)).toEqual({ 4: 'Bet', 6: 'Raise', 1: 'All-in' });
     // A seat that acted before the flop and not yet on it says nothing.
     const quiet = hand({
       street: 'flop',
@@ -236,7 +236,7 @@ describe('the actions', () => {
         { street: 'flop', seat: 4, type: 'check', amount: 0, to: 0, allIn: false },
       ],
     });
-    expect(lastActions(quiet)).toEqual({ 4: 'чек' });
+    expect(lastActions(quiet)).toEqual({ 4: 'Check' });
     // Blinds say nothing: the chips in front show them.
     expect(lastActions(hand())).toEqual({});
   });
@@ -288,7 +288,7 @@ describe('what the table says', () => {
         net: [],
       },
     });
-    expect(resultLines(view({ hand: won }))).toEqual(['Боб забирает 120: две пары', 'Боб и Кэт делят 41: две пары']);
+    expect(resultLines(view({ hand: won }))).toEqual(['Боб забирает 120: Two Pair', 'Боб и Кэт делят 41: Two Pair']);
     const fold = hand({
       phase: 'complete',
       toAct: null,

@@ -114,7 +114,7 @@ describe('the log in words', () => {
       net: [{ seat: 1, amount: -6 }, { seat: 2, amount: 6 }], dead: 0, serverCommitment: 'f'.repeat(64),
     };
     expect(logText(entry)).toEqual({
-      title: 'Раздача 3: Пайнэппл',
+      title: 'Раздача 3: Pineapple',
       lines: [
         'Баттон: Аня. Стеки: Аня 200, Боб 180',
         'Префлоп: Аня малый блайнд 1, Боб большой блайнд 2, Аня рейз до 6, Боб колл 4',

@@ -1,52 +1,70 @@
-import { useEffect, useMemo, useRef, useState, type CSSProperties, type FormEvent } from 'react';
+import { useEffect, useMemo, useRef, useState, type CSSProperties, type FormEvent, type ReactNode } from 'react';
 import { ApiError, joinTable, tableInfo, type TableInfo } from './api';
-import { Card, CardBack } from './Card';
+import { Card, CardBack, SuitShapes } from './Card';
 import { TableConnection, type ClientState } from './connection';
 import {
   actionPanel,
   betPresets,
+  bottomZone,
   boardRows,
   canChat,
   canReact,
   chatLines,
   chatUnread,
+  chips,
   choicePanel,
-  liveReactions,
-  type Reaction,
-  gameTitle,
-  logText,
-  ownKeysCheck,
-  rebuyPanel,
-  rebuyRequests,
-  showPanel,
-  summaryText,
-  settingsChanges,
-  settingsForm,
-  tableChart,
-  timeBankButton,
-  voteOptions,
-  type SettingsForm,
-  discardPanel,
-  ritPanel,
-  tableGameName,
   clampRaise,
+  discardPanel,
   errorText,
+  gameTitle,
+  headerTitle,
   hostRequests,
   keyNotice,
   lastActions,
+  liveReactions,
+  logText,
+  myHandTags,
+  nextHandSeconds,
+  ownKeysCheck,
+  parsePrefs,
   parseSession,
+  plateLine,
   potAmount,
-  resultLines,
+  prefsKey,
+  rebuyPanel,
+  rebuyRequests,
+  resultRows,
   seatModels,
-  seatSpots,
   sessionKey,
+  settingsChanges,
+  settingsForm,
+  showdownMarks,
+  showPanel,
   statusLine,
+  summaryText,
+  tableChart,
+  tableSpots,
+  timeBankButton,
   turnSecondsLeft,
+  turnShare,
+  voteOptions,
+  type Prefs,
+  type Reaction,
   type SeatModel,
+  type SeatShowdown,
   type Session,
+  type SettingsForm,
+  type Spot,
+  type ZoneKind,
 } from './state';
 import type { KeyRing } from './protocol';
 import { REACTIONS, type ClientMessage, type TableView } from './types';
+import '@fontsource/manrope/latin-500.css';
+import '@fontsource/manrope/cyrillic-500.css';
+import '@fontsource/manrope/latin-700.css';
+import '@fontsource/manrope/cyrillic-700.css';
+import '@fontsource/manrope/latin-800.css';
+import '@fontsource/manrope/cyrillic-800.css';
 import './table.css';
 
 export function TablePage({ tableId }: { tableId: string }) {
@@ -165,24 +183,34 @@ const LINK_TEXT: Partial<Record<ClientState['link'], string>> = {
   offline: 'Нет связи с сервером. Подключаемся снова…',
 };
 
+type Sheet = 'none' | 'menu' | 'chat' | 'log' | 'closed' | 'key' | { seat: number };
+
+type Send = (message: ClientMessage) => void;
+
+function loadPrefs(): Prefs {
+  try {
+    return parsePrefs(localStorage.getItem(prefsKey));
+  } catch {
+    return parsePrefs(null);
+  }
+}
+
 function TableScreen({ tableId, session, onSignedOut }: { tableId: string; session: Session; onSignedOut: () => void }) {
   const [state, setState] = useState<ClientState | null>(null);
   const [now, setNow] = useState(() => performance.now());
-  const [choosing, setChoosing] = useState<number | null>(null);
-  const [menu, setMenu] = useState(false);
-  const [chat, setChat] = useState(false);
+  const [sheet, setSheet] = useState<Sheet>('none');
+  const [raising, setRaising] = useState(false);
+  const [picked, setPicked] = useState<string | null>(null);
+  const [draft, setDraft] = useState('');
+  const [prefs, setPrefs] = useState<Prefs>(loadPrefs);
   const [seen, setSeen] = useState(() => loadSeen(tableId));
-  const view0 = state?.view ?? null;
-  const newest = view0?.chat.at(-1)?.seq ?? 0;
-  // An open chat is read.
-  useEffect(() => {
-    if (chat && newest > seen) {
-      setSeen(newest);
-      saveSeen(tableId, newest);
-    }
-  }, [chat, newest, seen, tableId]);
-  const unread = view0 === null || chat ? 0 : chatUnread(view0, seen);
+  const ended = useRef<{ handNo: number; at: number } | null>(null);
   const connection = useRef<TableConnection | null>(null);
+
+  const view = state?.view ?? null;
+  const zone: ZoneKind = view === null ? 'wait' : bottomZone(view);
+  const chatOpen = sheet === 'chat';
+  const newest = view?.chat.at(-1)?.seq ?? 0;
 
   useEffect(() => {
     const link = new TableConnection(tableId, session, setState);
@@ -196,7 +224,7 @@ function TableScreen({ tableId, session, onSignedOut }: { tableId: string; sessi
   }, [state?.link, onSignedOut]);
 
   useEffect(() => {
-    const timer = window.setInterval(() => setNow(performance.now()), 500);
+    const timer = window.setInterval(() => setNow(performance.now()), 250);
     return () => window.clearInterval(timer);
   }, []);
 
@@ -206,8 +234,47 @@ function TableScreen({ tableId, session, onSignedOut }: { tableId: string; sessi
     return () => window.clearTimeout(timer);
   }, [state?.error]);
 
-  const send = (message: ClientMessage) => connection.current?.send(message);
-  const view = state?.view ?? null;
+  // An open chat is read; on a laptop the chat is always open.
+  const laptop = useLaptop();
+  useEffect(() => {
+    if ((chatOpen || laptop) && newest > seen) {
+      setSeen(newest);
+      saveSeen(tableId, newest);
+    }
+  }, [chatOpen, laptop, newest, seen, tableId]);
+
+  // My turn closes the chat, the menu and the log; the typed message stays.
+  const myMove = zone === 'turn' || zone === 'discard' || zone === 'rit' || zone === 'choice';
+  useEffect(() => {
+    if (myMove) setSheet((open) => (open === 'chat' || open === 'menu' || open === 'log' || open === 'key' ? 'none' : open));
+  }, [myMove]);
+
+  // A new turn starts with the raise panel shut, a new hand with nothing picked.
+  const turnKey = `${view?.hand?.handNo}:${view?.hand?.history.length}:${zone}`;
+  useEffect(() => setRaising(false), [turnKey]);
+  const handNo = view?.hand?.handNo ?? 0;
+  useEffect(() => setPicked(null), [handNo, zone]);
+
+  // When the hand ended, by this screen's clock: the countdown to the next one.
+  if (view?.hand?.phase === 'complete' && ended.current?.handNo !== view.hand.handNo) ended.current = { handNo: view.hand.handNo, at: now };
+
+  // The table closed: its summary opens by itself, once.
+  const closed = view?.closed != null;
+  useEffect(() => {
+    if (closed) setSheet('closed');
+  }, [closed]);
+
+  const send: Send = (message) => connection.current?.send(message);
+  const setPref = (next: Prefs) => {
+    setPrefs(next);
+    try {
+      localStorage.setItem(prefsKey, JSON.stringify(next));
+    } catch {
+      // Storage may be off: the choice lasts until the page reloads.
+    }
+  };
+
+  useKeys(view, zone, raising, send, () => setRaising(true));
 
   if (state?.link === 'replaced') {
     return (
@@ -221,21 +288,16 @@ function TableScreen({ tableId, session, onSignedOut }: { tableId: string; sessi
     );
   }
 
+  const elapsed = state === null ? 0 : now - state.receivedAt;
+  const unread = view === null || chatOpen || laptop ? 0 : chatUnread(view, seen);
+  const sinceEnd = ended.current !== null && ended.current.handNo === view?.hand?.handNo ? now - ended.current.at : 0;
+  const mark = view?.hand != null && state !== null ? (state.marks[view.hand.handNo] ?? null) : null;
+  const toggle = (next: Sheet) => setSheet((open) => (open === next ? 'none' : next));
+
   return (
-    <div className="room">
-      <header className="room-bar">
-        <a className="room-home" href="/">
-          Blind Poker House
-        </a>
-        <span className="wide-only">Стол {tableId}</span>
-        {view !== null && (
-          <span>
-            Блайнды {view.config.smallBlind}/{view.config.bigBlind}
-          </span>
-        )}
-        {view?.hand != null && <span className="room-game">{tableGameName(view.hand)}</span>}
-        {view?.hand != null && <span className="wide-only">Раздача {view.hand.handNo}</span>}
-      </header>
+    <div className={`room felt-${prefs.felt} deck-${prefs.deck} face-${prefs.face}`} data-zone={zone}>
+      <SuitShapes />
+      <Header view={view} mark={mark} onMenu={() => toggle('menu')} onKey={() => toggle('key')} onLog={() => toggle('log')} send={send} menuOpen={sheet === 'menu'} />
 
       {state !== null && LINK_TEXT[state.link] !== undefined && (
         <p className="banner" role="status">
@@ -243,33 +305,73 @@ function TableScreen({ tableId, session, onSignedOut }: { tableId: string; sessi
         </p>
       )}
 
-      {view !== null && (
+      {view !== null && state !== null && (
         <>
           <Felt
             view={view}
-            canSit={view.you?.seat == null && view.you?.request == null}
-            onSit={setChoosing}
-            reactions={liveReactions((state as ClientState).reactions, now)}
+            elapsed={elapsed}
+            reactions={liveReactions(state.reactions, now)}
+            canSit={view.you?.seat == null && view.you?.request == null && view.closed === null}
+            onSit={(seat) => setSheet({ seat })}
+            picking={zone === 'discard'}
+            picked={picked}
+            onPick={setPicked}
           />
-          <div className="dock">
-            <MyCorner view={view} state={state as ClientState} elapsed={now - (state as ClientState).receivedAt} send={send} />
-            <ActionBar view={view} send={send} />
-            <RebuyBar view={view} send={send} elapsed={now - (state as ClientState).receivedAt} />
-            <ShowBar view={view} send={send} />
-            <DiscardBar view={view} send={send} />
-            <RunItTwiceBar view={view} send={send} />
-            <ChoiceBar view={view} send={send} />
-          </div>
-          {choosing !== null && view.you?.seat == null && (
-            <SeatRequest view={view} seat={choosing} onCancel={() => setChoosing(null)} onSend={(message) => {
-              send(message);
-              setChoosing(null);
-            }} />
+          <Zone
+            view={view}
+            zone={zone}
+            elapsed={elapsed}
+            sinceEnd={sinceEnd}
+            send={send}
+            raising={raising}
+            onRaise={setRaising}
+            picked={picked}
+            unread={unread}
+            onChat={() => toggle('chat')}
+            onLog={() => toggle('log')}
+            onClosed={() => setSheet('closed')}
+          />
+          <aside className="side-chat" aria-label="Чат">
+            <ChatPanel view={view} send={send} draft={draft} onDraft={setDraft} />
+          </aside>
+          {sheet === 'chat' && (
+            <SheetBox title="Чат" kind="chat" note={statusLine(view)} onClose={() => setSheet('none')}>
+              <ChatPanel view={view} send={send} draft={draft} onDraft={setDraft} />
+            </SheetBox>
           )}
-          {view.closed !== null && <ClosedPanel view={view} ownKeys={() => connection.current?.ownKeys() ?? {}} />}
-          <TableControls view={view} send={send} menu={menu} onMenu={() => setMenu(!menu)} chat={chat} onChat={() => setChat(!chat)} unread={unread} />
-          {chat && <ChatPanel view={view} send={send} />}
-          {menu && <TableMenu view={view} send={send} log={(state as ClientState).log} />}
+          {sheet === 'menu' && (
+            <SheetBox title="Стол" kind="full" note={menuNote(view)} onClose={() => setSheet('none')}>
+              <TableMenu view={view} send={send} prefs={prefs} onPrefs={setPref} />
+            </SheetBox>
+          )}
+          {sheet === 'log' && (
+            <SheetBox title="Лог раздач" kind="full" onClose={() => setSheet('none')}>
+              <LogBlock view={view} send={send} log={state.log} />
+            </SheetBox>
+          )}
+          {sheet === 'key' && (
+            <SheetBox title="Проверка раздачи" kind="chat" onClose={() => setSheet('none')}>
+              <KeyInfo view={view} mark={mark} />
+            </SheetBox>
+          )}
+          {sheet === 'closed' && view.closed !== null && (
+            <SheetBox title="Итог игры" kind="full" onClose={() => setSheet('none')}>
+              <ClosedPanel view={view} ownKeys={() => connection.current?.ownKeys() ?? {}} />
+            </SheetBox>
+          )}
+          {typeof sheet === 'object' && view.you?.seat == null && (
+            <SheetBox title={`Место ${sheet.seat}`} kind="chat" onClose={() => setSheet('none')}>
+              <SeatRequest
+                view={view}
+                seat={sheet.seat}
+                onCancel={() => setSheet('none')}
+                onSend={(message) => {
+                  send(message);
+                  setSheet('none');
+                }}
+              />
+            </SheetBox>
+          )}
         </>
       )}
 
@@ -289,193 +391,915 @@ function TableScreen({ tableId, session, onSignedOut }: { tableId: string; sessi
   );
 }
 
-function Felt({ view, canSit, onSit, reactions }: { view: TableView; canSit: boolean; onSit: (seat: number) => void; reactions: Reaction[] }) {
+const LAPTOP_QUERY = '(min-width: 900px) and (min-height: 560px)';
+
+function useLaptop(): boolean {
+  const [laptop, setLaptop] = useState(() => typeof window.matchMedia === 'function' && window.matchMedia(LAPTOP_QUERY).matches);
+  useEffect(() => {
+    if (typeof window.matchMedia !== 'function') return;
+    const query = window.matchMedia(LAPTOP_QUERY);
+    const change = () => setLaptop(query.matches);
+    query.addEventListener('change', change);
+    return () => query.removeEventListener('change', change);
+  }, []);
+  return laptop;
+}
+
+/** Laptop keys: F, C, R for Fold, Call or Check, Raise or Bet. Not while typing. */
+function useKeys(view: TableView | null, zone: ZoneKind, raising: boolean, send: Send, openRaise: () => void) {
+  const latest = useRef({ view, zone, raising, send, openRaise });
+  latest.current = { view, zone, raising, send, openRaise };
+  useEffect(() => {
+    const down = (event: KeyboardEvent) => {
+      const { view: v, zone: z, raising: r, send: s, openRaise: o } = latest.current;
+      if (v === null || z !== 'turn' || r || event.ctrlKey || event.metaKey || event.altKey) return;
+      const target = event.target as HTMLElement | null;
+      if (target !== null && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.tagName === 'SELECT')) return;
+      const panel = actionPanel(v);
+      if (panel === null) return;
+      const key = event.key.toLowerCase();
+      if (key === 'f' || key === 'а') s({ type: 'act', action: { type: 'fold' } });
+      else if (key === 'c' || key === 'с') s({ type: 'act', action: { type: panel.canCheck ? 'check' : 'call' } });
+      else if ((key === 'r' || key === 'к') && panel.raise !== null) o();
+      else return;
+      event.preventDefault();
+    };
+    window.addEventListener('keydown', down);
+    return () => window.removeEventListener('keydown', down);
+  }, []);
+}
+
+function menuNote(view: TableView): string {
+  const host = view.players.find((player) => player.host)?.nick;
+  const parts = [view.hand !== null ? `раздача ${view.hand.handNo}` : `стол ${view.tableId}`, host !== undefined ? `хост ${host}` : null];
+  return parts.filter(Boolean).join(' · ');
+}
+
+// ---------------------------------------------------------------------------
+// The header
+// ---------------------------------------------------------------------------
+
+const KEY_WORDS: Record<string, string> = { included: 'Ключ в колоде', missing: 'Ключ не успел', replaced: 'Не ваш ключ' };
+
+function Header({
+  view,
+  mark,
+  onMenu,
+  onKey,
+  onLog,
+  send,
+  menuOpen,
+}: {
+  view: TableView | null;
+  mark: string | null;
+  onMenu: () => void;
+  onKey: () => void;
+  onLog: () => void;
+  send: Send;
+  menuOpen: boolean;
+}) {
+  const title = view === null ? null : headerTitle(view);
+  const you = view?.you ?? null;
+  return (
+    <header className="top">
+      <div className="top-left">
+        <button className="rb rb-icon" type="button" aria-label="Меню стола" aria-expanded={menuOpen} onClick={onMenu}>
+          <Icon d="M4 7h16M4 12h16M4 17h16" />
+        </button>
+        <a className="brand only-laptop" href="/">
+          Blind Poker House
+        </a>
+      </div>
+      <div className="top-title">
+        <div className="top-game">{title?.title ?? 'Blind Poker House'}</div>
+        {title?.next != null && <div className="top-next">{title.next}</div>}
+      </div>
+      <div className="top-right">
+        {view !== null && (
+          <button className={`rb shield shield-${mark ?? 'none'}`} type="button" aria-label={`Проверка раздачи: ${keyNotice(mark as never) ?? 'ключа в этой раздаче нет'}`} onClick={onKey}>
+            <Icon d="M12 3l7 3v5c0 4.5-3 8-7 10-4-2-7-5.5-7-10V6l7-3zM9 12l2 2 4-4" />
+            <span className="only-laptop">{mark !== null ? KEY_WORDS[mark] : 'Проверка'}</span>
+          </button>
+        )}
+        <button className="rb only-laptop" type="button" onClick={onLog}>
+          <Icon d="M8 7h11M8 12h11M8 17h11M4.5 7h.01M4.5 12h.01M4.5 17h.01" />
+          Лог
+        </button>
+        {you?.seat != null && view?.closed === null && <AwayButton away={you.away} send={send} className="only-laptop" />}
+      </div>
+    </header>
+  );
+}
+
+function Icon({ d }: { d: string }) {
+  return (
+    <svg className="ic" viewBox="0 0 24 24" aria-hidden="true">
+      <path d={d} />
+    </svg>
+  );
+}
+
+function AwayButton({ away, send, className }: { away: boolean; send: Send; className?: string }) {
+  return away ? (
+    <button className={`rb rb-back ${className ?? ''}`} type="button" onClick={() => send({ type: 'back' })}>
+      Вернуться
+    </button>
+  ) : (
+    <button className={`rb ${className ?? ''}`} type="button" onClick={() => send({ type: 'away' })}>
+      <Icon d="M9 6v12M15 6v12" />
+      Away
+    </button>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// The felt
+// ---------------------------------------------------------------------------
+
+function Felt({
+  view,
+  elapsed,
+  reactions,
+  canSit,
+  onSit,
+  picking,
+  picked,
+  onPick,
+}: {
+  view: TableView;
+  elapsed: number;
+  reactions: Reaction[];
+  canSit: boolean;
+  onSit: (seat: number) => void;
+  picking: boolean;
+  picked: string | null;
+  onPick: (card: string) => void;
+}) {
   const seats = seatModels(view);
-  const spots = seatSpots(seats.length);
+  const phone = tableSpots(seats.length, false);
+  const laptop = tableSpots(seats.length, true);
   const hand = view.hand;
   const actions = hand === null ? {} : lastActions(hand);
-  const rows = hand === null ? [{ label: null, cards: [] as string[] }] : boardRows(hand);
+  const marks = showdownMarks(view);
+  const share = turnShare(view, elapsed);
+  const rows = hand === null ? [] : boardRows(hand);
+  const pot = hand === null ? 0 : potAmount(hand);
   return (
-    <section className="table" aria-label="Стол" data-hand={hand?.handNo ?? 0} data-phase={hand?.phase ?? 'none'}>
+    <section className={`table rows-${Math.max(1, rows.length)}`} aria-label="Стол" data-hand={hand?.handNo ?? 0} data-phase={hand?.phase ?? 'none'}>
       <div className="rail">
         <div className="felt">
-          <div className={`boards boards-${rows.length}`}>
-            {rows.map((row, r) => (
-              <div className="board" key={r} aria-label={row.label ?? 'Борд'}>
-                {row.label !== null && <span className="board-label">{row.label}</span>}
-                {[0, 1, 2, 3, 4].map((k) =>
-                  row.cards[k] !== undefined ? (
-                    <Card key={k} card={row.cards[k] as string} size={rows.length > 1 ? 'sm' : 'md'} />
-                  ) : (
-                    <span key={k} className={`card card-${rows.length > 1 ? 'sm' : 'md'} card-slot`} />
-                  ),
-                )}
-              </div>
-            ))}
+          <div className="imprint" aria-hidden="true">
+            <span className="imprint-word">BLIND</span>
+            <span className="imprint-num">110</span>
           </div>
-          <p className="pot">{hand !== null && potAmount(hand) > 0 ? `Банк ${potAmount(hand)}` : ' '}</p>
         </div>
       </div>
-      <div className="ring">
-        {seats.map((seat, k) => (
-          <Seat
-            key={seat.seat}
-            model={seat}
-            spot={spots[k] as { x: number; y: number }}
-            action={actions[seat.seat]}
-            canSit={canSit}
-            onSit={onSit}
-            showdown={hand?.phase === 'complete'}
-            reaction={reactions.find((reaction) => reaction.seat === seat.seat)?.emoji}
-          />
-        ))}
+      <div className="center">
+        <div className={`pot ${pot > 0 ? '' : 'pot-none'}`}>
+          <span className="pot-word">POT</span>
+          {chips(pot)}
+        </div>
+        <div className="boards">
+          {rows.map((row, r) => (
+            <div className="board" key={r} aria-label={row.label === null ? 'Борд' : `Борд ${row.label}`}>
+              {row.label !== null && <span className={`ix ix-${row.label}`}>{row.label}</span>}
+              {[0, 1, 2, 3, 4].map((k) =>
+                row.cards[k] !== undefined ? (
+                  <Card key={k} card={row.cards[k] as string} size={rows.length > 1 ? 'board2' : 'board'} />
+                ) : (
+                  <span key={k} className={`slot card-${rows.length > 1 ? 'board2' : 'board'}`} />
+                ),
+              )}
+            </div>
+          ))}
+        </div>
       </div>
+      {seats.map((seat, k) => (
+        <Seat
+          key={seat.seat}
+          view={view}
+          model={seat}
+          phone={phone[k] as Spot}
+          laptop={laptop[k] as Spot}
+          action={actions[seat.seat]}
+          mark={marks[seat.seat]}
+          share={seat.toAct ? share : null}
+          reaction={reactions.find((reaction) => reaction.seat === seat.seat)?.emoji}
+          canSit={canSit}
+          onSit={onSit}
+          picking={picking}
+          picked={picked}
+          onPick={onPick}
+        />
+      ))}
     </section>
   );
 }
 
 function Seat({
+  view,
   model,
-  spot,
+  phone,
+  laptop,
   action,
+  mark,
+  share,
+  reaction,
   canSit,
   onSit,
-  showdown,
-  reaction,
+  picking,
+  picked,
+  onPick,
 }: {
+  view: TableView;
   model: SeatModel;
-  spot: { x: number; y: number };
+  phone: Spot;
+  laptop: Spot;
   action: string | undefined;
+  mark: SeatShowdown | undefined;
+  share: number | null;
+  reaction: string | undefined;
   canSit: boolean;
   onSit: (seat: number) => void;
-  showdown: boolean;
-  reaction: string | undefined;
+  picking: boolean;
+  picked: string | null;
+  onPick: (card: string) => void;
 }) {
-  const style = {
-    '--x': `${spot.x}%`,
-    '--y': `${spot.y}%`,
-    '--bx': `${spot.x + (50 - spot.x) * 0.42}%`,
-    '--by': `${spot.y + (50 - spot.y) * 0.42}%`,
-  } as CSSProperties;
+  const style = { '--px': `${phone.x}%`, '--py': `${phone.y}%`, '--lx': `${laptop.x}%`, '--ly': `${laptop.y}%` } as CSSProperties;
+  const place = `seat side-${phone.side} lside-${laptop.side} ${phone.x < 50 ? 'ph-l' : 'ph-r'}`;
   if (model.empty) {
     return (
-      <div className="seat seat-empty" style={style} data-seat={model.seat}>
+      <div className={`${place} seat-free`} style={style} data-seat={model.seat}>
         {canSit ? (
-          <button className="seat-sit" type="button" aria-label={`Сесть на место ${model.seat}`} onClick={() => onSit(model.seat)}>
-            <span className="seat-word">Сесть</span>
-            <span className="seat-no">место {model.seat}</span>
-            <span className="seat-num">{model.seat}</span>
+          <button className="free" type="button" aria-label={`Сесть на место ${model.seat}`} onClick={() => onSit(model.seat)}>
+            <span className="free-num">{model.seat}</span>
+            <span className="free-word only-laptop">Сесть</span>
           </button>
         ) : (
-          <span className="seat-free">{model.seat}</span>
+          <span className="free free-off">
+            <span className="free-num">{model.seat}</span>
+          </span>
         )}
       </div>
     );
   }
-  const classes = ['seat', model.me && 'seat-me', model.toAct && 'seat-turn', model.folded && 'seat-folded', (model.away || !model.connected) && 'seat-quiet']
-    .filter(Boolean)
-    .join(' ');
+  const hand = view.hand;
+  const complete = hand?.phase === 'complete';
+  const won = (mark?.gain ?? 0) > 0;
+  const off = model.folded || model.away || (!model.inHand && hand !== null && !complete);
+  const plateClass = ['plate', off && 'plate-off', share !== null && 'plate-turn', won && 'plate-win', !model.connected && 'plate-gone'].filter(Boolean).join(' ');
+  const mine = model.me && model.cards !== null;
+  const tags = model.me ? myHandTags(view) : (mark?.tags.map((tag) => tag.text) ?? []);
+  const tagInfo = mark?.tags ?? [];
+  const lit = mark?.lit ?? [];
+  const lift = (card: string) => (!complete || !won ? '' : lit.includes(card) ? 'card-up' : 'card-dim');
+  const say = model.bet === 0 && action !== undefined && action !== 'Fold' && !complete ? action : null;
   return (
-    <>
-      <div className={classes} style={style} data-seat={model.seat}>
-        {!model.me && (model.cards !== null || model.backs > 0) && (
-          <div className={`seat-cards ${(model.cards?.length ?? model.backs) > 3 ? 'seat-cards-many' : ''}`}>
-            {model.cards !== null
-              ? model.cards.map((card) => <Card key={card} card={card} size="sm" />)
-              : Array.from({ length: model.backs }, (_, k) => <CardBack key={k} />)}
-          </div>
-        )}
-        <div className="plate">
-          <span className="plate-nick">
-            {model.nick}
-            {model.host && <span className="plate-host" title="Хост"> ★</span>}
-          </span>
-          <span className="plate-stack">{model.allIn ? 'олл-ин' : model.stack}</span>
+    <div className={`${place} ${model.me ? 'seat-me' : ''}`} style={style} data-seat={model.seat}>
+      {mine && (
+        <div className={`mine mine-${model.cards?.length ?? 0} ${model.folded ? 'mine-folded' : ''}`} aria-label="Ваши карты">
+          {(model.cards ?? []).map((card) => {
+            const thrown = hand?.seats.find((seat) => seat.seat === model.seat)?.thrown === card;
+            const chosen = picking && picked === card;
+            const face = (
+              <Card
+                card={card}
+                size={(model.cards?.length ?? 0) > 3 ? 'fan' : 'hand'}
+                className={[lift(card), thrown && 'card-thrown', chosen && 'card-picked', (model.cards?.length ?? 0) > 3 && 'card-left'].filter(Boolean).join(' ')}
+              />
+            );
+            return picking ? (
+              <button key={card} type="button" className="pick" aria-pressed={chosen} onClick={() => onPick(card)}>
+                {chosen && <span className="tag tag-discard">DISCARD</span>}
+                {face}
+              </button>
+            ) : (
+              <span key={card} className="pick">
+                {face}
+              </span>
+            );
+          })}
         </div>
-        {action !== undefined && !showdown && <span className="seat-action">{action}</span>}
-        {model.away && <span className="seat-action">отошёл</span>}
-        {reaction !== undefined && (
-          <span className="reaction" key={reaction} aria-label={`Реакция ${reaction}`}>
-            {reaction}
-          </span>
-        )}
-        {model.button && (
-          <span className="dealer" aria-label="Баттон">
-            D
+      )}
+      {!model.me && model.cards !== null && (
+        <div className="shown">
+          {model.cards.map((card) => (
+            <Card key={card} card={card} size="mini" className={lift(card)} />
+          ))}
+        </div>
+      )}
+      {!model.me && model.cards === null && model.backs > 0 && (
+        <div className={`backs backs-${model.backs}`}>
+          {Array.from({ length: model.backs }, (_, k) => (
+            <CardBack key={k} />
+          ))}
+        </div>
+      )}
+      <div className={plateClass}>
+        <b>
+          {plateLine(model)}
+          {model.host && <span className="plate-host" title="Хост"> ★</span>}
+        </b>
+        <i>{model.allIn && !complete ? 'All-in' : chips(model.stack)}</i>
+        {share !== null && (
+          <span className="timebar">
+            <span style={{ width: `${Math.round(share * 100)}%` }} />
           </span>
         )}
       </div>
-      {model.bet > 0 && (
-        <span className="bet" style={style} data-bet-seat={model.seat}>
-          {model.bet}
+      {tags.length > 0 && (
+        <div className="tags">
+          {tags.map((text, k) => {
+            const info = tagInfo[k];
+            const won = info?.won === true && info.board !== null;
+            return (
+              <span key={text} className={`tag ${won ? `tag-b${info.board}` : ''}`}>
+                {text}
+              </span>
+            );
+          })}
+        </div>
+      )}
+      {model.bet > 0 && <span className="bet">{chips(model.bet)}</span>}
+      {say !== null && <span className="say">{say}</span>}
+      {won && complete && <span className="gain">+{chips(mark?.gain ?? 0)}</span>}
+      {model.button && (
+        <span className="dealer" aria-label="Баттон">
+          D
         </span>
+      )}
+      {reaction !== undefined && (
+        <span className="reaction" key={reaction} aria-label={`Реакция ${reaction}`}>
+          {reaction}
+        </span>
+      )}
+    </div>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// The bottom zone: one height, one place, the content changes
+// ---------------------------------------------------------------------------
+
+function Zone({
+  view,
+  zone,
+  elapsed,
+  sinceEnd,
+  send,
+  raising,
+  onRaise,
+  picked,
+  unread,
+  onChat,
+  onLog,
+  onClosed,
+}: {
+  view: TableView;
+  zone: ZoneKind;
+  elapsed: number;
+  sinceEnd: number;
+  send: Send;
+  raising: boolean;
+  onRaise: (open: boolean) => void;
+  picked: string | null;
+  unread: number;
+  onChat: () => void;
+  onLog: () => void;
+  onClosed: () => void;
+}) {
+  const you = view.you;
+  const bottom = (
+    <div className="zone-foot">
+      <button className="rb" type="button" onClick={onChat}>
+        <Icon d="M5 5h14v10H10l-4 4v-4H5z" />
+        Чат
+        {unread > 0 && (
+          <span className="unread" aria-label={`непрочитанных: ${unread}`}>
+            {unread}
+          </span>
+        )}
+      </button>
+      <button className="rb" type="button" onClick={onLog}>
+        <Icon d="M8 7h11M8 12h11M8 17h11M4.5 7h.01M4.5 12h.01M4.5 17h.01" />
+        Лог
+      </button>
+      {you?.seat != null && view.closed === null && <AwayButton away={you.away} send={send} className="zone-away" />}
+    </div>
+  );
+  if (zone === 'turn' && raising) {
+    return (
+      <footer className="zone zone-whole" aria-label="Ставка">
+        <RaisePanel view={view} send={send} onBack={() => onRaise(false)} />
+      </footer>
+    );
+  }
+  if (zone === 'choice') {
+    return (
+      <footer className="zone zone-whole" aria-label="Выбор игры">
+        <ChoicePanel view={view} send={send} elapsed={elapsed} />
+      </footer>
+    );
+  }
+  if (zone === 'result') {
+    return (
+      <footer className="zone" aria-label="Итог раздачи">
+        <ResultBox view={view} sinceEnd={sinceEnd} />
+        {bottom}
+      </footer>
+    );
+  }
+  return (
+    <footer className="zone" aria-label="Действия">
+      <ZoneBody view={view} zone={zone} elapsed={elapsed} sinceEnd={sinceEnd} send={send} onRaise={() => onRaise(true)} picked={picked} onClosed={onClosed} />
+      {bottom}
+    </footer>
+  );
+}
+
+function StatusRow({ text, seconds, hot, right }: { text: string; seconds?: number | null; hot?: boolean; right?: ReactNode }) {
+  return (
+    <div className="status-row" role="status">
+      <div className={`status ${hot ? 'status-hot' : ''}`}>
+        <span className="dot" />
+        <span className="status-text">{text}</span>
+        {seconds != null && <span className="status-sec">{seconds} с</span>}
+      </div>
+      {right !== undefined && right !== null && <div className="status-right">{right}</div>}
+    </div>
+  );
+}
+
+function ZoneBody({
+  view,
+  zone,
+  elapsed,
+  sinceEnd,
+  send,
+  onRaise,
+  picked,
+  onClosed,
+}: {
+  view: TableView;
+  zone: ZoneKind;
+  elapsed: number;
+  sinceEnd: number;
+  send: Send;
+  onRaise: () => void;
+  picked: string | null;
+  onClosed: () => void;
+}) {
+  const seconds = turnSecondsLeft(view, elapsed);
+  const act = (action: ClientMessage & { type: 'act' }) => send(action);
+  switch (zone) {
+    case 'turn': {
+      const panel = actionPanel(view);
+      const time = timeBankButton(view);
+      if (panel === null) return null;
+      return (
+        <>
+          <StatusRow
+            text="Ваш ход"
+            hot
+            seconds={seconds}
+            right={
+              time !== null && (
+                <button className="rb rb-line" type="button" onClick={() => send({ type: 'buy-time' })}>
+                  {time.label}
+                </button>
+              )
+            }
+          />
+          <div className={`acts acts-${panel.raise === null ? 2 : 3}`}>
+            <button className="act act-fold" type="button" onClick={() => act({ type: 'act', action: { type: 'fold' } })}>
+              Fold
+              <span className="key only-laptop">F</span>
+            </button>
+            {panel.canCheck ? (
+              <button className="act act-call" type="button" onClick={() => act({ type: 'act', action: { type: 'check' } })}>
+                Check
+                <span className="key only-laptop">C</span>
+              </button>
+            ) : (
+              <button className="act act-call" type="button" onClick={() => act({ type: 'act', action: { type: 'call' } })}>
+                {panel.callAllIn ? `All-in ${chips(panel.call)}` : `Call ${chips(panel.call)}`}
+                <span className="key only-laptop">C</span>
+              </button>
+            )}
+            {panel.raise !== null && (
+              <button className="act act-main" type="button" onClick={onRaise}>
+                {panel.raise.word}
+                <span className="key only-laptop">R</span>
+              </button>
+            )}
+          </div>
+        </>
+      );
+    }
+    case 'discard': {
+      return (
+        <>
+          <StatusRow text="Сбросьте карту" hot seconds={seconds} right="иначе уйдёт третья карта" />
+          <div className="acts acts-1">
+            <button
+              className="act act-main"
+              type="button"
+              disabled={picked === null}
+              onClick={() => picked !== null && act({ type: 'act', action: { type: 'discard', card: picked } })}
+            >
+              {picked === null ? 'Выберите карту на столе' : <>Discard <CardWord card={picked} /></>}
+            </button>
+          </div>
+        </>
+      );
+    }
+    case 'rit':
+      return (
+        <>
+          <StatusRow text="Run it twice?" hot seconds={seconds} />
+          <div className="acts acts-2">
+            <button className="act act-quiet" type="button" onClick={() => act({ type: 'act', action: { type: 'run-it-twice', agree: false } })}>
+              Run once
+            </button>
+            <button className="act act-main" type="button" onClick={() => act({ type: 'act', action: { type: 'run-it-twice', agree: true } })}>
+              Run twice
+            </button>
+          </div>
+        </>
+      );
+    case 'rebuy':
+      return <RebuyPanel view={view} send={send} elapsed={elapsed} />;
+    case 'requests':
+      return <RequestPanel view={view} send={send} />;
+    case 'show':
+      return <ShowPanel view={view} send={send} sinceEnd={sinceEnd} />;
+    case 'closed':
+      return (
+        <>
+          <StatusRow text={statusLine(view)} />
+          <div className="acts acts-1">
+            <button className="act act-call" type="button" onClick={onClosed}>
+              Итог игры
+            </button>
+          </div>
+        </>
+      );
+    default:
+      return <WaitPanel view={view} send={send} seconds={seconds} />;
+  }
+}
+
+function CardWord({ card }: { card: string }) {
+  const rank = card.charAt(0) === 'T' ? '10' : card.charAt(0);
+  const suit = ({ c: 'clubs', d: 'diamonds', h: 'hearts', s: 'spades' } as Record<string, string>)[card.charAt(1)] ?? 'spades';
+  return (
+    <span className="card-word">
+      {rank}
+      <svg viewBox="0 0 24 24" aria-hidden="true">
+        <use href={`#suit-${suit}`} />
+      </svg>
+    </span>
+  );
+}
+
+function WaitPanel({ view, send, seconds }: { view: TableView; send: Send; seconds: number | null }) {
+  const you = view.you;
+  const hand = view.hand;
+  const someoneActs = hand !== null && hand.phase === 'betting' && hand.toAct !== null;
+  const buttons: ReactNode[] = [];
+  if (you?.host === true && !view.running && view.closed === null) {
+    buttons.push(
+      <button key="start" className="act act-main" type="button" onClick={() => send({ type: 'start' })}>
+        Начать игру
+      </button>,
+    );
+  }
+  if (you?.host === true && view.paused) {
+    buttons.push(
+      <button key="resume" className="act act-main" type="button" onClick={() => send({ type: 'resume' })}>
+        Снять паузу
+      </button>,
+    );
+  }
+  return (
+    <>
+      <StatusRow text={statusLine(view)} seconds={someoneActs ? seconds : null} />
+      {buttons.length > 0 ? (
+        <div className={`acts acts-${buttons.length}`}>{buttons}</div>
+      ) : canReact(view) ? (
+        <Reactions send={send} />
+      ) : (
+        <div className="acts acts-empty" />
       )}
     </>
   );
 }
 
-function MyCorner({ view, state, elapsed, send }: { view: TableView; state: ClientState; elapsed: number; send: (message: ClientMessage) => void }) {
-  const time = timeBankButton(view);
-  const hand = view.hand;
-  const mine = hand?.seats.find((seat) => seat.seat === view.you?.seat) ?? null;
-  const mark = hand !== null ? (state.marks[hand.handNo] ?? null) : null;
-  const notice = mine !== null ? keyNotice(mark) : null;
-  const choiceLeft = view.choosing === null ? null : Math.max(0, Math.ceil((view.choosing.deadline - view.serverTime - elapsed) / 1000));
-  const seconds = turnSecondsLeft(view, elapsed) ?? choiceLeft;
-  const myTurn = hand !== null && hand.phase !== 'complete' && hand.toAct === view.you?.seat;
-  const lines = resultLines(view);
+function Reactions({ send }: { send: Send }) {
   return (
-    <section className={`me ${myTurn ? 'me-turn' : ''}`}>
-      <div className="me-hand">
-        {mine?.cards != null ? (
-          <div className={`me-cards ${mine.folded ? 'me-folded' : ''}`} aria-label="Ваши карты">
-            {mine.cards.map((card) => (
-              <span key={card} className={card === mine.thrown ? 'card-thrown' : undefined} title={card === mine.thrown ? 'Сброшена' : undefined}>
-                <Card card={card} size={(mine.cards?.length ?? 0) > 3 ? 'md' : 'lg'} />
+    <div className="reacts" aria-label="Реакции">
+      {REACTIONS.map((emoji) => (
+        <button key={emoji} className="react" type="button" aria-label={`Реакция ${emoji}`} onClick={() => send({ type: 'react', emoji })}>
+          {emoji}
+        </button>
+      ))}
+    </div>
+  );
+}
+
+function RaisePanel({ view, send, onBack }: { view: TableView; send: Send; onBack: () => void }) {
+  const panel = actionPanel(view);
+  const presets = useMemo(() => betPresets(view), [view]);
+  const [amount, setAmount] = useState(panel?.raise?.min ?? 0);
+  const [typed, setTyped] = useState<string | null>(null);
+  const legal = view.hand?.legal ?? null;
+  if (panel === null || panel.raise === null || legal === null) return null;
+  const to = clampRaise(amount, legal);
+  const step = Math.max(1, view.config.bigBlind);
+  const span = Math.max(1, panel.raise.max - panel.raise.min);
+  const confirm = () => send({ type: 'act', action: { type: 'raise', to } });
+  const label = to === panel.raise.max ? `All-in ${chips(to)}` : panel.raise.word === 'Bet' ? `Bet ${chips(to)}` : `Raise to ${chips(to)}`;
+  return (
+    <form
+      className="raise"
+      onSubmit={(event) => {
+        event.preventDefault();
+        confirm();
+      }}
+      onKeyDown={(event) => {
+        if (event.key === 'Escape') onBack();
+      }}
+    >
+      <div className="presets">
+        {presets.map((preset) => (
+          <button
+            key={preset.label}
+            className={`pre ${preset.to === to ? 'pre-on' : ''}`}
+            type="button"
+            onClick={() => {
+              setAmount(preset.to);
+              setTyped(null);
+            }}
+          >
+            {preset.label}
+            <b>{chips(preset.to)}</b>
+          </button>
+        ))}
+      </div>
+      <div className="slider-row">
+        <button className="rb rb-icon" type="button" aria-label="Меньше" onClick={() => (setAmount(Math.max(panel.raise!.min, to - step)), setTyped(null))}>
+          −
+        </button>
+        <input
+          className="slider"
+          type="range"
+          min={panel.raise.min}
+          max={panel.raise.max}
+          step={1}
+          value={to}
+          aria-label="Размер ставки"
+          style={{ '--fill': `${((to - panel.raise.min) / span) * 100}%` } as CSSProperties}
+          onChange={(event) => {
+            setAmount(Number(event.target.value));
+            setTyped(null);
+          }}
+        />
+        <button className="rb rb-icon" type="button" aria-label="Больше" onClick={() => (setAmount(Math.min(panel.raise!.max, to + step)), setTyped(null))}>
+          +
+        </button>
+        <input
+          className="amount"
+          inputMode="numeric"
+          value={typed ?? String(to)}
+          aria-label="Ставка, фишек"
+          onChange={(event) => {
+            setTyped(event.target.value);
+            const value = Number(event.target.value.replace(/\s/g, ''));
+            if (Number.isFinite(value) && value > 0) setAmount(value);
+          }}
+          onBlur={() => setTyped(null)}
+        />
+      </div>
+      <div className="raise-row">
+        <button className="act act-quiet act-back" type="button" onClick={onBack}>
+          Назад
+        </button>
+        <button className="act act-main" type="submit">
+          {label}
+        </button>
+      </div>
+    </form>
+  );
+}
+
+function ChoicePanel({ view, send, elapsed }: { view: TableView; send: Send; elapsed: number }) {
+  const panel = choicePanel(view);
+  if (panel === null || view.choosing === null) return null;
+  const left = Math.max(0, Math.ceil((view.choosing.deadline - view.serverTime - elapsed) / 1000));
+  return (
+    <>
+      <StatusRow text="Ваш выбор игры" hot seconds={left} right={`иначе снова ${panel.fallback}`} />
+      <div className="games-pick">
+        {panel.options.map((option) => (
+          <button key={option.game} className="gm" type="button" onClick={() => send({ type: 'choose-game', game: option.game })}>
+            {option.name}
+            {option.game.endsWith('-double') && view.config.bombPot.enabled && <small>Bomb Pot</small>}
+          </button>
+        ))}
+      </div>
+    </>
+  );
+}
+
+function RebuyPanel({ view, send, elapsed }: { view: TableView; send: Send; elapsed: number }) {
+  const panel = rebuyPanel(view, elapsed);
+  const [amount, setAmount] = useState('');
+  if (panel === null) return null;
+  const other = Number(amount.replace(/\s/g, ''));
+  const valid = Number.isSafeInteger(other) && other > 0;
+  return (
+    <>
+      <StatusRow
+        text={panel.secondsLeft !== null ? 'Докуп' : 'Фишки кончились'}
+        hot={panel.secondsLeft !== null}
+        seconds={panel.secondsLeft}
+        right={panel.limit !== null ? `больше ${chips(panel.limit)} — через хоста` : 'докуп — через хоста'}
+      />
+      <form
+        className="acts acts-rebuy"
+        onSubmit={(event) => {
+          event.preventDefault();
+          if (valid) send({ type: 'rebuy', amount: other });
+        }}
+      >
+        <button className="act act-main" type="button" onClick={() => send({ type: 'rebuy', amount: panel.quick })}>
+          Rebuy {chips(panel.quick)}
+        </button>
+        <input className="other" inputMode="numeric" placeholder="другая сумма" aria-label="Другая сумма" value={amount} onChange={(event) => setAmount(event.target.value)} />
+        {valid && (
+          <button className="act act-call act-small" type="submit">
+            OK
+          </button>
+        )}
+      </form>
+    </>
+  );
+}
+
+function RequestPanel({ view, send }: { view: TableView; send: Send }) {
+  const seats = hostRequests(view);
+  const rebuys = rebuyRequests(view);
+  const total = seats.length + rebuys.length;
+  const rebuy = rebuys[0];
+  const seat = seats[0];
+  const text = rebuy !== undefined ? `${rebuy.nick} просит докуп ${chips(rebuy.amount)}` : seat !== undefined ? `${seat.nick} просит место ${seat.seat}, закуп ${chips(seat.buyIn)}` : '';
+  return (
+    <>
+      <StatusRow text={text} hot right={total > 1 ? `ещё ${total - 1}` : undefined} />
+      <div className="acts acts-2">
+        <button
+          className="act act-quiet"
+          type="button"
+          onClick={() => send(rebuy !== undefined ? { type: 'decline-rebuy', playerId: rebuy.playerId } : { type: 'decline', playerId: seat?.playerId ?? '' })}
+        >
+          Отказать
+        </button>
+        <button
+          className="act act-main"
+          type="button"
+          onClick={() => send(rebuy !== undefined ? { type: 'approve-rebuy', playerId: rebuy.playerId } : { type: 'approve', playerId: seat?.playerId ?? '' })}
+        >
+          {rebuy !== undefined ? 'Подтвердить' : 'Посадить'}
+        </button>
+      </div>
+    </>
+  );
+}
+
+function nextLine(view: TableView, sinceEnd: number): { text: string; seconds: number | null; game: string | null } {
+  const seconds = view.attempt !== null ? null : nextHandSeconds(view, sinceEnd);
+  const next = headerTitle(view).next;
+  return {
+    text: view.attempt !== null ? 'Сдаём следующую раздачу' : 'Следующая раздача',
+    seconds,
+    game: next === null ? null : next.replace(/^дальше /, ''),
+  };
+}
+
+function ShowPanel({ view, send, sinceEnd }: { view: TableView; send: Send; sinceEnd: number }) {
+  const panel = showPanel(view);
+  const [picked, setPicked] = useState<string[]>([]);
+  const handNo = view.hand?.handNo;
+  useEffect(() => setPicked([]), [handNo]);
+  if (panel === null) return null;
+  const line = nextLine(view, sinceEnd);
+  const some = picked.length > 0 && picked.length < panel.cards.length;
+  return (
+    <>
+      <StatusRow text={line.text} seconds={line.seconds} right={line.game} />
+      <div className="acts acts-show">
+        <div className={`show-cards ${panel.cards.length > 3 ? 'show-many' : ''}`}>
+          {panel.cards.map((card) => (
+            <button
+              key={card}
+              type="button"
+              className={`pick ${picked.includes(card) ? 'pick-on' : picked.length > 0 ? 'pick-off' : ''}`}
+              aria-pressed={picked.includes(card)}
+              onClick={() => setPicked(picked.includes(card) ? picked.filter((one) => one !== card) : [...picked, card])}
+            >
+              <Card card={card} size="pick" className={panel.cards.length > 3 ? 'card-left' : undefined} />
+            </button>
+          ))}
+        </div>
+        <button className="act act-call" type="button" onClick={() => send({ type: 'show-cards', cards: some ? picked : panel.cards })}>
+          {some ? `Show ${picked.length} card${picked.length > 1 ? 's' : ''}` : 'Show cards'}
+        </button>
+      </div>
+    </>
+  );
+}
+
+function ResultBox({ view, sinceEnd }: { view: TableView; sinceEnd: number }) {
+  const rows = resultRows(view);
+  const line = nextLine(view, sinceEnd);
+  return (
+    <>
+      <div className="results">
+        {rows.map((row, k) => (
+          <div className="result" key={k}>
+            {row.boards !== null && row.boards.split(', ').map((board) => (
+              <span key={board} className={`ix ix-${board}`}>
+                {board}
               </span>
             ))}
+            <span className="result-who">
+              {row.nick}
+              {row.words !== '' && ` · ${row.words}`}
+            </span>
+            <span className="result-sum">+{chips(row.amount)}</span>
           </div>
-        ) : (
-          <div className="me-cards me-empty" />
-        )}
-        <div className="me-words">
-          <p className="status" role="status">
-            {statusLine(view)}
-            {seconds !== null && (hand?.phase !== 'complete' || view.choosing !== null) && <span className="clock"> {seconds} с</span>}
-          </p>
-          {time !== null && (
-            <button className="chip chip-time" type="button" onClick={() => send({ type: 'buy-time' })}>
-              {time.label}
-            </button>
-          )}
-          {hand?.phase === 'complete' && lines.length > 1 && (
-            <ul className="results">
-              {lines.map((line) => (
-                <li key={line}>{line}</li>
-              ))}
-            </ul>
-          )}
-          {notice !== null && <p className={`seal seal-${mark}`}>{notice}</p>}
-        </div>
+        ))}
       </div>
+      <div className="next-line">
+        {line.text}
+        {line.seconds !== null && ` через ${line.seconds} с`}
+        {line.game !== null && ` · ${line.game}`}
+      </div>
+    </>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Sheets over the table
+// ---------------------------------------------------------------------------
+
+function SheetBox({ title, note, kind, onClose, children }: { title: string; note?: string; kind: 'chat' | 'full'; onClose: () => void; children: ReactNode }) {
+  return (
+    <section className={`sheet sheet-${kind}`} aria-label={title}>
+      <div className="sheet-head">
+        <div>
+          <div className="sheet-title">{title}</div>
+          {note !== undefined && <div className="sheet-note">{note}</div>}
+        </div>
+        <button className="rb rb-icon" type="button" aria-label="Закрыть" onClick={onClose}>
+          <Icon d="M6 6l12 12M18 6L6 18" />
+        </button>
+      </div>
+      <div className="sheet-body">{children}</div>
     </section>
   );
 }
 
-function SeatRequest({ view, seat, onCancel, onSend }: { view: TableView; seat: number; onCancel: () => void; onSend: (message: ClientMessage) => void }) {
+function KeyInfo({ view, mark }: { view: TableView; mark: string | null }) {
+  const hand = view.hand;
+  return (
+    <div className="key-info">
+      <p className={`key-line shield-${mark ?? 'none'}`}>{keyNotice(mark as never) ?? 'В этой раздаче вашего ключа нет: вы не сидите за столом или раздача ещё не сдана.'}</p>
+      <p className="menu-note">
+        Колода каждой раздачи считается из секрета сервера и ключей игроков. Сервер объявил обязательство на свой секрет до того, как пришёл хоть один ключ, а после закрытия стола все секреты
+        раскрываются для проверки.
+      </p>
+      {hand !== null && (
+        <p className="hash">
+          Обязательство сервера, раздача {hand.handNo}: <code>{hand.serverCommitment}</code>
+        </p>
+      )}
+    </div>
+  );
+}
+
+function SeatRequest({ view, seat, onCancel, onSend }: { view: TableView; seat: number; onCancel: () => void; onSend: Send }) {
   const [buyIn, setBuyIn] = useState(String(view.config.buyIn));
   if (view.you?.left === true) {
     return (
-      <div className="panel">
-        <p>
-          Место {seat}: вы вернётесь со стеком {view.you.stack}, хост для этого не нужен.
-        </p>
-        <div className="panel-row">
-          <button className="btn btn-main" type="button" onClick={() => onSend({ type: 'request-seat', seat, buyIn: 1 })}>
-            Вернуться за стол
-          </button>
-          <button className="btn" type="button" onClick={onCancel}>
+      <div className="form-block">
+        <p>Вы вернётесь со стеком {chips(view.you.stack)}, хост для этого не нужен.</p>
+        <div className="row-2">
+          <button className="act act-quiet" type="button" onClick={onCancel}>
             Отмена
+          </button>
+          <button className="act act-main" type="button" onClick={() => onSend({ type: 'request-seat', seat, buyIn: 1 })}>
+            Вернуться за стол
           </button>
         </div>
       </div>
@@ -483,418 +1307,302 @@ function SeatRequest({ view, seat, onCancel, onSend }: { view: TableView; seat: 
   }
   return (
     <form
-      className="panel"
+      className="form-block"
       onSubmit={(event) => {
         event.preventDefault();
         onSend({ type: 'request-seat', seat, buyIn: Number(buyIn) });
       }}
     >
-      <p>
-        Место {seat}. Хост подтвердит место и закуп.
-      </p>
-      <label className="inline">
+      <p>Хост подтвердит место и закуп.</p>
+      <label className="field">
         Закуп
         <input inputMode="numeric" value={buyIn} onChange={(event) => setBuyIn(event.target.value)} />
       </label>
-      <div className="panel-row">
-        <button className="btn btn-main" type="submit">
-          Попросить место
-        </button>
-        <button className="btn" type="button" onClick={onCancel}>
+      <div className="row-2">
+        <button className="act act-quiet" type="button" onClick={onCancel}>
           Отмена
+        </button>
+        <button className="act act-main" type="submit">
+          Попросить место
         </button>
       </div>
     </form>
   );
 }
 
-function ActionBar({ view, send }: { view: TableView; send: (message: ClientMessage) => void }) {
-  const panel = actionPanel(view);
-  const presets = useMemo(() => betPresets(view), [view]);
-  const turnKey = `${view.hand?.handNo}:${view.hand?.history.length}`;
-  const [amount, setAmount] = useState(panel?.raise?.min ?? 0);
-  useEffect(() => {
-    setAmount(panel?.raise?.min ?? 0);
-    // A new turn starts from the smallest raise.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [turnKey]);
-  const legal = view.hand?.legal ?? null;
-  if (panel === null || legal === null) return null;
-  const to = clampRaise(amount, legal);
-  return (
-    <section className="actions" aria-label="Ваш ход">
-
-      {panel.raise !== null && (
-        <div className="sizer">
-          <div className="presets">
-            {presets.map((preset) => (
-              <button key={preset.label} className={`chip ${preset.to === to ? 'chip-on' : ''}`} type="button" onClick={() => setAmount(preset.to)}>
-                {preset.label}
-              </button>
-            ))}
-
-          </div>
-          <div className="sizer-row">
-            <input
-              type="range"
-              min={panel.raise.min}
-              max={panel.raise.max}
-              step={1}
-              value={to}
-              aria-label="Размер ставки"
-              onChange={(event) => setAmount(Number(event.target.value))}
-            />
-            <input
-              className="sizer-number"
-              type="number"
-              min={panel.raise.min}
-              max={panel.raise.max}
-              value={amount}
-              aria-label="Ставка, фишек"
-              onChange={(event) => setAmount(Number(event.target.value))}
-              onBlur={() => setAmount(to)}
-            />
-          </div>
-        </div>
-      )}
-      <div className="action-row">
-        <button className="btn btn-fold" type="button" onClick={() => send({ type: 'act', action: { type: 'fold' } })}>
-          Пас
-        </button>
-        {panel.canCheck ? (
-          <button className="btn" type="button" onClick={() => send({ type: 'act', action: { type: 'check' } })}>
-            Чек
-          </button>
-        ) : (
-          <button className="btn" type="button" onClick={() => send({ type: 'act', action: { type: 'call' } })}>
-            {panel.callAllIn ? `Олл-ин ${panel.call}` : `Колл ${panel.call}`}
-          </button>
-        )}
-        {panel.raise !== null && (
-          <button className="btn btn-main" type="button" onClick={() => send({ type: 'act', action: { type: 'raise', to } })}>
-            {to === panel.raise.max ? `Олл-ин ${to}` : `${panel.raise.word} ${to}`}
-          </button>
-        )}
-      </div>
-    </section>
-  );
-}
-
-function DiscardBar({ view, send }: { view: TableView; send: (message: ClientMessage) => void }) {
-  const panel = discardPanel(view);
-  const [card, setCard] = useState<string | null>(null);
-  if (panel === null) return null;
-  return (
-    <section className="actions" aria-label="Сброс">
-      <p className="bar-title">Какую карту сбросить? Её не увидит никто до конца игры.</p>
-      <div className="discard-row">
-        {panel.cards.map((one) => (
-          <button key={one} type="button" className={`pick ${card === one ? 'pick-on' : ''}`} aria-pressed={card === one} onClick={() => setCard(one)}>
-            <Card card={one} size="md" />
-          </button>
-        ))}
-      </div>
-      <div className="action-row action-row-1">
-        <button className="btn btn-main" type="button" disabled={card === null} onClick={() => card !== null && send({ type: 'act', action: { type: 'discard', card } })}>
-          Сбросить
-        </button>
-      </div>
-    </section>
-  );
-}
-
-function RunItTwiceBar({ view, send }: { view: TableView; send: (message: ClientMessage) => void }) {
-  if (ritPanel(view) === null) return null;
-  return (
-    <section className="actions" aria-label="Раздать дважды">
-      <p className="bar-title">Оставшиеся карты выйдут дважды, банк поделится по двум прогонам. Нужно согласие всех.</p>
-      <div className="action-row action-row-2">
-        <button className="btn" type="button" onClick={() => send({ type: 'act', action: { type: 'run-it-twice', agree: false } })}>
-          Один раз
-        </button>
-        <button className="btn btn-main" type="button" onClick={() => send({ type: 'act', action: { type: 'run-it-twice', agree: true } })}>
-          Дважды
-        </button>
-      </div>
-    </section>
-  );
-}
-
-function ChoiceBar({ view, send }: { view: TableView; send: (message: ClientMessage) => void }) {
-  const panel = choicePanel(view);
-  if (panel === null) return null;
-  return (
-    <section className="actions" aria-label="Выбор игры">
-      <p className="bar-title">Не выберете — будет {panel.fallback}.</p>
-      <div className="choice-row">
-        {panel.options.map((option) => (
-          <button key={option.game} className="btn" type="button" onClick={() => send({ type: 'choose-game', game: option.game })}>
-            {option.name}
-          </button>
-        ))}
-      </div>
-    </section>
-  );
-}
-
-function TableControls({
-  view,
-  send,
-  menu,
-  onMenu,
-  chat,
-  onChat,
-  unread,
-}: {
-  view: TableView;
-  send: (message: ClientMessage) => void;
-  menu: boolean;
-  onMenu: () => void;
-  chat: boolean;
-  onChat: () => void;
-  unread: number;
-}) {
-  const requests = hostRequests(view);
-  const rebuys = rebuyRequests(view);
-  const you = view.you;
-  if (you === null) return null;
-  return (
-    <section className="controls">
-      {rebuys.map((request) => (
-        <div className="request" key={`rebuy-${request.playerId}`}>
-          <p>
-            {request.nick} просит докуп {request.amount}
-          </p>
-          <div className="panel-row">
-            <button className="btn btn-main" type="button" onClick={() => send({ type: 'approve-rebuy', playerId: request.playerId })}>
-              Подтвердить
-            </button>
-            <button className="btn" type="button" onClick={() => send({ type: 'decline-rebuy', playerId: request.playerId })}>
-              Отказать
-            </button>
-          </div>
-        </div>
-      ))}
-      {requests.map((request) => (
-        <div className="request" key={request.playerId}>
-          <p>
-            {request.nick} просит место {request.seat}, закуп {request.buyIn}
-          </p>
-          <div className="panel-row">
-            <button className="btn btn-main" type="button" onClick={() => send({ type: 'approve', playerId: request.playerId })}>
-              Посадить
-            </button>
-            <button className="btn" type="button" onClick={() => send({ type: 'decline', playerId: request.playerId })}>
-              Отказать
-            </button>
-          </div>
-        </div>
-      ))}
-      <div className="panel-row">
-        {you.host && !view.running && (
-          <button className="btn btn-main" type="button" onClick={() => send({ type: 'start' })}>
-            Начать игру
-          </button>
-        )}
-        {you.host && view.paused && (
-          <button className="btn btn-main" type="button" onClick={() => send({ type: 'resume' })}>
-            Снять паузу
-          </button>
-        )}
-        {you.seat !== null &&
-          view.closed === null &&
-          (you.away ? (
-            <button className="btn" type="button" onClick={() => send({ type: 'back' })}>
-              Вернуться за стол
-            </button>
-          ) : (
-            <button className="btn btn-quiet" type="button" onClick={() => send({ type: 'away' })}>
-              Отойти
-            </button>
-          ))}
-        <button className="btn btn-quiet room-menu" type="button" aria-expanded={menu} onClick={onMenu}>
-          {menu ? 'Закрыть меню стола' : 'Стол: таблица и настройки'}
-        </button>
-        <button className="btn btn-quiet room-chat" type="button" aria-expanded={chat} onClick={onChat}>
-          {chat ? 'Свернуть чат' : 'Чат'}
-          {unread > 0 && (
-            <span className="unread" aria-label={`непрочитанных: ${unread}`}>
-              {unread}
-            </span>
-          )}
-        </button>
-      </div>
-      {canReact(view) && (
-        <div className="reactions" aria-label="Реакции">
-          {REACTIONS.map((emoji) => (
-            <button key={emoji} className="react" type="button" aria-label={`Реакция ${emoji}`} onClick={() => send({ type: 'react', emoji })}>
-              {emoji}
-            </button>
-          ))}
-        </div>
-      )}
-    </section>
-  );
-}
-
-function RebuyBar({ view, send, elapsed }: { view: TableView; send: (message: ClientMessage) => void; elapsed: number }) {
-  const panel = rebuyPanel(view, elapsed);
-  const [amount, setAmount] = useState('');
-  // Only a player out of chips gets the bar; with chips the table menu has the rebuy.
-  if (panel === null || view.you?.stack !== 0) return null;
-  if (panel.waiting !== null) {
-    return (
-      <section className="actions" aria-label="Докуп">
-        <p className="bar-title">Хост подтвердит докуп {panel.waiting}.</p>
-      </section>
-    );
-  }
-  const other = Number(amount);
-  return (
-    <section className="actions" aria-label="Докуп">
-      {panel.secondsLeft !== null && (
-        <p className="bar-title">
-          Следующая раздача ждёт вас <span className="clock">{panel.secondsLeft} с</span>
-        </p>
-      )}
-      <div className="rebuy-row">
-        <button className="btn btn-main" type="button" onClick={() => send({ type: 'rebuy', amount: panel.quick })}>
-          Докупить {panel.quick}
-        </button>
-        <form
-          className="rebuy-other"
-          onSubmit={(event) => {
-            event.preventDefault();
-            if (Number.isSafeInteger(other) && other > 0) send({ type: 'rebuy', amount: other });
-          }}
-        >
-          <input inputMode="numeric" placeholder="Другая сумма" aria-label="Другая сумма" value={amount} onChange={(event) => setAmount(event.target.value)} />
-          <button className="btn" type="submit" disabled={!(Number.isSafeInteger(other) && other > 0)}>
-            Докупить
-          </button>
-        </form>
-      </div>
-    </section>
-  );
-}
-
 const ALL_GAMES = ['texas', 'super-texas', 'pineapple', 'omaha-4', 'omaha-5', 'omaha-4-double', 'omaha-5-double'];
 
-function TableMenu({ view, send, log }: { view: TableView; send: (message: ClientMessage) => void; log: ClientState['log'] }) {
-  const [closing, setClosing] = useState(false);
+type MenuPart = null | 'rebuy' | 'options' | 'settings' | 'players' | 'close';
+
+function TableMenu({ view, send, prefs, onPrefs }: { view: TableView; send: Send; prefs: Prefs; onPrefs: (prefs: Prefs) => void }) {
+  const [open, setOpen] = useState<MenuPart>(null);
   const you = view.you;
-  const rows = tableChart(view);
+  const rows = [...tableChart(view)].sort((a, b) => b.result - a.result);
   const rebuy = rebuyPanel(view, 0);
   const [more, setMore] = useState('');
   const others = view.players.filter((player) => player.playerId !== you?.playerId);
   const votes = voteOptions(view);
+  const flip = (part: MenuPart) => setOpen(open === part ? null : part);
+  const seated = you !== null && you.seat !== null && view.closed === null;
   return (
-    <section className="menu" aria-label="Стол">
-      <h2>Таблица стола</h2>
-      {rows.length === 0 ? (
-        <p className="menu-note">Пока никто не сел.</p>
-      ) : (
-        <Chart rows={rows} />
-      )}
-      <LogBlock view={view} send={send} log={log} />
-      {you?.host === true && view.closed === null && (
-        <div className="menu-block">
-          {closing ? (
-            <div className="panel-row">
-              <button className="btn btn-main" type="button" onClick={() => send({ type: 'close-table' })}>
-                Да, закрыть стол
+    <div className="menu">
+      {rows.length === 0 ? <p className="menu-note">Пока никто не сел.</p> : <Chart rows={rows} />}
+
+      {seated && (
+        <>
+          <div className="sec">МОИ ДЕЙСТВИЯ</div>
+          <div className="mb-grid">
+            {rebuy !== null && (
+              <button className={`mb ${open === 'rebuy' ? 'mb-on' : ''}`} type="button" onClick={() => flip('rebuy')}>
+                Докуп
               </button>
-              <button className="btn btn-quiet" type="button" onClick={() => setClosing(false)}>
-                Не закрывать
+            )}
+            {rebuy !== null && (
+              <button className="mb" type="button" onClick={() => send({ type: 'leave-seat' })}>
+                Leave seat
               </button>
-            </div>
-          ) : (
-            <button className="btn btn-quiet" type="button" disabled={view.closing} onClick={() => setClosing(true)}>
-              {view.closing ? 'Стол закроется после этой раздачи' : 'Закрыть стол'}
+            )}
+            <button className={`mb ${open === 'options' ? 'mb-on' : ''}`} type="button" onClick={() => flip('options')}>
+              Сукно, колода, карты
             </button>
-          )}
-          <p className="menu-note">После закрытия раздач больше не будет, а все секреты раздач откроются для проверки.</p>
-        </div>
-      )}
-
-
-      {you !== null && you.seat !== null && (
-        <div className="menu-block">
-          {rebuy !== null && you.stack > 0 && rebuy.waiting === null && (
-            <form
-              className="panel-row"
-              onSubmit={(event) => {
-                event.preventDefault();
-                const amount = Number(more);
-                if (Number.isSafeInteger(amount) && amount > 0) send({ type: 'rebuy', amount });
-                setMore('');
-              }}
-            >
-              <input inputMode="numeric" placeholder="Сколько фишек" aria-label="Докуп, фишек" value={more} onChange={(event) => setMore(event.target.value)} />
-              <button className="btn" type="submit">
-                Попросить докуп
-              </button>
-            </form>
-          )}
-          {rebuy?.waiting != null && <p className="menu-note">Хост подтвердит докуп {rebuy.waiting}.</p>}
-          {rebuy !== null && (
-            <button className="btn btn-quiet" type="button" onClick={() => send({ type: 'leave-seat' })}>
-              Выйти из-за стола
-            </button>
-          )}
-        </div>
-      )}
-
-      {you?.host === true && <HostSettings view={view} send={send} />}
-
-      {you?.host === true && others.length > 0 && (
-        <div className="menu-block">
-          <h3>Игроки</h3>
-          {others.map((player) => (
-            <div className="menu-player" key={player.playerId}>
-              <span>{player.nick}</span>
-              <div className="panel-row">
-                <button className="btn btn-quiet" type="button" onClick={() => send({ type: 'reset-pin', playerId: player.playerId })}>
-                  Сбросить пин-код
-                </button>
-                {player.seat !== null && (
-                  <button className="btn btn-quiet" type="button" onClick={() => send({ type: 'transfer-host', playerId: player.playerId })}>
-                    Передать право хоста
+          </div>
+          {open === 'rebuy' && rebuy !== null && (
+            <div className="menu-open">
+              {rebuy.waiting !== null ? (
+                <p className="menu-note">Хост подтвердит докуп {chips(rebuy.waiting)}.</p>
+              ) : (
+                <form
+                  className="inline-form"
+                  onSubmit={(event) => {
+                    event.preventDefault();
+                    const amount = Number(more.replace(/\s/g, ''));
+                    if (Number.isSafeInteger(amount) && amount > 0) send({ type: 'rebuy', amount });
+                    setMore('');
+                  }}
+                >
+                  <input inputMode="numeric" placeholder="Сколько фишек" aria-label="Докуп, фишек" value={more} onChange={(event) => setMore(event.target.value)} />
+                  <button className="mb mb-main" type="submit">
+                    Попросить докуп
                   </button>
-                )}
+                </form>
+              )}
+              {rebuy.limit !== null && <p className="menu-note">До {chips(rebuy.limit)} — сразу, больше — через хоста.</p>}
+            </div>
+          )}
+        </>
+      )}
+      {(!seated || open === 'options') && (
+        <>
+          {!seated && <div className="sec">ВИД СТОЛА</div>}
+          <Options prefs={prefs} onPrefs={onPrefs} />
+        </>
+      )}
+
+      {you !== null && view.closed === null && (you.host || you.owner || (you.seat !== null && votes.length > 0)) && (
+        <>
+          <div className="sec">ХОСТ</div>
+          <div className="mb-grid">
+            {you.host && (
+              <button className={`mb ${open === 'settings' ? 'mb-on' : ''}`} type="button" onClick={() => flip('settings')}>
+                Настройки стола
+              </button>
+            )}
+            <button className={`mb ${open === 'players' ? 'mb-on' : ''}`} type="button" onClick={() => flip('players')}>
+              Игроки и права
+            </button>
+            {you.host && (
+              <button className="mb mb-danger mb-wide" type="button" disabled={view.closing} onClick={() => flip('close')}>
+                {view.closing ? 'Стол закроется после этой раздачи' : 'Закрыть стол и раскрыть секреты'}
+              </button>
+            )}
+          </div>
+          {open === 'settings' && you.host && <HostSettings view={view} send={send} />}
+          {open === 'close' && you.host && !view.closing && (
+            <div className="menu-open">
+              <p className="menu-note">После закрытия раздач больше не будет, а все секреты раздач откроются для проверки.</p>
+              <div className="row-2">
+                <button className="mb" type="button" onClick={() => setOpen(null)}>
+                  Не закрывать
+                </button>
+                <button className="mb mb-main" type="button" onClick={() => send({ type: 'close-table' })}>
+                  Да, закрыть стол
+                </button>
               </div>
             </div>
-          ))}
-          <p className="menu-note">После сброса игрок входит со своим ником и задаёт новый пин-код.</p>
-        </div>
-      )}
-
-      {you?.owner === true && !you.host && (
-        <div className="menu-block">
-          <button className="btn btn-main" type="button" onClick={() => send({ type: 'take-host' })}>
-            Забрать право хоста
-          </button>
-        </div>
-      )}
-
-      {you !== null && you.seat !== null && !you.host && votes.length > 0 && (
-        <div className="menu-block">
-          <h3>Временный хост</h3>
-          <p className="menu-note">Решает большинство игроков за столом на связи.</p>
-          {votes.map((option) => (
-            <div className="menu-player" key={option.playerId}>
-              <span>
-                {option.nick}
-                {option.votes > 0 && <span className="chart-note"> {option.votes} гол.</span>}
-              </span>
-              <button className={`btn ${option.mine ? 'btn-main' : 'btn-quiet'}`} type="button" disabled={option.mine} onClick={() => send({ type: 'vote-host', playerId: option.playerId })}>
-                {option.mine ? 'Ваш голос' : 'Голосовать'}
-              </button>
+          )}
+          {open === 'players' && (
+            <div className="menu-open">
+              {you.owner && !you.host && (
+                <button className="mb mb-main" type="button" onClick={() => send({ type: 'take-host' })}>
+                  Забрать право хоста
+                </button>
+              )}
+              {you.host &&
+                others.map((player) => (
+                  <div className="menu-player" key={player.playerId}>
+                    <span>{player.nick}</span>
+                    <div className="menu-player-acts">
+                      <button className="mb" type="button" onClick={() => send({ type: 'reset-pin', playerId: player.playerId })}>
+                        Сбросить пин-код
+                      </button>
+                      {player.seat !== null && (
+                        <button className="mb" type="button" onClick={() => send({ type: 'transfer-host', playerId: player.playerId })}>
+                          Передать право
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                ))}
+              {you.host && others.length > 0 && <p className="menu-note">После сброса игрок входит со своим ником и задаёт новый пин-код.</p>}
+              {!you.host && you.seat !== null && votes.length > 0 && (
+                <>
+                  <p className="menu-note">Временный хост: решает большинство игроков за столом на связи.</p>
+                  {votes.map((option) => (
+                    <div className="menu-player" key={option.playerId}>
+                      <span>
+                        {option.nick}
+                        {option.votes > 0 && <span className="chart-note"> {option.votes} гол.</span>}
+                      </span>
+                      <button className={`mb ${option.mine ? 'mb-main' : ''}`} type="button" disabled={option.mine} onClick={() => send({ type: 'vote-host', playerId: option.playerId })}>
+                        {option.mine ? 'Ваш голос' : 'Голосовать'}
+                      </button>
+                    </div>
+                  ))}
+                </>
+              )}
             </div>
-          ))}
+          )}
+        </>
+      )}
+    </div>
+  );
+}
+
+const FELTS: Array<{ key: Prefs['felt']; name: string }> = [
+  { key: 'emerald', name: 'Изумруд' },
+  { key: 'midnight', name: 'Полночь' },
+  { key: 'graphite', name: 'Графит' },
+];
+
+function Options({ prefs, onPrefs }: { prefs: Prefs; onPrefs: (prefs: Prefs) => void }) {
+  return (
+    <div className="options">
+      <div className="opt-title">Сукно</div>
+      <div className="opt-row opt-3">
+        {FELTS.map((felt) => (
+          <button key={felt.key} type="button" className={`swatch swatch-${felt.key} ${prefs.felt === felt.key ? 'opt-on' : ''}`} aria-pressed={prefs.felt === felt.key} onClick={() => onPrefs({ ...prefs, felt: felt.key })}>
+            {felt.name}
+          </button>
+        ))}
+      </div>
+      <div className="opt-title">Колода</div>
+      <div className="opt-row opt-2">
+        <button type="button" className={`seg ${prefs.deck === 'two' ? 'opt-on' : ''}`} aria-pressed={prefs.deck === 'two'} onClick={() => onPrefs({ ...prefs, deck: 'two' })}>
+          Два цвета
+        </button>
+        <button type="button" className={`seg ${prefs.deck === 'four' ? 'opt-on' : ''}`} aria-pressed={prefs.deck === 'four'} onClick={() => onPrefs({ ...prefs, deck: 'four' })}>
+          Четыре цвета
+        </button>
+      </div>
+      <div className="opt-title">Карты</div>
+      <div className="opt-row opt-2">
+        <button type="button" className={`seg ${prefs.face === 'jumbo' ? 'opt-on' : ''}`} aria-pressed={prefs.face === 'jumbo'} onClick={() => onPrefs({ ...prefs, face: 'jumbo' })}>
+          Jumbo
+        </button>
+        <button type="button" className={`seg ${prefs.face === 'corners' ? 'opt-on' : ''}`} aria-pressed={prefs.face === 'corners'} onClick={() => onPrefs({ ...prefs, face: 'corners' })}>
+          Крупно по углам
+        </button>
+      </div>
+      <div className="opt-sample">
+        {['As', 'Kh', 'Qd', 'Jc'].map((card) => (
+          <Card key={card} card={card} size="hand" />
+        ))}
+      </div>
+    </div>
+  );
+}
+
+function Chart({ rows }: { rows: ReturnType<typeof tableChart> }) {
+  const sign = (value: number): string => (value > 0 ? `+${chips(value)}` : chips(value));
+  const sum = (pick: (row: (typeof rows)[number]) => number) => rows.reduce((total, row) => total + pick(row), 0);
+  return (
+    <table className="chart">
+      <thead>
+        <tr>
+          <th scope="col">ИГРОК</th>
+          <th scope="col">ЗАКУП</th>
+          <th scope="col">СТЕК</th>
+          <th scope="col">ИТОГ</th>
+        </tr>
+      </thead>
+      <tbody>
+        {rows.map((row) => (
+          <tr key={row.playerId} className={row.me ? 'chart-me' : undefined}>
+            <th scope="row">
+              {row.nick}
+              {row.note !== null && <span className="chart-note">{row.note}</span>}
+            </th>
+            <td>{chips(row.buyIns)}</td>
+            <td>{chips(row.stack)}</td>
+            <td className={row.result > 0 ? 'up' : row.result < 0 ? 'down' : undefined}>{sign(row.result)}</td>
+          </tr>
+        ))}
+        <tr className="chart-sum">
+          <th scope="row">Сумма итогов</th>
+          <td>{chips(sum((row) => row.buyIns))}</td>
+          <td>{chips(sum((row) => row.stack))}</td>
+          <td>{chips(sum((row) => row.result))}</td>
+        </tr>
+      </tbody>
+    </table>
+  );
+}
+
+function ChatPanel({ view, send, draft, onDraft }: { view: TableView; send: Send; draft: string; onDraft: (text: string) => void }) {
+  const list = useRef<HTMLOListElement | null>(null);
+  const lines = chatLines(view, clock);
+  const last = lines.at(-1)?.key ?? 0;
+  useEffect(() => {
+    if (list.current !== null) list.current.scrollTop = list.current.scrollHeight;
+  }, [last]);
+  return (
+    <div className="chat">
+      <ol className="chat-lines" ref={list}>
+        {lines.length === 0 && <li className="menu-note">Сообщений пока нет.</li>}
+        {lines.map((line) => (
+          <li key={line.key} className={`msg ${line.mine ? 'msg-mine' : ''}`}>
+            <b>
+              {line.mine ? 'Вы' : line.nick}
+              <span>{line.time}</span>
+            </b>
+            {line.text}
+          </li>
+        ))}
+      </ol>
+      {canReact(view) && (
+        <div className="chat-reacts">
+          <Reactions send={send} />
         </div>
       )}
-    </section>
+      {canChat(view) ? (
+        <form
+          className="chat-form"
+          onSubmit={(event) => {
+            event.preventDefault();
+            if (draft.trim().length === 0) return;
+            send({ type: 'chat', text: draft });
+            onDraft('');
+          }}
+        >
+          <input value={draft} maxLength={300} placeholder="Сообщение" aria-label="Сообщение" onChange={(event) => onDraft(event.target.value)} />
+          <button className="send" type="submit" aria-label="Отправить" disabled={draft.trim().length === 0}>
+            <Icon d="M5 12h14M13 6l6 6-6 6" />
+          </button>
+        </form>
+      ) : (
+        <p className="menu-note">Писать в чат могут те, кого хост посадил за стол.</p>
+      )}
+    </div>
   );
 }
 
@@ -993,37 +1701,14 @@ function HostSettings({ view, send }: { view: TableView; send: (message: ClientM
   );
 }
 
-function Chart({ rows }: { rows: ReturnType<typeof tableChart> }) {
-  const sign = (value: number): string => (value > 0 ? `+${value}` : String(value));
-  return (
-    <table className="chart">
-      <thead>
-        <tr>
-          <th scope="col">Игрок</th>
-          <th scope="col">Закуп</th>
-          <th scope="col">Стек</th>
-          <th scope="col">Итог</th>
-        </tr>
-      </thead>
-      <tbody>
-        {rows.map((row) => (
-          <tr key={row.playerId} className={row.me ? 'chart-me' : undefined}>
-            <th scope="row">
-              {row.nick}
-              {row.note !== null && <span className="chart-note"> {row.note}</span>}
-            </th>
-            <td>{row.buyIns}</td>
-            <td>{row.stack}</td>
-            <td className={row.result > 0 ? 'up' : row.result < 0 ? 'down' : undefined}>{sign(row.result)}</td>
-          </tr>
-        ))}
-      </tbody>
-    </table>
-  );
-}
 
 function LogBlock({ view, send, log }: { view: TableView; send: (message: ClientMessage) => void; log: ClientState['log'] }) {
-  const [open, setOpen] = useState(false);
+  const [open, setOpen] = useState(true);
+  // The log comes on request: asked once when the panel opens.
+  useEffect(() => {
+    send({ type: 'get-log' });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
   const entries = (log ?? []).map(logText);
   const download = () => {
     const text = entries.map((entry) => [entry.title, ...entry.lines].filter((line) => line !== null).join('\n')).join('\n\n');
@@ -1072,38 +1757,6 @@ function LogBlock({ view, send, log }: { view: TableView; send: (message: Client
   );
 }
 
-function ShowBar({ view, send }: { view: TableView; send: (message: ClientMessage) => void }) {
-  const panel = showPanel(view);
-  const [picked, setPicked] = useState<string[]>([]);
-  const handNo = view.hand?.handNo;
-  useEffect(() => setPicked([]), [handNo]);
-  if (panel === null) return null;
-  return (
-    <section className="actions actions-show" aria-label="Показать карты">
-      <div className="discard-row">
-        {panel.cards.map((card) => (
-          <button
-            key={card}
-            type="button"
-            className={`pick ${picked.includes(card) ? 'pick-on' : ''}`}
-            aria-pressed={picked.includes(card)}
-            onClick={() => setPicked(picked.includes(card) ? picked.filter((one) => one !== card) : [...picked, card])}
-          >
-            <Card card={card} size="sm" />
-          </button>
-        ))}
-      </div>
-      <div className="action-row action-row-2">
-        <button className="btn" type="button" disabled={picked.length === 0} onClick={() => send({ type: 'show-cards', cards: picked })}>
-          Показать выбранные
-        </button>
-        <button className="btn" type="button" onClick={() => send({ type: 'show-cards', cards: panel.cards })}>
-          Показать карты
-        </button>
-      </div>
-    </section>
-  );
-}
 
 type CheckResult = { state: 'checking' } | { state: 'done'; headline: string; lines: string[]; keys: string } | { state: 'failed'; text: string };
 
@@ -1213,42 +1866,3 @@ function saveSeen(tableId: string, seq: number): void {
 
 const clock = (at: number): string => new Date(at).toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit' });
 
-function ChatPanel({ view, send }: { view: TableView; send: (message: ClientMessage) => void }) {
-  const [text, setText] = useState('');
-  const list = useRef<HTMLOListElement | null>(null);
-  const lines = chatLines(view, clock);
-  const last = lines.at(-1)?.key ?? 0;
-  useEffect(() => {
-    if (list.current !== null) list.current.scrollTop = list.current.scrollHeight;
-  }, [last]);
-  return (
-    <section className="chat" aria-label="Чат">
-      <ol className="chat-lines" ref={list}>
-        {lines.length === 0 && <li className="menu-note">Сообщений пока нет.</li>}
-        {lines.map((line) => (
-          <li key={line.key} className={line.mine ? 'chat-mine' : undefined}>
-            <span className="chat-time">{line.time}</span> <span className="chat-nick">{line.nick}</span> {line.text}
-          </li>
-        ))}
-      </ol>
-      {canChat(view) ? (
-        <form
-          className="chat-form"
-          onSubmit={(event) => {
-            event.preventDefault();
-            if (text.trim().length === 0) return;
-            send({ type: 'chat', text });
-            setText('');
-          }}
-        >
-          <input value={text} maxLength={300} placeholder="Сообщение" aria-label="Сообщение" onChange={(event) => setText(event.target.value)} />
-          <button className="btn" type="submit" disabled={text.trim().length === 0}>
-            Отправить
-          </button>
-        </form>
-      ) : (
-        <p className="menu-note">Писать в чат могут те, кого хост посадил за стол.</p>
-      )}
-    </section>
-  );
-}
