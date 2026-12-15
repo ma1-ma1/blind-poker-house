@@ -11,3 +11,5 @@ export * from './hands.js';
 export * from './pots.js';
 export * from './hand.js';
 export * from './games.js';
+export * from './equity.js';
+export * from './luck.js';
