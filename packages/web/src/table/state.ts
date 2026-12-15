@@ -390,10 +390,13 @@ export function waitingForPlayers(view: TableView): string | null {
 
 /** Why I am in Away, when the table put me there; null when I went myself or it is not known. */
 export function awayNote(reason: 'turns' | 'key' | null): string | null {
-  if (reason === 'turns') return 'стол перевёл: два хода без ответа';
-  if (reason === 'key') return 'стол перевёл: нет связи';
+  if (reason === 'turns') return 'Вы пропустили два хода подряд, стол перевёл вас в Away';
+  if (reason === 'key') return 'Ваш ключ не дошёл вовремя, стол перевёл вас в Away';
   return null;
 }
+
+/** The last ten seconds of my own clock: the bar and the status line turn red. */
+export const isUrgent = (seconds: number | null): boolean => seconds !== null && seconds <= 10;
 
 export function keyNotice(mark: KeyMark | null): string | null {
   switch (mark) {

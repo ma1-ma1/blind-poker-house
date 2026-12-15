@@ -6,6 +6,7 @@ import {
   actionPanel,
   awayNote,
   betPresets,
+  isUrgent,
   bottomZone,
   boardRows,
   canChat,
@@ -572,6 +573,7 @@ function Felt({
   const actions = hand === null ? {} : lastActions(hand);
   const marks = showdownMarks(view);
   const share = turnShare(view, elapsed);
+  const urgent = isUrgent(turnSecondsLeft(view, elapsed));
   const rows = hand === null ? [] : boardRows(hand);
   const pot = hand === null ? 0 : potAmount(hand);
   return (
@@ -614,6 +616,7 @@ function Felt({
           action={actions[seat.seat]}
           mark={marks[seat.seat]}
           share={seat.toAct ? share : null}
+          urgent={seat.me && seat.toAct && urgent}
           reaction={reactions.find((reaction) => reaction.seat === seat.seat)?.emoji}
           canSit={canSit}
           onSit={onSit}
@@ -634,6 +637,7 @@ function Seat({
   action,
   mark,
   share,
+  urgent,
   reaction,
   canSit,
   onSit,
@@ -648,6 +652,7 @@ function Seat({
   action: string | undefined;
   mark: SeatShowdown | undefined;
   share: number | null;
+  urgent: boolean;
   reaction: string | undefined;
   canSit: boolean;
   onSit: (seat: number) => void;
@@ -732,7 +737,7 @@ function Seat({
         </b>
         <i>{model.allIn && !complete ? 'All-in' : chips(model.stack)}</i>
         {share !== null && (
-          <span className="timebar">
+          <span className={`timebar ${urgent ? 'timebar-urgent' : ''}`}>
             <span style={{ width: `${Math.round(share * 100)}%` }} />
           </span>
         )}
@@ -849,12 +854,21 @@ function Zone({
   );
 }
 
-function StatusRow({ text, seconds, hot, right }: { text: string; seconds?: number | null; hot?: boolean; right?: ReactNode }) {
+function StatusRow({ text, seconds, hot, right, sub }: { text: string; seconds?: number | null; hot?: boolean; right?: ReactNode; sub?: string | null }) {
+  // My own clock in its last ten seconds turns red.
+  const urgent = hot === true && isUrgent(seconds ?? null);
   return (
     <div className="status-row" role="status">
-      <div className={`status ${hot ? 'status-hot' : ''}`}>
+      <div className={`status ${hot ? 'status-hot' : ''} ${urgent ? 'status-urgent' : ''} ${sub ? 'status-two' : ''}`}>
         <span className="dot" />
-        <span className="status-text">{text}</span>
+        {sub ? (
+          <span className="status-lines">
+            <span className="status-text">{text}</span>
+            <span className="status-sub">{sub}</span>
+          </span>
+        ) : (
+          <span className="status-text">{text}</span>
+        )}
         {seconds != null && <span className="status-sec">{seconds} с</span>}
       </div>
       {right !== undefined && right !== null && <div className="status-right">{right}</div>}
@@ -964,7 +978,7 @@ function ZoneBody({
     case 'away':
       return (
         <>
-          <StatusRow text="Вы в Away" hot right={awayNote(awayBy)} />
+          <StatusRow text="Вы в Away" hot sub={awayNote(awayBy)} />
           <div className="acts acts-1">
             <button className="act act-main" type="button" onClick={() => send({ type: 'back' })}>
               Вернуться
