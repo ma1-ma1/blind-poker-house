@@ -227,6 +227,7 @@
   height: 100dvh;
   overflow: hidden;
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   grid-template-rows: auto minmax(0, 1fr) auto;
   padding: env(safe-area-inset-top) env(safe-area-inset-right) 0 env(safe-area-inset-left);
 }
@@ -446,7 +447,7 @@
 }
 
 .rows-2 .center {
-  top: 24.4%;
+  top: 29%;
   gap: 6px;
 }
 
@@ -646,6 +647,16 @@
 
 .card-up {
   transform: translateY(-8px);
+}
+
+.shown .card-up {
+  transform: translateY(-6px);
+}
+
+/* Under two boards the side seats' raised cards would touch the second board. */
+.rows-2 .spot-L2 .shown .card-up,
+.rows-2 .spot-R2 .shown .card-up {
+  transform: translateY(-3px);
 }
 
 .card-dim {
@@ -938,6 +949,12 @@
 }
 
 /* My hand's name: above my cards, in the middle, where the sides leave room. */
+/* The upper side seats keep their hand names above the band of the pot and the board. */
+.spot-LH .tags,
+.spot-RH .tags {
+  top: calc(var(--plate-h) / -2 - 20px);
+}
+
 .seat-me .tags {
   top: auto;
   bottom: calc(var(--plate-h) / 2 + clamp(62px, 13.6cqh, 82px) + 16px);
@@ -1088,6 +1105,7 @@
 /* ------------------------------------------------------------ bottom zone */
 
 .zone {
+  min-width: 0;
   --zone-h: 172px;
   --act-h: 60px;
   --status-h: 44px;
@@ -1533,6 +1551,7 @@
 
 .next-line {
   height: 28px;
+  min-width: 0;
   flex: none;
   text-align: center;
   font-size: 13px;
@@ -1546,9 +1565,21 @@
 
 @media (max-height: 740px) {
   .zone {
-    --zone-h: 160px;
+    --zone-h: 156px;
     --act-h: 56px;
-    --status-h: 32px;
+    --status-h: 28px;
+    gap: 6px;
+    padding-top: 6px;
+    padding-bottom: calc(8px + env(safe-area-inset-bottom));
+    height: calc(var(--zone-h) + 14px + env(safe-area-inset-bottom));
+  }
+
+  .raise {
+    gap: 6px;
+  }
+
+  .presets {
+    gap: 6px;
   }
 
   .pre,
@@ -1563,6 +1594,84 @@
   /* On a short phone the hands of two boards stand where the pot is: the gains and the result say it. */
   .rows-2[data-phase='complete'] .pot {
     visibility: hidden;
+  }
+}
+
+/* A short phone held upright: the board keeps its band between the upper and the lower side seats. */
+@media (max-height: 740px) and (orientation: portrait) {
+  .table {
+    --me-h: 48px;
+  }
+
+  .center {
+    top: 29%;
+  }
+
+  .rows-2 .center {
+    top: 25.5%;
+    gap: 5px;
+  }
+
+  .pot {
+    min-width: 100px;
+  }
+
+  .card-board2 {
+    --h: clamp(36px, 10.1cqh, 68px);
+  }
+
+  .room .spot-LH,
+  .room .spot-RH {
+    top: 22%;
+  }
+
+  .room .spot-L2,
+  .room .spot-R2 {
+    top: 68%;
+  }
+
+  .center {
+    top: 28.5%;
+  }
+
+  .shown .card-up {
+    transform: translateY(-4px);
+  }
+
+  .room .spot-LL,
+  .room .spot-RL {
+    top: 82%;
+  }
+
+  .card-mini {
+    --h: 34px;
+  }
+
+  .shown {
+    top: calc(var(--plate-h) / -2 - 26px);
+  }
+
+  .shown .card + .card {
+    margin-left: -7px;
+  }
+
+  .back {
+    width: 20px;
+    height: 28px;
+  }
+
+  .backs {
+    top: calc(var(--plate-h) / -2 - 20px);
+  }
+
+  .backs .back + .back {
+    margin-left: -6px;
+  }
+
+  .backs-3 .back + .back,
+  .backs-4 .back + .back,
+  .backs-5 .back + .back {
+    margin-left: -11px;
   }
 }
 
@@ -2513,5 +2622,505 @@
     right: 20px;
     width: 470px;
     top: 70px;
+  }
+}
+
+/* -------------------------------------------- stage D1b: chat line, sound */
+
+.chat-line {
+  flex: 1;
+  min-width: 0;
+  justify-content: flex-start;
+  gap: 10px;
+  padding: 0 10px;
+  text-align: left;
+}
+
+.chat-peek {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  font-size: 12px;
+  line-height: 16px;
+  font-weight: 500;
+}
+
+.peek-line {
+  display: block;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  color: var(--white);
+}
+
+.peek-line b {
+  font-weight: 800;
+}
+
+.peek-old {
+  color: var(--muted);
+}
+
+.peek-old b {
+  font-weight: 700;
+}
+
+.chat-line .unread {
+  flex: none;
+  text-align: center;
+}
+
+.zone-foot .zone-away {
+  flex: none;
+}
+
+.sound-box {
+  position: relative;
+}
+
+.sound-menu {
+  position: absolute;
+  z-index: 70;
+  top: 50px;
+  right: 0;
+  width: 208px;
+  padding: 6px;
+  border-radius: 14px;
+  background: var(--btn);
+  box-shadow: 0 8px 20px rgba(0, 0, 0, 0.5);
+  display: flex;
+  flex-direction: column;
+}
+
+.opt {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  height: 44px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: 10px;
+  background: transparent;
+  color: var(--btn-text);
+  font-size: 14px;
+  font-weight: 700;
+  text-align: left;
+}
+
+.rad {
+  flex: none;
+  width: 18px;
+  height: 18px;
+  border: 2px solid #7d8490;
+  border-radius: 50%;
+}
+
+.opt-current {
+  background: #33363e;
+  color: var(--brass);
+}
+
+.opt-current .rad {
+  border: 6px solid var(--brass);
+}
+
+.opt-4 {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.side-mine {
+  display: none;
+}
+
+/* ---------------------------------------------------- phone on its side */
+
+@media (max-height: 512px) and (orientation: landscape) {
+  .room {
+    grid-template-columns: minmax(0, 1fr) 300px;
+    grid-template-rows: 48px minmax(0, 1fr);
+  }
+
+  .top {
+    grid-column: 1 / -1;
+    height: 48px;
+    padding: 2px 10px;
+  }
+
+  .top-game {
+    font-size: 15px;
+  }
+
+  .table {
+    grid-column: 1;
+    grid-row: 2;
+    margin: 2px 6px 6px 8px;
+    --plate-w: 100px;
+    --plate-h: 38px;
+    --me-w: 120px;
+    --me-h: 40px;
+  }
+
+  .rail {
+    border-radius: 80px;
+  }
+
+  .felt {
+    inset: 6px;
+    border-radius: 74px;
+  }
+
+  .seat,
+  .side-left,
+  .side-right {
+    left: var(--sx);
+    top: var(--sy);
+  }
+
+  .plate {
+    padding: 3px 8px;
+    border-radius: 10px;
+  }
+
+  .plate b {
+    font-size: 11px;
+    line-height: 14px;
+  }
+
+  .plate i {
+    font-size: 14px;
+    line-height: 17px;
+  }
+
+  .seat-me .plate {
+    padding: 3px 10px;
+  }
+
+  .timebar {
+    bottom: 2px;
+  }
+
+  /* My cards live in the right column. */
+  .table .mine,
+  .seat-me .tags {
+    display: none;
+  }
+
+  .imprint {
+    top: 58%;
+    flex-direction: row;
+    gap: 130px;
+    align-items: center;
+  }
+
+  .imprint-word {
+    font-size: 16px;
+  }
+
+  .imprint-num {
+    margin: 0;
+    font-size: 34px;
+  }
+
+  .center {
+    top: 27%;
+    gap: 6px;
+  }
+
+  .rows-2 .center {
+    top: 24%;
+    gap: 4px;
+  }
+
+  .pot {
+    height: 24px;
+    min-width: 96px;
+    font-size: 15px;
+    line-height: 24px;
+  }
+
+  .boards,
+  .board {
+    gap: 4px;
+  }
+
+  .card-board {
+    --h: clamp(44px, 18cqh, 58px);
+  }
+
+  .card-board2 {
+    --h: clamp(38px, 15cqh, 50px);
+  }
+
+  .card-mini {
+    --h: 36px;
+  }
+
+  .back {
+    width: 20px;
+    height: 28px;
+  }
+
+  .backs {
+    top: calc(var(--plate-h) / -2 - 20px);
+  }
+
+  .backs .back + .back {
+    margin-left: -6px;
+  }
+
+  .backs-3 .back + .back,
+  .backs-4 .back + .back,
+  .backs-5 .back + .back {
+    margin-left: -11px;
+  }
+
+  .shown {
+    top: calc(var(--plate-h) / -2 - 30px);
+  }
+
+  .shown .card + .card {
+    margin-left: -8px;
+  }
+
+  .bet,
+  .gain {
+    height: 20px;
+    padding: 0 7px;
+    font-size: 12px;
+    line-height: 20px;
+  }
+
+  .say {
+    height: 20px;
+    padding: 0 7px;
+    font-size: 11px;
+    line-height: 20px;
+  }
+
+  .tag {
+    height: 18px;
+    padding: 0 6px;
+    line-height: 18px;
+  }
+
+  .dealer {
+    width: 20px;
+    height: 20px;
+    font-size: 11px;
+    line-height: 20px;
+    top: calc(var(--plate-h) / -2 - 10px);
+  }
+
+  .free {
+    left: -20px;
+    top: -20px;
+    min-width: 40px;
+    height: 40px;
+  }
+
+  .reaction {
+    font-size: 24px;
+    top: calc(var(--plate-h) / -2 - 30px);
+  }
+
+  /* Bets of the side seats above (or, for the low ones, below) the inner corner: beside the plate is the board. */
+  .sside-left .bet,
+  .sside-left .say {
+    top: calc(var(--plate-h) / -2 - 22px);
+    left: calc(var(--plate-w) / 2 - 30px);
+    right: auto;
+    transform: none;
+  }
+
+  .sside-right .bet,
+  .sside-right .say {
+    top: calc(var(--plate-h) / -2 - 22px);
+    left: auto;
+    right: calc(var(--plate-w) / 2 - 30px);
+    transform: none;
+  }
+
+  .room .sspot-LL .bet,
+  .room .sspot-LL .say,
+  .room .sspot-RL .bet,
+  .room .sspot-RL .say {
+    top: calc(var(--plate-h) / 2 + 2px);
+  }
+
+  .sside-top .bet,
+  .sside-top .say {
+    top: calc(var(--plate-h) / 2 + 3px);
+    left: 0;
+    right: auto;
+    transform: translateX(-50%);
+  }
+
+  .sside-bottom .bet,
+  .sside-bottom .say {
+    top: calc(var(--plate-h) / -2 - 24px);
+    left: calc(var(--plate-w) / 2 - 16px);
+    right: auto;
+    transform: none;
+  }
+
+  .sside-me .bet,
+  .sside-me .say {
+    top: calc(var(--plate-h) / -2 - 24px);
+    left: auto;
+    right: calc(var(--plate-w) / 2 - 20px);
+    transform: none;
+  }
+
+  .sside-top .tags,
+  .sside-bottom .tags {
+    left: calc(var(--plate-w) / 2 + 4px);
+    right: auto;
+    align-items: flex-start;
+  }
+
+  .sside-left .tags .tag,
+  .sside-right .tags .tag {
+    max-width: var(--plate-w);
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .sside-left .tags {
+    top: calc(var(--plate-h) / 2 + 2px);
+    left: calc(var(--plate-w) / -2);
+    right: auto;
+    align-items: flex-start;
+  }
+
+  .sside-right .tags {
+    top: calc(var(--plate-h) / 2 + 2px);
+    left: auto;
+    right: calc(var(--plate-w) / -2);
+    align-items: flex-end;
+  }
+
+  /* The button of a side seat sits on the outer corner: the inner one faces the board. */
+  .sside-right .dealer {
+    left: calc(var(--plate-w) / 2 - 14px);
+  }
+
+  .sside-left .dealer {
+    left: calc(var(--plate-w) / -2 - 6px);
+  }
+
+  .sside-top .dealer,
+  .sside-bottom .dealer {
+    left: calc(var(--plate-w) / 2 - 6px);
+  }
+
+  .seat-me .gain {
+    top: -10px;
+  }
+
+  /* The right column: my cards, then the zone. */
+  .zone {
+    --act-h: 48px;
+    --status-h: 30px;
+    grid-column: 2;
+    grid-row: 2;
+    height: auto;
+    padding: 4px 10px calc(8px + env(safe-area-inset-bottom)) 4px;
+    justify-content: flex-end;
+    gap: 6px;
+  }
+
+  .side-mine {
+    position: relative;
+    display: flex;
+    align-items: flex-end;
+    justify-content: center;
+    flex: 1;
+    min-height: 0;
+    padding-top: 22px;
+  }
+
+  .side-mine .mine {
+    position: relative;
+    left: auto;
+    bottom: auto;
+    transform: none;
+  }
+
+  .side-mine .card-hand {
+    --h: clamp(48px, 15vh, 70px);
+  }
+
+  .side-mine .card-fan {
+    --h: clamp(44px, 13vh, 58px);
+  }
+
+  .side-tags {
+    position: absolute;
+    top: 0;
+    left: 0;
+    right: 0;
+    display: flex;
+    gap: 4px;
+    justify-content: center;
+  }
+
+  .status {
+    font-size: 15px;
+  }
+
+  .act {
+    font-size: 16px;
+  }
+
+  .react {
+    font-size: 20px;
+  }
+
+  .pre,
+  .slider-row {
+    height: 40px;
+  }
+
+  .presets,
+  .raise {
+    gap: 6px;
+  }
+
+  .gm {
+    height: 44px;
+    font-size: 13px;
+  }
+
+  .games-pick {
+    gap: 6px;
+  }
+
+  .results {
+    flex: none;
+  }
+
+  .result {
+    min-height: 26px;
+    font-size: 13px;
+  }
+
+  .sheet {
+    left: auto;
+    width: 420px;
+    top: 48px;
+    border-radius: 20px 0 0 0;
+  }
+
+  .sheet-chat {
+    top: 48px;
+  }
+
+  .toast {
+    bottom: auto;
+    top: 50px;
+    left: auto;
+    right: 12px;
+    width: 280px;
   }
 }

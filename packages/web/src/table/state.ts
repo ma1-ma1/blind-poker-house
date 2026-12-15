@@ -891,7 +891,7 @@ export function myHandTags(view: TableView): string[] {
   if (hand.variant === 'pineapple' && playing.length > 2) return [];
   const rows = boardRows(hand);
   return rows.flatMap((row, k) => {
-    if (row.cards.length < 3) return [];
+    // Before the flop there are not five cards to choose from: no name.
     const best = bestFive(hand.variant, playing, row.cards);
     if (best === null) return [];
     return [rows.length > 1 ? `${k + 1} · ${handTag(best.five)}` : handTag(best.five)];
@@ -961,18 +961,20 @@ export interface Spot {
   x: number;
   y: number;
   side: Side;
+  /** The spot's name: short screens move some spots by it. */
+  name?: string;
 }
 
 const PHONE: Record<string, Spot> = {
   me: { x: 50, y: 95.7, side: 'me' },
   LL: { x: 15.2, y: 82.5, side: 'left' },
-  L2: { x: 15.2, y: 66, side: 'left' },
+  L2: { x: 15.2, y: 68, side: 'left' },
   LH: { x: 15.2, y: 26, side: 'left' },
   TL: { x: 25.9, y: 9.8, side: 'top' },
   TC: { x: 50, y: 9.8, side: 'top' },
   TR: { x: 74.1, y: 9.8, side: 'top' },
   RH: { x: 84.8, y: 26, side: 'right' },
-  R2: { x: 84.8, y: 66, side: 'right' },
+  R2: { x: 84.8, y: 68, side: 'right' },
   RL: { x: 84.8, y: 82.5, side: 'right' },
 };
 
@@ -1013,24 +1015,60 @@ const LAPTOP_ORDER: Record<number, string[]> = {
   9: ['BL', 'LL', 'LH', 'TL', 'TR', 'RH', 'RL', 'BR'],
 };
 
-/** Spots in screen order, mine first: the phone and the laptop layouts of the mock-ups. */
-export function tableSpots(count: number, laptop: boolean): Spot[] {
-  const points = laptop ? LAPTOP : PHONE;
-  const order = (laptop ? LAPTOP_ORDER : PHONE_ORDER)[Math.min(9, Math.max(2, count))] ?? [];
-  return [points.me as Spot, ...order.map((name) => points[name] as Spot)];
+/** A phone on its side: a low wide table, my cards in the right column, plates inside the box. */
+const SIDE: Record<string, Spot> = {
+  me: { x: 50, y: 91, side: 'me' },
+  BL: { x: 22, y: 91, side: 'bottom' },
+  LL: { x: 12, y: 65, side: 'left' },
+  L: { x: 12, y: 50, side: 'left' },
+  LH: { x: 12, y: 35, side: 'left' },
+  TL: { x: 30, y: 11, side: 'top' },
+  TC: { x: 50, y: 11, side: 'top' },
+  TR: { x: 70, y: 11, side: 'top' },
+  RH: { x: 88, y: 35, side: 'right' },
+  R: { x: 88, y: 50, side: 'right' },
+  RL: { x: 88, y: 65, side: 'right' },
+  BR: { x: 78, y: 91, side: 'bottom' },
+};
+
+const SIDE_ORDER: Record<number, string[]> = {
+  2: ['TC'],
+  3: ['TL', 'TR'],
+  4: ['L', 'TC', 'R'],
+  5: ['L', 'TL', 'TR', 'R'],
+  6: ['BL', 'L', 'TC', 'R', 'BR'],
+  7: ['BL', 'L', 'TL', 'TR', 'R', 'BR'],
+  8: ['BL', 'L', 'TL', 'TC', 'TR', 'R', 'BR'],
+  9: ['BL', 'LL', 'LH', 'TL', 'TR', 'RH', 'RL', 'BR'],
+};
+
+export type Layout = 'phone' | 'laptop' | 'side';
+
+/** Spots in screen order, mine first: the phone and the laptop layouts of the mock-ups, and the phone on its side. */
+export function tableSpots(count: number, layout: Layout | boolean): Spot[] {
+  const mode: Layout = layout === true ? 'laptop' : layout === false ? 'phone' : layout;
+  const points = mode === 'laptop' ? LAPTOP : mode === 'side' ? SIDE : PHONE;
+  const orders = mode === 'laptop' ? LAPTOP_ORDER : mode === 'side' ? SIDE_ORDER : PHONE_ORDER;
+  const order = orders[Math.min(9, Math.max(2, count))] ?? [];
+  return [{ ...(points.me as Spot), name: 'me' }, ...order.map((name) => ({ ...(points[name] as Spot), name }))];
 }
 
 // ---------------------------------------------------------------------------
 // The player's own settings, kept on the device
 // ---------------------------------------------------------------------------
 
+export type SoundMode = 'all' | 'quiet' | 'important' | 'off';
+export type RitPref = 'ask' | 'always' | 'never';
+
 export interface Prefs {
   felt: 'emerald' | 'midnight' | 'graphite';
   deck: 'two' | 'four';
   face: 'jumbo' | 'corners';
+  sound: SoundMode;
+  rit: RitPref;
 }
 
-export const DEFAULT_PREFS: Prefs = { felt: 'emerald', deck: 'two', face: 'jumbo' };
+export const DEFAULT_PREFS: Prefs = { felt: 'emerald', deck: 'two', face: 'jumbo', sound: 'all', rit: 'ask' };
 export const prefsKey = 'bph:prefs';
 
 export function parsePrefs(text: string | null): Prefs {
@@ -1040,6 +1078,8 @@ export function parsePrefs(text: string | null): Prefs {
       felt: value.felt === 'midnight' || value.felt === 'graphite' ? value.felt : 'emerald',
       deck: value.deck === 'four' ? 'four' : 'two',
       face: value.face === 'corners' ? 'corners' : 'jumbo',
+      sound: value.sound === 'quiet' || value.sound === 'important' || value.sound === 'off' ? value.sound : 'all',
+      rit: value.rit === 'always' || value.rit === 'never' ? value.rit : 'ask',
     };
   } catch {
     return { ...DEFAULT_PREFS };
@@ -1073,4 +1113,145 @@ export function parseSession(text: string | null): Session | null {
   } catch {
     return null;
   }
+}
+
+// ---------------------------------------------------------------------------
+// Stage D1b: the chat line, Run it twice by itself, the sounds
+// ---------------------------------------------------------------------------
+
+/** The two last messages for the chat line of the phone: the older one first and dimmer. */
+export function chatPreview(view: TableView): Array<{ key: number; nick: string; text: string; old: boolean }> {
+  const last = view.chat.slice(-2);
+  return last.map((message, k) => ({
+    key: message.seq,
+    nick: message.playerId === view.you?.playerId ? 'Вы' : message.nick,
+    text: message.text,
+    old: last.length === 2 && k === 0,
+  }));
+}
+
+/** The answer my setting gives to Run it twice by itself: true, false, or null to ask me. */
+export function autoRunItTwice(view: TableView, pref: RitPref): boolean | null {
+  if (pref === 'ask' || ritPanel(view) === null) return null;
+  return pref === 'always';
+}
+
+export const RIT_WORDS: Record<RitPref, string> = { ask: 'спрашивать', always: 'всегда', never: 'никогда' };
+
+export const SOUND_WORDS: Record<SoundMode, string> = { all: 'Все звуки', quiet: 'Тише', important: 'Только важное', off: 'Без звука' };
+
+export type SoundName =
+  | 'deal'
+  | 'check'
+  | 'chips'
+  | 'fold'
+  | 'turn'
+  | 'street'
+  | 'win'
+  | 'chat'
+  | 'warn'
+  | 'rit'
+  | 'discard'
+  | 'choice'
+  | 'rebuy'
+  | 'away'
+  | 'request';
+
+/** What plays in "Только важное": the ten seconds, the questions to me, the table putting me in Away, the host's requests. */
+export const IMPORTANT_SOUNDS: readonly SoundName[] = ['warn', 'rit', 'discard', 'choice', 'rebuy', 'away', 'request'];
+
+export interface SoundContext {
+  /** The chat panel is open (or always shown, on a laptop): new messages make no sound. */
+  chatOpen: boolean;
+  /** The table, not I, has just put me in Away. */
+  awayByTable: boolean;
+}
+
+/** The sounds of what changed between two views of the table, before the mode is applied. */
+export function tableSounds(before: TableView | null, after: TableView, context: SoundContext): SoundName[] {
+  if (before === null) return [];
+  const out: SoundName[] = [];
+  const add = (name: SoundName) => {
+    if (!out.includes(name)) out.push(name);
+  };
+  const was = before.hand;
+  const now = after.hand;
+  if (now !== null && now.handNo !== was?.handNo) add('deal');
+  if (now !== null && was !== null && now.handNo === was.handNo) {
+    for (const entry of now.history.slice(was.history.length)) {
+      if (entry.type === 'check') add('check');
+      else if (entry.type === 'fold') add('fold');
+      else if (entry.type === 'call' || entry.type === 'bet' || entry.type === 'raise') add('chips');
+    }
+    const cards = (hand: HandView): number => hand.boards.reduce((sum, board) => sum + board.length, 0) + (hand.secondRun?.length ?? 0);
+    if (cards(now) > cards(was)) add('street');
+    if (now.phase === 'complete' && was.phase !== 'complete' && now.result !== null && now.result.pots.length > 0) add('win');
+  }
+  const mine = (v: TableView) => actionPanel(v) !== null;
+  if (mine(after) && !mine(before)) add('turn');
+  if (ritPanel(after) !== null && ritPanel(before) === null) add('rit');
+  if (discardPanel(after) !== null && discardPanel(before) === null) add('discard');
+  if (choicePanel(after) !== null && choicePanel(before) === null) add('choice');
+  const window = (v: TableView) => v.you?.rebuyUntil != null && v.you.rebuyUntil > v.serverTime;
+  if (window(after) && !window(before)) add('rebuy');
+  if (context.awayByTable && after.you?.away === true && before.you?.away !== true) add('away');
+  const asks = (v: TableView) => hostRequests(v).length + rebuyRequests(v).length;
+  if (asks(after) > asks(before)) add('request');
+  if (!context.chatOpen) {
+    const seen = before.chat.at(-1)?.seq ?? 0;
+    if (after.chat.some((message) => message.seq > seen && message.playerId !== after.you?.playerId)) add('chat');
+  }
+  return out;
+}
+
+/** My clock crossed ten seconds left: the warning, once a turn. */
+export const crossedWarning = (before: number | null, after: number | null): boolean =>
+  after !== null && after <= 10 && after > 0 && (before === null || before > 10);
+
+/** The sounds the mode lets through, with their loudness: "Тише" at a third, "Только важное" at full. */
+export function soundsFor(names: readonly SoundName[], mode: SoundMode): Array<{ name: SoundName; volume: number }> {
+  if (mode === 'off') return [];
+  const kept = mode === 'important' ? names.filter((name) => IMPORTANT_SOUNDS.includes(name)) : names;
+  return kept.map((name) => ({ name, volume: mode === 'quiet' ? 0.33 : 1 }));
+}
+
+// ---------------------------------------------------------------------------
+// Hand names on a crowded table
+// ---------------------------------------------------------------------------
+
+export interface Box {
+  left: number;
+  top: number;
+  right: number;
+  bottom: number;
+}
+
+export interface NameBox extends Box {
+  key: string;
+  /** 0 — my own hand, 1 — a board the seat won, 2 — the rest. */
+  rank: number;
+}
+
+/** Covering: more than 3 px into each other both ways — a name on the white edge of a raised card still reads. */
+const covering = (a: Box, b: Box): boolean =>
+  Math.min(a.right, b.right) - Math.max(a.left, b.left) > 3 && Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top) > 3;
+
+const within = (a: Box, b: Box): boolean => a.left >= b.left - 1 && a.right <= b.right + 1 && a.top >= b.top - 1 && a.bottom <= b.bottom + 1;
+
+/**
+ * Where nine seats share a phone, two hand names can meet in the middle, lie on someone's cards or leave the table.
+ * Names are taken one by one — mine first, then the boards won, then the rest, in screen order — and a name that would
+ * cover cards, a plate, the board or a name already kept, or stick out of the table, gives way. Every name that stays
+ * is in its own place, next to its seat; mine always stays. Returns the keys of the names that give way.
+ */
+export function crowdedNames(names: readonly NameBox[], fixed: readonly Box[], table: Box): Set<string> {
+  const hidden = new Set<string>();
+  const kept: Box[] = [];
+  const order = names.map((name, k) => ({ name, k })).sort((a, b) => a.name.rank - b.name.rank || a.k - b.k);
+  for (const { name } of order) {
+    const free = name.rank === 0 || (within(name, table) && !fixed.some((other) => covering(name, other)) && !kept.some((other) => covering(name, other)));
+    if (free) kept.push(name);
+    else hidden.add(name.key);
+  }
+  return hidden;
 }

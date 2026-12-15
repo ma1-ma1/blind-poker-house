@@ -1,9 +1,10 @@
-import { useEffect, useMemo, useRef, useState, type CSSProperties, type FormEvent, type ReactNode } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type FormEvent, type ReactNode } from 'react';
 import { ApiError, joinTable, tableInfo, type TableInfo } from './api';
 import { Card, CardBack, SuitShapes } from './Card';
 import { TableConnection, type ClientState } from './connection';
 import {
   actionPanel,
+  autoRunItTwice,
   awayNote,
   betPresets,
   isUrgent,
@@ -12,6 +13,8 @@ import {
   canChat,
   canReact,
   chatLines,
+  chatPreview,
+  crossedWarning,
   chatUnread,
   chips,
   choicePanel,
@@ -36,6 +39,10 @@ import {
   rebuyPanel,
   rebuyRequests,
   resultRows,
+  RIT_WORDS,
+  SOUND_WORDS,
+  soundsFor,
+  tableSounds,
   seatModels,
   sessionKey,
   settingsChanges,
@@ -52,6 +59,7 @@ import {
   voteOptions,
   waitingForPlayers,
   type Prefs,
+  type SoundMode,
   type Reaction,
   type SeatModel,
   type SeatShowdown,
@@ -59,8 +67,11 @@ import {
   type SettingsForm,
   type Spot,
   type ZoneKind,
+  crowdedNames,
+  type Box,
 } from './state';
 import type { KeyRing } from './protocol';
+import { playSound, unlockSound } from './sound';
 import { REACTIONS, type ClientMessage, type TableView } from './types';
 import '@fontsource/manrope/latin-500.css';
 import '@fontsource/manrope/cyrillic-500.css';
@@ -280,11 +291,47 @@ function TableScreen({ tableId, session, onSignedOut }: { tableId: string; sessi
   useEffect(() => {
     const was = before.current?.you?.away ?? null;
     const now = view?.you?.away ?? null;
-    if (was === false && now === true) {
-      setAwayBy(performance.now() - pressedAway.current < 10_000 ? null : before.current?.attempt != null ? 'key' : 'turns');
-    } else if (now !== true) setAwayBy(null);
+    const byTable = was === false && now === true && performance.now() - pressedAway.current >= 10_000;
+    if (was === false && now === true) setAwayBy(byTable ? (before.current?.attempt != null ? 'key' : 'turns') : null);
+    else if (now !== true) setAwayBy(null);
+    if (view !== null) {
+      const names = tableSounds(before.current, view, { chatOpen: chatOpen || laptop, awayByTable: byTable });
+      for (const one of soundsFor(names, prefs.sound)) playSound(one.name, one.volume);
+    }
     before.current = view;
+    // The sounds follow the view only; the mode and the chat are read as they are now.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [view]);
+
+  // Browsers sound only after a touch: the first one unlocks the audio.
+  useEffect(() => {
+    const unlock = () => unlockSound();
+    window.addEventListener('pointerdown', unlock);
+    window.addEventListener('keydown', unlock);
+    return () => {
+      window.removeEventListener('pointerdown', unlock);
+      window.removeEventListener('keydown', unlock);
+    };
+  }, []);
+
+  // Ten seconds left on my turn: the warning, in every mode but silence.
+  const myTurnSeconds = view !== null && zone === 'turn' && state !== null ? turnSecondsLeft(view, now - state.receivedAt) : null;
+  const lastSeconds = useRef<number | null>(null);
+  useEffect(() => {
+    if (crossedWarning(lastSeconds.current, myTurnSeconds)) for (const one of soundsFor(['warn'], prefs.sound)) playSound(one.name, one.volume);
+    lastSeconds.current = myTurnSeconds;
+  }, [myTurnSeconds, prefs.sound]);
+
+  // Run it twice by my setting: the answer goes by itself, once a hand.
+  const answered = useRef(0);
+  useEffect(() => {
+    if (view === null || view.hand === null) return;
+    const auto = autoRunItTwice(view, prefs.rit);
+    if (auto !== null && answered.current !== view.hand.handNo) {
+      answered.current = view.hand.handNo;
+      connection.current?.send({ type: 'act', action: { type: 'run-it-twice', agree: auto } });
+    }
+  }, [view, prefs.rit]);
   const canRebuyNow = view !== null && rebuyPanel(view, 0) !== null;
   const asked = view?.you?.rebuyRequest ?? null;
   useEffect(() => {
@@ -327,7 +374,17 @@ function TableScreen({ tableId, session, onSignedOut }: { tableId: string; sessi
   return (
     <div className={`room felt-${prefs.felt} deck-${prefs.deck} face-${prefs.face}`} data-zone={zone}>
       <SuitShapes />
-      <Header view={view} mark={mark} onMenu={() => toggle('menu')} onKey={() => toggle('key')} onLog={() => toggle('log')} send={send} menuOpen={sheet === 'menu'} />
+      <Header
+        view={view}
+        mark={mark}
+        onMenu={() => toggle('menu')}
+        onKey={() => toggle('key')}
+        onLog={() => toggle('log')}
+        send={send}
+        menuOpen={sheet === 'menu'}
+        sound={prefs.sound}
+        onSound={(sound) => setPref({ ...prefs, sound })}
+      />
 
       {state !== null && LINK_TEXT[state.link] !== undefined && (
         <p className="banner" role="status">
@@ -356,6 +413,7 @@ function TableScreen({ tableId, session, onSignedOut }: { tableId: string; sessi
             raising={raising}
             onRaise={setRaising}
             picked={picked}
+            onPick={setPicked}
             unread={unread}
             onChat={() => toggle('chat')}
             onLog={() => toggle('log')}
@@ -372,7 +430,7 @@ function TableScreen({ tableId, session, onSignedOut }: { tableId: string; sessi
           )}
           {sheet === 'menu' && (
             <SheetBox title="Стол" kind="full" note={menuNote(view)} onClose={() => setSheet('none')}>
-              <TableMenu view={view} send={send} prefs={prefs} onPrefs={setPref} queued={queued} onQueue={setQueued} />
+              <TableMenu view={view} send={send} prefs={prefs} onPrefs={setPref} queued={queued} onQueue={setQueued} onLog={() => setSheet('log')} />
             </SheetBox>
           )}
           {sheet === 'log' && (
@@ -480,6 +538,8 @@ function Header({
   onLog,
   send,
   menuOpen,
+  sound,
+  onSound,
 }: {
   view: TableView | null;
   mark: string | null;
@@ -488,7 +548,10 @@ function Header({
   onLog: () => void;
   send: Send;
   menuOpen: boolean;
+  sound: SoundMode;
+  onSound: (sound: SoundMode) => void;
 }) {
+  const [soundOpen, setSoundOpen] = useState(false);
   const title = view === null ? null : headerTitle(view);
   const you = view?.you ?? null;
   return (
@@ -512,6 +575,31 @@ function Header({
             <span className="only-laptop">{mark !== null ? KEY_WORDS[mark] : 'Проверка'}</span>
           </button>
         )}
+        <div className="sound-box">
+          <button className="rb rb-icon" type="button" aria-label={`Звук: ${SOUND_WORDS[sound].toLowerCase()}`} aria-expanded={soundOpen} onClick={() => setSoundOpen(!soundOpen)}>
+            <Icon d={SOUND_ICONS[sound]} />
+          </button>
+          {soundOpen && (
+            <div className="sound-menu" role="menu">
+              {(['all', 'quiet', 'important', 'off'] as SoundMode[]).map((mode) => (
+                <button
+                  key={mode}
+                  type="button"
+                  role="menuitemradio"
+                  aria-checked={sound === mode}
+                  className={`opt ${sound === mode ? 'opt-current' : ''}`}
+                  onClick={() => {
+                    onSound(mode);
+                    setSoundOpen(false);
+                  }}
+                >
+                  <span className="rad" />
+                  {SOUND_WORDS[mode]}
+                </button>
+              ))}
+            </div>
+          )}
+        </div>
         <button className="rb only-laptop" type="button" onClick={onLog}>
           <Icon d="M8 7h11M8 12h11M8 17h11M4.5 7h.01M4.5 12h.01M4.5 17h.01" />
           Лог
@@ -521,6 +609,14 @@ function Header({
     </header>
   );
 }
+
+/** The speaker shows the mode: two waves, one wave, a bell, crossed out. */
+const SOUND_ICONS: Record<SoundMode, string> = {
+  all: 'M4 10v4h3l5 4V6L7 10H4zM16 9a4 4 0 0 1 0 6M18.5 6.5a7.5 7.5 0 0 1 0 11',
+  quiet: 'M4 10v4h3l5 4V6L7 10H4zM16 9a4 4 0 0 1 0 6',
+  important: 'M6 16V11a6 6 0 0 1 12 0v5l2 2H4l2-2zM10 20a2 2 0 0 0 4 0',
+  off: 'M4 10v4h3l5 4V6L7 10H4zM16 9l5 6M21 9l-5 6',
+};
 
 function Icon({ d }: { d: string }) {
   return (
@@ -567,8 +663,9 @@ function Felt({
   onPick: (card: string) => void;
 }) {
   const seats = seatModels(view);
-  const phone = tableSpots(seats.length, false);
-  const laptop = tableSpots(seats.length, true);
+  const phone = tableSpots(seats.length, 'phone');
+  const laptop = tableSpots(seats.length, 'laptop');
+  const side = tableSpots(seats.length, 'side');
   const hand = view.hand;
   const actions = hand === null ? {} : lastActions(hand);
   const marks = showdownMarks(view);
@@ -576,8 +673,18 @@ function Felt({
   const urgent = isUrgent(turnSecondsLeft(view, elapsed));
   const rows = hand === null ? [] : boardRows(hand);
   const pot = hand === null ? 0 : potAmount(hand);
+  const ref = useRef<HTMLElement>(null);
+  // Hand names on a crowded table give way, measured after every render and on every resize.
+  useLayoutEffect(() => {
+    const table = ref.current;
+    if (table === null) return;
+    fitNames(table);
+    const observer = new ResizeObserver(() => fitNames(table));
+    observer.observe(table);
+    return () => observer.disconnect();
+  });
   return (
-    <section className={`table rows-${Math.max(1, rows.length)}`} aria-label="Стол" data-hand={hand?.handNo ?? 0} data-phase={hand?.phase ?? 'none'}>
+    <section ref={ref} className={`table rows-${Math.max(1, rows.length)}`} aria-label="Стол" data-hand={hand?.handNo ?? 0} data-phase={hand?.phase ?? 'none'}>
       <div className="rail">
         <div className="felt">
           <div className="imprint" aria-hidden="true">
@@ -613,6 +720,7 @@ function Felt({
           model={seat}
           phone={phone[k] as Spot}
           laptop={laptop[k] as Spot}
+          side={side[k] as Spot}
           action={actions[seat.seat]}
           mark={marks[seat.seat]}
           share={seat.toAct ? share : null}
@@ -629,11 +737,37 @@ function Felt({
   );
 }
 
+/** What hand names must not cover. */
+const NAME_OBSTACLES =
+  '.plate, .free, .board .card, .board .slot, .pot:not(.pot-none), .mine .card, .shown .card, .backs .back, .bet, .say, .gain, .dealer, .eq';
+
+function fitNames(table: HTMLElement) {
+  const tags = [...table.querySelectorAll<HTMLElement>('.tags .tag')];
+  for (const tag of tags) tag.style.visibility = '';
+  const box = (element: Element): Box => {
+    const rect = element.getBoundingClientRect();
+    return { left: rect.left, top: rect.top, right: rect.right, bottom: rect.bottom };
+  };
+  const shown = (element: Element) => {
+    const rect = element.getBoundingClientRect();
+    return rect.width > 0 && rect.height > 0;
+  };
+  const fixed = [...table.querySelectorAll(NAME_OBSTACLES)].filter(shown).map(box);
+  const names = tags.filter(shown).map((tag, k) => ({ tag, name: { key: String(k), rank: Number(tag.dataset.rank ?? 2), ...box(tag) } }));
+  const hidden = crowdedNames(
+    names.map((entry) => entry.name),
+    fixed,
+    box(table),
+  );
+  for (const { tag, name } of names) if (hidden.has(name.key)) tag.style.visibility = 'hidden';
+}
+
 function Seat({
   view,
   model,
   phone,
   laptop,
+  side,
   action,
   mark,
   share,
@@ -649,6 +783,7 @@ function Seat({
   model: SeatModel;
   phone: Spot;
   laptop: Spot;
+  side: Spot;
   action: string | undefined;
   mark: SeatShowdown | undefined;
   share: number | null;
@@ -660,8 +795,15 @@ function Seat({
   picked: string | null;
   onPick: (card: string) => void;
 }) {
-  const style = { '--px': `${phone.x}%`, '--py': `${phone.y}%`, '--lx': `${laptop.x}%`, '--ly': `${laptop.y}%` } as CSSProperties;
-  const place = `seat side-${phone.side} lside-${laptop.side} ${phone.x < 50 ? 'ph-l' : 'ph-r'}`;
+  const style = {
+    '--px': `${phone.x}%`,
+    '--py': `${phone.y}%`,
+    '--lx': `${laptop.x}%`,
+    '--ly': `${laptop.y}%`,
+    '--sx': `${side.x}%`,
+    '--sy': `${side.y}%`,
+  } as CSSProperties;
+  const place = `seat side-${phone.side} lside-${laptop.side} sside-${side.side} ${phone.x < 50 ? 'ph-l' : 'ph-r'} spot-${phone.name} sspot-${side.name}`;
   if (model.empty) {
     return (
       <div className={`${place} seat-free`} style={style} data-seat={model.seat}>
@@ -691,31 +833,7 @@ function Seat({
   const say = model.bet === 0 && action !== undefined && action !== 'Fold' && !complete ? action : null;
   return (
     <div className={`${place} ${model.me ? 'seat-me' : ''}`} style={style} data-seat={model.seat}>
-      {mine && (
-        <div className={`mine mine-${model.cards?.length ?? 0} ${model.folded ? 'mine-folded' : ''}`} aria-label="Ваши карты">
-          {(model.cards ?? []).map((card) => {
-            const thrown = hand?.seats.find((seat) => seat.seat === model.seat)?.thrown === card;
-            const chosen = picking && picked === card;
-            const face = (
-              <Card
-                card={card}
-                size={(model.cards?.length ?? 0) > 3 ? 'fan' : 'hand'}
-                className={[lift(card), thrown && 'card-thrown', chosen && 'card-picked', (model.cards?.length ?? 0) > 3 && 'card-left'].filter(Boolean).join(' ')}
-              />
-            );
-            return picking ? (
-              <button key={card} type="button" className="pick" aria-pressed={chosen} onClick={() => onPick(card)}>
-                {chosen && <span className="tag tag-discard">DISCARD</span>}
-                {face}
-              </button>
-            ) : (
-              <span key={card} className="pick">
-                {face}
-              </span>
-            );
-          })}
-        </div>
-      )}
+      {mine && <MyCards view={view} model={model} lift={lift} picking={picking} picked={picked} onPick={onPick} />}
       {!model.me && model.cards !== null && (
         <div className="shown">
           {model.cards.map((card) => (
@@ -748,7 +866,7 @@ function Seat({
             const info = tagInfo[k];
             const won = info?.won === true && info.board !== null;
             return (
-              <span key={text} className={`tag ${won ? `tag-b${info.board}` : ''}`}>
+              <span key={text} className={`tag ${won ? `tag-b${info.board}` : ''}`} data-rank={model.me ? 0 : info?.won === true ? 1 : 2}>
                 {text}
               </span>
             );
@@ -772,6 +890,87 @@ function Seat({
   );
 }
 
+/** My cards: on the felt above my plate; with the phone on its side, at the top of the right column. */
+function MyCards({
+  view,
+  model,
+  lift,
+  picking,
+  picked,
+  onPick,
+}: {
+  view: TableView;
+  model: SeatModel;
+  lift: (card: string) => string;
+  picking: boolean;
+  picked: string | null;
+  onPick: (card: string) => void;
+}) {
+  const cards = model.cards ?? [];
+  const thrownCard = view.hand?.seats.find((seat) => seat.seat === model.seat)?.thrown ?? null;
+  return (
+    <div className={`mine mine-${cards.length} ${model.folded ? 'mine-folded' : ''}`} aria-label="Ваши карты">
+      {cards.map((card) => {
+        const chosen = picking && picked === card;
+        const face = (
+          <Card
+            card={card}
+            size={cards.length > 3 ? 'fan' : 'hand'}
+            className={[lift(card), thrownCard === card && 'card-thrown', chosen && 'card-picked', cards.length > 3 && 'card-left'].filter(Boolean).join(' ')}
+          />
+        );
+        return picking ? (
+          <button key={card} type="button" className="pick" aria-pressed={chosen} onClick={() => onPick(card)}>
+            {chosen && <span className="tag tag-discard">DISCARD</span>}
+            {face}
+          </button>
+        ) : (
+          <span key={card} className="pick">
+            {face}
+          </span>
+        );
+      })}
+    </div>
+  );
+}
+
+/** The right column of a phone on its side: my cards and my hand's name over the zone. */
+function SideCards({
+  view,
+  picking,
+  picked,
+  onPick,
+  cards,
+}: {
+  view: TableView;
+  picking: boolean;
+  picked: string | null;
+  onPick: (card: string) => void;
+  cards: boolean;
+}) {
+  const me = seatModels(view).find((seat) => seat.me && seat.cards !== null);
+  if (me === undefined) return <div className="side-mine side-empty" />;
+  const mark = showdownMarks(view)[me.seat];
+  const complete = view.hand?.phase === 'complete';
+  const won = (mark?.gain ?? 0) > 0;
+  const lift = (card: string) => (!complete || !won ? '' : (mark?.lit ?? []).includes(card) ? 'card-up' : 'card-dim');
+  const tags = myHandTags(view);
+  return (
+    <div className="side-mine">
+      {cards && <MyCards view={view} model={me} lift={lift} picking={picking} picked={picked} onPick={onPick} />}
+      {tags.length > 0 && (
+        <div className="side-tags">
+          {tags.map((text) => (
+            <span key={text} className="tag">
+              {text}
+            </span>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
 // ---------------------------------------------------------------------------
 // The bottom zone: one height, one place, the content changes
 // ---------------------------------------------------------------------------
@@ -785,6 +984,7 @@ function Zone({
   raising,
   onRaise,
   picked,
+  onPick,
   unread,
   onChat,
   onLog,
@@ -800,26 +1000,32 @@ function Zone({
   raising: boolean;
   onRaise: (open: boolean) => void;
   picked: string | null;
+  onPick: (card: string) => void;
   unread: number;
   onChat: () => void;
   onLog: () => void;
   onClosed: () => void;
 }) {
   const you = view.you;
+  const preview = chatPreview(view);
+  // The panel for showing cards holds my cards itself: on the side the column keeps only the hand's name.
+  const sideCards = <SideCards view={view} picking={zone === 'discard'} picked={picked} onPick={onPick} cards={zone !== 'show'} />;
   const bottom = (
     <div className="zone-foot">
-      <button className="rb" type="button" onClick={onChat}>
+      <button className="rb chat-line" type="button" aria-label={unread > 0 ? `Чат: новых сообщений ${unread}` : 'Чат'} onClick={onChat}>
         <Icon d="M5 5h14v10H10l-4 4v-4H5z" />
-        Чат
-        {unread > 0 && (
-          <span className="unread" aria-label={`непрочитанных: ${unread}`}>
-            {unread}
-          </span>
-        )}
-      </button>
-      <button className="rb" type="button" onClick={onLog}>
-        <Icon d="M8 7h11M8 12h11M8 17h11M4.5 7h.01M4.5 12h.01M4.5 17h.01" />
-        Лог
+        <span className="chat-peek">
+          {preview.length === 0 ? (
+            <span className="peek-line">Чат</span>
+          ) : (
+            preview.map((line) => (
+              <span key={line.key} className={`peek-line ${line.old ? 'peek-old' : ''}`}>
+                <b>{line.nick}</b> {line.text}
+              </span>
+            ))
+          )}
+        </span>
+        {unread > 0 && <span className="unread">{unread}</span>}
       </button>
       {you?.seat != null && view.closed === null && zone !== 'away' && <AwayButton away={you.away} send={send} className="zone-away" />}
     </div>
@@ -827,6 +1033,7 @@ function Zone({
   if (zone === 'turn' && raising) {
     return (
       <footer className="zone zone-whole" aria-label="Ставка">
+        {sideCards}
         <RaisePanel view={view} send={send} onBack={() => onRaise(false)} />
       </footer>
     );
@@ -834,6 +1041,7 @@ function Zone({
   if (zone === 'choice') {
     return (
       <footer className="zone zone-whole" aria-label="Выбор игры">
+        {sideCards}
         <ChoicePanel view={view} send={send} elapsed={elapsed} />
       </footer>
     );
@@ -841,6 +1049,7 @@ function Zone({
   if (zone === 'result') {
     return (
       <footer className="zone" aria-label="Итог раздачи">
+        {sideCards}
         <ResultBox view={view} sinceEnd={sinceEnd} />
         {bottom}
       </footer>
@@ -848,6 +1057,7 @@ function Zone({
   }
   return (
     <footer className="zone" aria-label="Действия">
+        {sideCards}
       <ZoneBody view={view} zone={zone} elapsed={elapsed} sinceEnd={sinceEnd} send={send} onRaise={() => onRaise(true)} picked={picked} onClosed={onClosed} awayBy={awayBy} />
       {bottom}
     </footer>
@@ -1402,6 +1612,7 @@ function TableMenu({
   onPrefs,
   queued,
   onQueue,
+  onLog,
 }: {
   view: TableView;
   send: Send;
@@ -1409,6 +1620,7 @@ function TableMenu({
   onPrefs: (prefs: Prefs) => void;
   queued: number | null;
   onQueue: (amount: number | null) => void;
+  onLog: () => void;
 }) {
   const [open, setOpen] = useState<MenuPart>(null);
   const you = view.you;
@@ -1436,7 +1648,17 @@ function TableMenu({
               </button>
             )}
             <button className={`mb ${open === 'options' ? 'mb-on' : ''}`} type="button" onClick={() => flip('options')}>
-              Сукно, колода, карты
+              Сукно, колода, звук
+            </button>
+            <button
+              className="mb"
+              type="button"
+              onClick={() => onPrefs({ ...prefs, rit: prefs.rit === 'ask' ? 'always' : prefs.rit === 'always' ? 'never' : 'ask' })}
+            >
+              Run it twice: {RIT_WORDS[prefs.rit]}
+            </button>
+            <button className="mb" type="button" onClick={onLog}>
+              Лог раздач
             </button>
           </div>
           {open === 'rebuy' && (
@@ -1589,6 +1811,14 @@ function Options({ prefs, onPrefs }: { prefs: Prefs; onPrefs: (prefs: Prefs) => 
         <button type="button" className={`seg ${prefs.deck === 'four' ? 'opt-on' : ''}`} aria-pressed={prefs.deck === 'four'} onClick={() => onPrefs({ ...prefs, deck: 'four' })}>
           Четыре цвета
         </button>
+      </div>
+      <div className="opt-title">Звук</div>
+      <div className="opt-row opt-4">
+        {(['all', 'quiet', 'important', 'off'] as SoundMode[]).map((mode) => (
+          <button key={mode} type="button" className={`seg ${prefs.sound === mode ? 'opt-on' : ''}`} aria-pressed={prefs.sound === mode} onClick={() => onPrefs({ ...prefs, sound: mode })}>
+            {SOUND_WORDS[mode]}
+          </button>
+        ))}
       </div>
       <div className="opt-title">Карты</div>
       <div className="opt-row opt-2">

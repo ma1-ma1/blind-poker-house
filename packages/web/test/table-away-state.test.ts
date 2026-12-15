@@ -50,6 +50,7 @@ describe('a table that cannot deal', () => {
     const attempt = { variant: 'texas', handNo: 4, attemptNo: 1, seats: [1, 4], serverCommitment: 'c', phase: 'commit' as const, deadline: 0, committed: [], commitments: null, revealed: [] };
     expect(waitingForPlayers(view({ ...alone, hand: done(), attempt }))).toBeNull();
     expect(waitingForPlayers(view({ hand: done() }))).toBeNull(); // three players in
+    expect(waitingForPlayers(view({ players: twoOf, hand: done() }))).toBeNull(); // two are enough
     expect(waitingForPlayers(view({ ...alone, hand: done(), closed: { at: 1, reason: 'host' } }))).toBeNull();
     expect(hand().phase).toBe('betting');
   });
