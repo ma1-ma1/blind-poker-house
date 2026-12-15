@@ -4,6 +4,7 @@
  * what to say is made here, where it is tested.
  */
 
+import { GAME_NAMES } from '../verify/screen.js';
 import type { KeyMark } from './protocol.js';
 import type { HandView, HistoryEntry, LegalActions, TableView } from './types.js';
 
@@ -104,6 +105,57 @@ export interface SeatModel {
   backs: number;
 }
 
+/** Cards a hidden hand holds: in pineapple three until its owner has thrown one. */
+function backsOf(hand: HandView, seat: number): number {
+  const dealt = HOLE_CARDS[hand.variant] ?? 2;
+  if (hand.variant !== 'pineapple') return dealt;
+  return hand.street === 'preflop' || hand.pending.includes(seat) ? dealt : dealt - 1;
+}
+
+export const gameTitle = (variant: string): string => GAME_NAMES[variant] ?? variant;
+
+export function tableGameName(hand: HandView): string {
+  return hand.bombPot !== null ? `${gameTitle(hand.variant)}, бомб-пот` : gameTitle(hand.variant);
+}
+
+/** The board rows to draw: one board; two boards; or a first and a second run. */
+export function boardRows(hand: HandView): Array<{ label: string | null; cards: string[] }> {
+  if (hand.secondRun !== null) {
+    return [
+      { label: 'Первый прогон', cards: hand.boards[0] ?? [] },
+      { label: 'Второй прогон', cards: hand.secondRun },
+    ];
+  }
+  if (hand.boards.length === 1) return [{ label: null, cards: hand.boards[0] ?? [] }];
+  return hand.boards.map((cards, k) => ({ label: `Борд ${k + 1}`, cards }));
+}
+
+const myTurnIn = (view: TableView, phase: HandView['phase']): HandView | null => {
+  const hand = view.hand;
+  const seat = view.you?.seat ?? null;
+  return hand !== null && seat !== null && hand.phase === phase && hand.pending.includes(seat) ? hand : null;
+};
+
+/** Pineapple: my cards to throw one of, while I still have to. */
+export function discardPanel(view: TableView): { cards: string[] } | null {
+  const hand = myTurnIn(view, 'discard');
+  const mine = hand?.seats.find((seat) => seat.seat === view.you?.seat)?.cards ?? null;
+  return hand === null || mine === null ? null : { cards: mine };
+}
+
+/** Run it twice: the question, while I have not answered. */
+export function ritPanel(view: TableView): { from: 'preflop' | 'flop' | 'turn' } | null {
+  const hand = myTurnIn(view, 'run-it-twice');
+  return hand?.runItTwice == null ? null : { from: hand.runItTwice.from };
+}
+
+/** Dealer's choice: the games I may pick, when I am the button choosing. */
+export function choicePanel(view: TableView): { options: Array<{ game: string; name: string }>; fallback: string } | null {
+  const choosing = view.choosing;
+  if (choosing === null || view.you?.seat == null || choosing.chooser !== view.you.seat) return null;
+  return { options: choosing.options.map((game) => ({ game, name: gameTitle(game) })), fallback: gameTitle(choosing.fallback) };
+}
+
 /** Table seats in screen order: mine first (at the bottom), then clockwise. */
 function seatOrder(view: TableView): number[] {
   const count = view.config.seats;
@@ -137,7 +189,7 @@ export function seatModels(view: TableView): SeatModel[] {
       button: hand !== null && hand.button === seat,
       toAct: live && hand?.toAct === seat,
       cards,
-      backs: live && inHand !== null && !folded && cards === null ? (HOLE_CARDS[hand?.variant ?? 'texas'] ?? 2) : 0,
+      backs: live && inHand !== null && !folded && cards === null ? backsOf(hand, seat) : 0,
     };
   });
 }
@@ -269,6 +321,11 @@ export function resultLines(view: TableView): string[] {
   if (result === null) return [];
   return result.pots.map((pot) => {
     const names = pot.winners.map((seat) => nickAt(view, seat));
+    if (pot.results.length > 1) {
+      const word = view.hand?.secondRun != null ? 'прогон' : 'борд';
+      const parts = pot.results.map((winners, k) => `${k === 0 ? 'первый' : 'второй'} ${word} — ${joinNames(winners.map((seat) => nickAt(view, seat)))}`);
+      return `Банк ${pot.amount}: ${parts.join(', ')}`;
+    }
     if (result.wonByFold) return `${names[0]} забирает ${pot.amount}, остальные спасовали`;
     const shown = result.hands.find((entry) => entry.seat === pot.winners[0]);
     const what = shown === undefined ? '' : `: ${categoryName(shown.category)}`;
@@ -287,6 +344,12 @@ export function statusLine(view: TableView): string {
   const hand = view.hand;
   const live = hand !== null && hand.phase !== 'complete';
   if (live && hand.toAct === you.seat) return 'Ваш ход';
+  if (live && hand.phase === 'discard') return hand.pending.includes(you.seat) ? 'Сбросьте одну карту' : 'Ждём, пока все сбросят карту';
+  if (live && hand.phase === 'run-it-twice') {
+    return hand.pending.includes(you.seat) ? 'Раздать оставшиеся карты дважды?' : 'Ждём ответа: раздать дважды или нет';
+  }
+  if (view.choosing !== null) return view.choosing.chooser === you.seat ? 'Выберите игру' : `${nickAt(view, view.choosing.chooser)} выбирает игру`;
+  if (view.noGame) return 'Ни одна игра из списка не подходит к столу';
   if (you.away) return 'Вы отошли. Раздачи идут без вас';
   if (!view.running) return you.host ? 'Начните игру, когда все сядут' : 'Ждём, когда хост начнёт игру';
   if (live && hand.toAct !== null) return `Ходит ${nickAt(view, hand.toAct)}`;

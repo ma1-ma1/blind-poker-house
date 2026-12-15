@@ -242,9 +242,108 @@
   background: radial-gradient(ellipse at 50% 45%, var(--felt) 55%, var(--felt-deep) 100%);
 }
 
+.boards {
+  display: grid;
+  gap: 0.375rem;
+  justify-items: center;
+}
+
 .board {
   display: flex;
   gap: 0.25rem;
+  align-items: center;
+}
+
+.board-label {
+  width: 4.5rem;
+  color: var(--ivory);
+  font-size: 0.6875rem;
+  opacity: 0.8;
+}
+
+.room-game {
+  color: var(--ivory);
+}
+
+.card-thrown {
+  position: relative;
+  opacity: 0.35;
+}
+
+.bar-title {
+  margin: 0;
+  color: var(--muted);
+  font-size: 0.875rem;
+}
+
+.discard-row,
+.choice-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+.choice-row .btn {
+  flex: 1 1 6rem;
+}
+
+.pick {
+  min-height: 2.75rem;
+  padding: 0.25rem;
+  border: 2px solid transparent;
+  border-radius: 0.5rem;
+  background: transparent;
+  cursor: pointer;
+}
+
+.pick-on {
+  border-color: var(--brass);
+}
+
+.action-row-1 {
+  grid-template-columns: 1fr;
+}
+
+.action-row-2 {
+  grid-template-columns: 1fr 1fr;
+}
+
+.games {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem 1rem;
+  margin: 0;
+  padding: 0.5rem 0.75rem 0.75rem;
+  border: 1px solid var(--line);
+  border-radius: 0.5rem;
+  color: var(--muted);
+}
+
+.door .check {
+  display: flex;
+  gap: 0.5rem;
+  align-items: center;
+  min-height: 2.75rem;
+  color: inherit;
+}
+
+.door .check input {
+  width: 1.25rem;
+  min-height: 0;
+}
+
+.check-tall {
+  align-self: end;
+}
+
+.door select {
+  min-height: 2.75rem;
+  padding: 0.5rem;
+  border: 1px solid var(--line);
+  border-radius: 0.5rem;
+  background: var(--room);
+  color: inherit;
+  font: inherit;
 }
 
 .pot {
@@ -743,5 +842,38 @@
     width: 3.75rem;
     height: 5.25rem;
     font-size: 1.75rem;
+  }
+}
+
+@media (max-width: 40rem) {
+  /* Four or five cards of a seat lie overlapped: the rank in the corner stays readable. */
+  .seat-cards-many .card + .card {
+    margin-left: -0.875rem;
+  }
+
+  .boards-2 .board {
+    flex-wrap: wrap;
+    justify-content: center;
+    max-width: 11rem;
+  }
+
+  .board-label {
+    width: 100%;
+    font-size: 0.625rem;
+    line-height: 1;
+    text-align: center;
+  }
+
+  .boards-2 {
+    gap: 0.125rem;
+  }
+
+  /* Two boards are taller: they start lower, clear of the top seats. */
+  .felt:has(.boards-2) {
+    padding-top: 24%;
+  }
+
+  .boards-2 .board {
+    row-gap: 0.125rem;
   }
 }

@@ -22,7 +22,8 @@
  * board, and other cards only when the hand turned them face up.
  */
 
-import { cardToString, type Card } from './cards.js';
+import { cardFromString, cardToString, type Card } from './cards.js';
+import type { AllInStreet } from './deal.js';
 import { commitmentOf, deriveDeck, fromHex, matchesCommitment, TABLE_ID_PATTERN } from './deck.js';
 import {
   act,
@@ -35,7 +36,19 @@ import {
   type LegalActions,
 } from './hand.js';
 import type { SeatAmount } from './pots.js';
-import type { VariantId } from './variants.js';
+import {
+  chooseGame,
+  bombPotAnte,
+  DEFAULT_BOMB_POT,
+  NEW_ROTATION,
+  planGame,
+  type BombPotSettings,
+  type GamePlan,
+  type GameRotation,
+  type GameSchedule,
+  type PlayedGame,
+} from './games.js';
+import { isVariantId, type VariantId } from './variants.js';
 
 /** Stage 3 deals texas only. */
 export const TABLE_VARIANT: VariantId = 'texas';
@@ -62,7 +75,33 @@ export interface TableConfig {
   turnMs: number;
   /** Pause between the end of a hand and the next attempt to deal. */
   pauseMs: number;
+  /** Which games are played and how the next one is picked. */
+  schedule: GameSchedule;
+  /** The bomb pot of the two-board games. */
+  bombPot: BombPotSettings;
+  /** The table offers run it twice. */
+  runItTwice: boolean;
+  /** Time for the button to choose the game in dealer's choice. */
+  choiceMs: number;
+  /** Time for the pineapple discard. */
+  discardMs: number;
+  /** Time to answer run it twice. */
+  runItTwiceMs: number;
 }
+
+/** What a stage 3 journal left out: a texas-only table without run it twice. */
+export const TABLE_DEFAULTS: Pick<TableConfig, 'schedule' | 'bombPot' | 'runItTwice' | 'choiceMs' | 'discardMs' | 'runItTwiceMs'> = {
+  schedule: { mode: 'sequence', games: ['texas'], change: { every: 'hand' } },
+  bombPot: DEFAULT_BOMB_POT,
+  runItTwice: false,
+  choiceMs: 10_000,
+  discardMs: 15_000,
+  runItTwiceMs: 15_000,
+};
+
+export type TableConfigInput = Omit<TableConfig, keyof typeof TABLE_DEFAULTS> & Partial<typeof TABLE_DEFAULTS>;
+
+export const withDefaults = (config: TableConfigInput): TableConfig => ({ ...TABLE_DEFAULTS, ...config });
 
 export interface TablePlayer {
   playerId: string;
@@ -97,6 +136,9 @@ export interface Attempt {
   commitments: Record<string, string>;
   /** Keys revealed, matching or not. */
   keys: Record<string, string>;
+  /** The game, announced before the protocol, and where the rotation goes with it. */
+  variant: VariantId;
+  rotation: GameRotation;
 }
 
 export type VoidReason = 'no-keys' | 'key-missing' | 'key-mismatch' | 'restart';
@@ -126,6 +168,11 @@ export interface HandRecord {
   /** Board cards out, as of the end of the hand or now. */
   boards: Card[][];
   voided: VoidedRecord[];
+  variant: VariantId;
+  /** Pineapple: the card each seat threw, once the hand is over. */
+  discarded: Record<string, Card>;
+  /** The second run: the street it ran from and its new cards only. */
+  secondRun: { from: AllInStreet; cards: Card[] } | null;
 }
 
 export interface TableHand {
@@ -161,6 +208,11 @@ export interface TableState {
   nextAttemptAt: number;
   /** Events applied so far. */
   seq: number;
+  rotation: GameRotation;
+  /** Dealer's choice: the coming button is choosing. */
+  choosing: { chooser: number; options: VariantId[]; fallback: VariantId; deadline: number } | null;
+  /** The game the next attempt deals: chosen, or kept from a voided attempt. */
+  nextGame: PlayedGame | null;
 }
 
 // ---------------------------------------------------------------------------
@@ -185,13 +237,18 @@ export type TableEvent =
       button: number;
       serverSecret: string;
       serverCommitment: string;
+      /** Missing in stage 3 journals: texas. */
+      variant?: VariantId;
+      rotation?: GameRotation;
     }
   | { type: 'committed'; at: number; seat: number; commitment: string }
   | { type: 'commitments-fixed'; at: number }
   | { type: 'key-revealed'; at: number; seat: number; key: string }
   | { type: 'attempt-voided'; at: number; reason: VoidReason; away: number[] }
   | { type: 'hand-dealt'; at: number }
-  | { type: 'acted'; at: number; action: HandAction; timeout?: boolean };
+  | { type: 'acted'; at: number; action: HandAction; timeout?: boolean; auto?: boolean }
+  | { type: 'choice-started'; at: number; chooser: number; options: VariantId[]; fallback: VariantId }
+  | { type: 'game-chosen'; at: number; game: VariantId; auto?: boolean };
 
 // ---------------------------------------------------------------------------
 // Commands
@@ -201,7 +258,9 @@ export type PlayerAction =
   | { type: 'fold' }
   | { type: 'check' }
   | { type: 'call' }
-  | { type: 'raise'; to: number };
+  | { type: 'raise'; to: number }
+  | { type: 'discard'; card: string }
+  | { type: 'run-it-twice'; agree: boolean };
 
 export type TableCommand =
   | { type: 'join'; playerId: string; nick: string }
@@ -215,6 +274,7 @@ export type TableCommand =
   | { type: 'commit'; playerId: string; handNo: number; attemptNo: number; commitment: string }
   | { type: 'reveal'; playerId: string; handNo: number; attemptNo: number; key: string }
   | { type: 'act'; playerId: string; action: PlayerAction }
+  | { type: 'choose-game'; playerId: string; game: VariantId }
   // From the server itself:
   | { type: 'start-attempt'; serverSecret: string }
   | { type: 'tick' }
@@ -239,6 +299,8 @@ export type TableErrorCode =
   | 'bad-key'
   | 'not-your-turn'
   | 'refused'
+  | 'not-chooser'
+  | 'bad-game'
   | 'nothing-due';
 
 export interface TableError {
@@ -267,7 +329,18 @@ export function validateConfig(config: TableConfig): void {
   if (!Number.isInteger(config.seats) || config.seats < 2 || config.seats > MAX_SEATS) {
     throw new RangeError(`a table has 2 to ${MAX_SEATS} seats`);
   }
-  for (const key of ['keyWindowMs', 'turnMs', 'pauseMs'] as const) {
+  const { schedule, bombPot } = config;
+  if (schedule.mode !== 'sequence' && schedule.mode !== 'dealers-choice') throw new RangeError('the game mode is sequence or dealers-choice');
+  if (!Array.isArray(schedule.games) || schedule.games.length === 0 || !schedule.games.every(isVariantId)) {
+    throw new RangeError('a table plays at least one known game');
+  }
+  const every = (schedule.change as { every?: unknown }).every;
+  if (every !== 'hand' && every !== 'round' && !(every === 'hands' && isChips((schedule.change as { count?: unknown }).count))) {
+    throw new RangeError('the game changes every hand, every round or every N hands');
+  }
+  if (typeof bombPot.enabled !== 'boolean' || !isChips(bombPot.bigBlinds)) throw new RangeError('a bomb is a whole number of big blinds');
+  if (typeof config.runItTwice !== 'boolean') throw new RangeError('run it twice is on or off');
+  for (const key of ['keyWindowMs', 'turnMs', 'pauseMs', 'choiceMs', 'discardMs', 'runItTwiceMs'] as const) {
     if (!Number.isSafeInteger(config[key]) || config[key] < 0) throw new RangeError(`${key} must be a whole number of ms`);
   }
 }
@@ -315,13 +388,22 @@ const handInPlay = (state: TableState): boolean => state.hand !== null && state.
 /** The next thing the server must do by itself, and when. */
 export type Due = { kind: 'start-attempt'; at: number } | { kind: 'tick'; at: number };
 
+/** The game of the next hand: kept, played in turn, chosen by the coming button, or none that fits. */
+export function planNext(state: TableState): GamePlan {
+  if (state.nextGame !== null) return { kind: 'play', ...state.nextGame };
+  const seats = eligibleSeats(state);
+  return planGame(state.config.schedule, state.rotation, { button: nextButton(seats, state.button), players: seats.length });
+}
+
 export function nextDue(state: TableState): Due | null {
   if (state.attempt !== null) return { kind: 'tick', at: state.attempt.deadline };
+  if (state.choosing !== null) return { kind: 'tick', at: state.choosing.deadline };
   if (handInPlay(state)) {
     const deadline = state.hand?.turnDeadline ?? null;
     return deadline === null ? null : { kind: 'tick', at: deadline };
   }
   if (!state.running || state.paused || eligibleSeats(state).length < 2) return null;
+  if (planNext(state).kind === 'none') return null;
   return { kind: 'start-attempt', at: state.nextAttemptAt };
 }
 
@@ -329,7 +411,8 @@ export function nextDue(state: TableState): Due | null {
 // decide
 // ---------------------------------------------------------------------------
 
-export function createTable(config: TableConfig, host: { playerId: string; nick: string }, now: number): TableEvent[] {
+export function createTable(input: TableConfigInput, host: { playerId: string; nick: string }, now: number): TableEvent[] {
+  const config = withDefaults(input);
   validateConfig(config);
   const nick = normalizeNick(host.nick);
   if (nick === null) throw new RangeError('bad nick');
@@ -368,6 +451,13 @@ export function decide(state: TableState, command: TableCommand, now: number): D
       return decideReveal(state, command, now);
     case 'act':
       return decideAct(state, command, now);
+    case 'choose-game': {
+      const choosing = state.choosing;
+      if (choosing === null) return fail('wrong-phase', 'nobody is choosing a game');
+      if (playerOf(state, command.playerId)?.seat !== choosing.chooser) return fail('not-chooser', 'the button chooses the game');
+      if (!choosing.options.includes(command.game)) return fail('bad-game', 'this game is not on the list');
+      return ok({ type: 'game-chosen', at: now, game: command.game });
+    }
     case 'start-attempt':
       return decideStartAttempt(state, command.serverSecret, now);
     case 'tick':
@@ -423,10 +513,17 @@ function decideStartAttempt(state: TableState, serverSecret: string, now: number
   if (!HEX_32.test(serverSecret)) return fail('bad-key', 'the server secret is 32 bytes of hex');
   const due = nextDue(state);
   if (due === null || due.kind !== 'start-attempt' || now < due.at) return fail('nothing-due', 'no hand to start');
+  const plan = planNext(state);
+  if (plan.kind === 'none') return fail('nothing-due', 'no game fits the table');
+  if (plan.kind === 'choose') {
+    return ok({ type: 'choice-started', at: now, chooser: plan.chooser, options: [...plan.options], fallback: plan.fallback });
+  }
   const seats = eligibleSeats(state);
   const handNo = state.handNo + 1;
   const attemptNo = state.voided.filter((attempt) => attempt.handNo === handNo).length + 1;
   return ok({
+    variant: plan.game,
+    rotation: plan.rotation,
     type: 'attempt-started',
     at: now,
     handNo,
@@ -501,7 +598,28 @@ function decideTick(state: TableState, now: number): DecideResult {
       .sort((a, b) => a - b);
     return ok({ type: 'attempt-voided', at: now, reason: 'key-missing', away: missing });
   }
+  const choosing = state.choosing;
+  if (choosing !== null) {
+    if (now < choosing.deadline) return fail('nothing-due', 'the button still has time to choose');
+    return ok({ type: 'game-chosen', at: now, game: choosing.fallback, auto: true });
+  }
   const hand = state.hand;
+  if (hand !== null && hand.turnDeadline !== null && hand.state.phase === 'discard') {
+    if (now < hand.turnDeadline) return fail('nothing-due', 'the discard is still open');
+    // Decided 14.12.2026: the last card dealt goes.
+    return ok(
+      ...hand.state.pending.map((seat): TableEvent => {
+        const hole = must(hand.state.seats.find((entry) => entry.seat === seat), `seat ${seat}`).hole;
+        return { type: 'acted', at: now, action: { seat, type: 'discard', card: must(hole[hole.length - 1], 'last card') }, auto: true };
+      }),
+    );
+  }
+  if (hand !== null && hand.turnDeadline !== null && hand.state.phase === 'run-it-twice') {
+    if (now < hand.turnDeadline) return fail('nothing-due', 'run it twice is still open');
+    // Decided 14.12.2026: no answer is a refusal, and one refusal means one run.
+    const seat = must(hand.state.pending[0], 'a player to answer');
+    return ok({ type: 'acted', at: now, action: { seat, type: 'run-it-twice', agree: false }, auto: true });
+  }
   if (hand !== null && hand.turnDeadline !== null && hand.state.toAct !== null) {
     if (now < hand.turnDeadline) return fail('nothing-due', 'the player still has time');
     const legal = must(legalActions(hand.state), 'legal actions');
@@ -533,6 +651,20 @@ function decideAct(state: TableState, command: Extract<TableCommand, { type: 'ac
     case 'raise':
       handAction = { seat, type: 'raise', to: action.to };
       break;
+    case 'discard': {
+      let card: Card;
+      try {
+        card = cardFromString(String(action.card));
+      } catch {
+        return fail('bad-command', 'not a card');
+      }
+      handAction = { seat, type: 'discard', card };
+      break;
+    }
+    case 'run-it-twice':
+      if (typeof action.agree !== 'boolean') return fail('bad-command', 'the answer is yes or no');
+      handAction = { seat, type: 'run-it-twice', agree: action.agree };
+      break;
     default:
       return fail('bad-command', 'an action is fold, check, call or raise');
   }
@@ -551,7 +683,8 @@ function decideAct(state: TableState, command: Extract<TableCommand, { type: 'ac
 export function initialState(event: TableEvent): TableState {
   if (event.type !== 'table-created') throw new Error('a journal starts with table-created');
   return {
-    config: { ...event.config },
+    // A stage 3 journal has no games in its config: texas only, as it was played.
+    config: withDefaults(event.config),
     hostId: event.host.playerId,
     players: [
       { playerId: event.host.playerId, nick: event.host.nick, seat: null, stack: 0, away: false, request: null, timeouts: 0 },
@@ -567,6 +700,9 @@ export function initialState(event: TableEvent): TableState {
     voided: [],
     nextAttemptAt: event.at,
     seq: 1,
+    rotation: NEW_ROTATION,
+    choosing: null,
+    nextGame: null,
   };
 }
 
@@ -587,6 +723,7 @@ function copy(state: TableState): TableState {
       state.attempt === null
         ? null
         : { ...state.attempt, seats: [...state.attempt.seats], commitments: { ...state.attempt.commitments }, keys: { ...state.attempt.keys } },
+    choosing: state.choosing === null ? null : { ...state.choosing, options: [...state.choosing.options] },
     hand: state.hand === null ? null : { ...state.hand, actions: [...state.hand.actions] },
     // Records of finished hands never change; the current one is replaced, not edited.
     hands: [...state.hands],
@@ -649,8 +786,25 @@ export function apply(state: TableState, event: TableEvent): TableState {
         deadline: event.at + next.config.keyWindowMs,
         commitments: {},
         keys: {},
+        variant: event.variant ?? TABLE_VARIANT,
+        rotation: event.rotation ?? next.rotation,
       };
       break;
+    case 'choice-started':
+      next.choosing = {
+        chooser: event.chooser,
+        options: [...event.options],
+        fallback: event.fallback,
+        deadline: event.at + next.config.choiceMs,
+      };
+      break;
+    case 'game-chosen': {
+      const choosing = must(next.choosing, 'choice');
+      next.nextGame = chooseGame({ kind: 'choose', chooser: choosing.chooser, options: choosing.options, fallback: choosing.fallback }, event.game);
+      next.choosing = null;
+      next.nextAttemptAt = event.at;
+      break;
+    }
     case 'committed':
       must(next.attempt, 'attempt').commitments[event.seat] = event.commitment;
       break;
@@ -698,6 +852,8 @@ function applyVoided(next: TableState, event: Extract<TableEvent, { type: 'attem
   } else if (event.reason !== 'restart') {
     next.emptyAttempts = 0;
   }
+  // The next attempt deals the same game.
+  next.nextGame = { game: attempt.variant, rotation: attempt.rotation };
   next.attempt = null;
   // The next attempt goes at once: to the table this was a short delay.
   next.nextAttemptAt = event.at;
@@ -711,21 +867,26 @@ function applyDealt(next: TableState, at: number): void {
     serverSecret: fromHex(attempt.serverSecret),
     tableId: config.tableId,
     handNo: attempt.handNo,
-    variant: TABLE_VARIANT,
+    variant: attempt.variant,
     keys,
   });
+  const bomb = bombPotAnte(attempt.variant, config.bigBlind, config.bombPot);
   const setup: HandSetup = {
-    variant: TABLE_VARIANT,
+    variant: attempt.variant,
     button: attempt.button,
     smallBlind: config.smallBlind,
     bigBlind: config.bigBlind,
     players: attempt.seats.map((seat) => ({ seat, stack: must(playerAt(next, seat), `player at seat ${seat}`).stack })),
     deck,
+    ...(bomb === null ? {} : { bombPot: bomb }),
+    ...(config.runItTwice ? { runItTwice: true } : {}),
   };
   const handState = startHand(setup);
   next.handNo = attempt.handNo;
   next.button = attempt.button;
   next.emptyAttempts = 0;
+  next.rotation = attempt.rotation;
+  next.nextGame = null;
   next.hand = { handNo: attempt.handNo, setup, actions: [], state: handState, turnDeadline: null };
   next.hands.push({
     handNo: attempt.handNo,
@@ -738,30 +899,53 @@ function applyDealt(next: TableState, at: number): void {
     hole: Object.fromEntries(handState.seats.map((seat) => [String(seat.seat), [...seat.hole]])),
     boards: handState.boards.map((board) => [...board]),
     voided: next.voided.filter((voided) => voided.handNo === attempt.handNo),
+    variant: attempt.variant,
+    discarded: {},
+    secondRun: null,
   });
   next.voided = next.voided.filter((voided) => voided.handNo !== attempt.handNo);
   next.attempt = null;
-  afterHandStep(next, at);
+  afterHandStep(next, at, null);
 }
 
 function applyActed(next: TableState, event: Extract<TableEvent, { type: 'acted' }>): void {
   const hand = must(next.hand, 'hand');
   const result = act(hand.state, event.action);
   if (!result.ok) throw new Error(`journal action refused: ${result.error.message}`);
+  const before = hand.state.phase;
   hand.state = result.state;
   hand.actions.push(event.action);
   const actor = playerAt(next, event.action.seat);
-  if (actor !== undefined) actor.timeouts = event.timeout === true ? actor.timeouts + 1 : 0;
-  afterHandStep(next, event.at);
+  // A turn played counts, a turn timed out counts against; what the server filled in counts neither way.
+  if (actor !== undefined && event.auto !== true) actor.timeouts = event.timeout === true ? actor.timeouts + 1 : 0;
+  afterHandStep(next, event.at, before);
 }
 
 /** After a deal or an action: the turn clock, and the end of the hand. */
-function afterHandStep(next: TableState, at: number): void {
+/** Board cards out when a second run starts from this street. */
+const SHARED: Record<AllInStreet, number> = { preflop: 0, flop: 3, turn: 4 };
+
+function afterHandStep(next: TableState, at: number, before: HandState['phase'] | null): void {
   const hand = must(next.hand, 'hand');
   const record = must(next.hands[next.hands.length - 1], 'hand record');
-  next.hands[next.hands.length - 1] = { ...record, boards: hand.state.boards.map((board) => [...board]) };
-  if (hand.state.phase !== 'complete') {
-    hand.turnDeadline = hand.state.toAct === null ? null : at + next.config.turnMs;
+  const hs = hand.state;
+  next.hands[next.hands.length - 1] = {
+    ...record,
+    boards: hs.boards.map((board) => [...board]),
+    discarded: Object.fromEntries(hs.seats.flatMap((seat) => (seat.discarded === null ? [] : [[String(seat.seat), seat.discarded]]))),
+    secondRun: hs.secondRun === null ? null : { from: hs.secondRun.from, cards: hs.secondRun.board.slice(SHARED[hs.secondRun.from]) },
+  };
+  // The clock: a turn for every turn; the discard and run it twice once, when they open.
+  if (hs.phase === 'betting') {
+    hand.turnDeadline = hs.toAct === null ? null : at + next.config.turnMs;
+    return;
+  }
+  if (hs.phase === 'discard') {
+    if (before !== 'discard') hand.turnDeadline = at + next.config.discardMs;
+    return;
+  }
+  if (hs.phase === 'run-it-twice') {
+    if (before !== 'run-it-twice') hand.turnDeadline = at + next.config.runItTwiceMs;
     return;
   }
   hand.turnDeadline = null;
@@ -785,8 +969,10 @@ export interface SeatView {
   committed: number;
   folded: boolean;
   allIn: boolean;
-  /** Own cards always; other cards only once the hand turned them face up. */
+  /** Own cards always; other cards only once the hand turned them face up, and never a thrown card. */
   cards: string[] | null;
+  /** Pineapple: the card I threw. Another player's thrown card is never shown. */
+  thrown: string | null;
 }
 
 export interface HandView {
@@ -809,13 +995,21 @@ export interface HandView {
   /** For the player to act, and only for him. */
   legal: LegalActions | null;
   history: HistoryEntry[];
+  /** The bomb each player put in, in a bomb pot. */
+  bombPot: number | null;
+  /** Who still has to throw a card, or to answer run it twice. */
+  pending: number[];
+  runItTwice: { from: AllInStreet; agreed: number[] } | null;
+  /** The whole board of the second run, when there was one. */
+  secondRun: string[] | null;
   result: null | {
     wonByFold: boolean;
     returned: SeatAmount | null;
-    pots: Array<{ amount: number; winners: number[]; shares: SeatAmount[] }>;
+    /** results: the winners on each board, or on each run. */
+    pots: Array<{ amount: number; winners: number[]; shares: SeatAmount[]; results: number[][] }>;
     shown: number[];
     /** The hands turned face up: their category and the five cards that play. */
-    hands: Array<{ seat: number; category: string; cards: string[] }>;
+    hands: Array<{ seat: number; category: string; cards: string[]; results: Array<{ category: string; cards: string[] }> }>;
     net: SeatAmount[];
   };
 }
@@ -823,6 +1017,7 @@ export interface HandView {
 export interface AttemptView {
   handNo: number;
   attemptNo: number;
+  variant: VariantId;
   seats: number[];
   serverCommitment: string;
   phase: AttemptPhase;
@@ -858,6 +1053,10 @@ export interface TableView {
   hand: HandView | null;
   /** Hands dealt so far. */
   handsPlayed: number;
+  /** Dealer's choice: the coming button chooses the next game. */
+  choosing: { chooser: number; options: VariantId[]; fallback: VariantId; deadline: number } | null;
+  /** The table could deal but no allowed game fits it. */
+  noGame: boolean;
 }
 
 const names = (cards: readonly Card[]): string[] => cards.map(cardToString);
@@ -894,6 +1093,7 @@ export function viewFor(state: TableState, playerId: string, connected: Readonly
         : {
             handNo: attempt.handNo,
             attemptNo: attempt.attemptNo,
+            variant: attempt.variant,
             seats: [...attempt.seats],
             serverCommitment: attempt.serverCommitment,
             phase: attempt.phase,
@@ -904,6 +1104,10 @@ export function viewFor(state: TableState, playerId: string, connected: Readonly
           },
     hand: state.hand === null ? null : handView(state, state.hand, you?.seat ?? null),
     handsPlayed: state.hands.length,
+    choosing: state.choosing === null ? null : { ...state.choosing, options: [...state.choosing.options] },
+    noGame:
+      state.running && !state.paused && state.attempt === null && state.choosing === null && !handInPlay(state) &&
+      eligibleSeats(state).length >= 2 && planNext(state).kind === 'none',
   };
 }
 
@@ -926,7 +1130,10 @@ function handView(state: TableState, hand: TableHand, mySeat: number | null): Ha
     commitments: { ...record.commitments },
     seats: hs.seats.map((seat) => {
       const owner = playerAt(state, seat.seat);
-      const visible = seat.seat === mySeat || shown.has(seat.seat);
+      const mine = seat.seat === mySeat;
+      const visible = mine || shown.has(seat.seat);
+      // A shown hand shows the cards it played with: the thrown card stays hidden.
+      const cards = mine ? seat.hole : seat.hole.filter((card) => card !== seat.discarded);
       return {
         seat: seat.seat,
         playerId: owner?.playerId ?? null,
@@ -936,7 +1143,8 @@ function handView(state: TableState, hand: TableHand, mySeat: number | null): Ha
         committed: seat.committed,
         folded: seat.folded,
         allIn: seat.allIn,
-        cards: visible ? names(seat.hole) : null,
+        cards: visible ? names(cards) : null,
+        thrown: mine && seat.discarded !== null ? cardToString(seat.discarded) : null,
       };
     }),
     boards: hs.boards.map(names),
@@ -947,6 +1155,10 @@ function handView(state: TableState, hand: TableHand, mySeat: number | null): Ha
     pot: hs.seats.reduce((sum, seat) => sum + seat.committed, 0),
     legal: legal !== null && legal.seat === mySeat ? legal : null,
     history: hs.history.map((entry) => ({ ...entry })),
+    bombPot: hs.setup.bombPot ?? null,
+    pending: [...hs.pending],
+    runItTwice: hs.runItTwice === null ? null : { from: hs.runItTwice.from, agreed: [...hs.runItTwice.agreed] },
+    secondRun: hs.secondRun === null ? null : names(hs.secondRun.board),
     result:
       result === null
         ? null
@@ -957,13 +1169,19 @@ function handView(state: TableState, hand: TableHand, mySeat: number | null): Ha
               amount: pot.amount,
               winners: [...pot.winners],
               shares: pot.shares.map((share) => ({ ...share })),
+              results: pot.results.map((winners) => [...winners]),
             })),
             shown: [...result.shown],
             hands: result.hands
               .filter((entry) => shown.has(entry.seat))
               .map((entry) => {
                 const played = must(entry.results[0], 'played hand');
-                return { seat: entry.seat, category: played.category, cards: names(played.cards) };
+                return {
+                  seat: entry.seat,
+                  category: played.category,
+                  cards: names(played.cards),
+                  results: entry.results.map((one) => ({ category: one.category, cards: names(one.cards) })),
+                };
               }),
             net: result.net.map((entry) => ({ ...entry })),
           },
@@ -985,7 +1203,7 @@ export function revealFile(state: TableState): {
     tableId: state.config.tableId,
     hands: state.hands.map((record) => ({
       handNo: record.handNo,
-      variant: TABLE_VARIANT,
+      variant: record.variant,
       button: record.button,
       seats: [...record.seats],
       serverCommitment: record.serverCommitment,
@@ -994,6 +1212,7 @@ export function revealFile(state: TableState): {
       keys: { ...record.keys },
       hole: Object.fromEntries(Object.entries(record.hole).map(([seat, cards]) => [seat, names(cards)])),
       boards: record.boards.map(names),
+      ...(record.secondRun === null ? {} : { secondRun: { from: record.secondRun.from, cards: names(record.secondRun.cards) } }),
       ...(record.voided.length === 0
         ? {}
         : {

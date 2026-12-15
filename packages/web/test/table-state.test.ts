@@ -48,9 +48,9 @@ function hand(over: Partial<HandView> = {}): HandView {
     serverCommitment: 'c'.repeat(64),
     commitments: { 1: 'a'.repeat(64), 4: 'b'.repeat(64), 6: 'd'.repeat(64) },
     seats: [
-      { seat: 4, playerId: 'bob', nick: 'Боб', stack: 199, bet: 1, committed: 1, folded: false, allIn: false, cards: null },
-      { seat: 6, playerId: 'cat', nick: 'Кэт', stack: 198, bet: 2, committed: 2, folded: false, allIn: false, cards: null },
-      { seat: 1, playerId: 'ann', nick: 'Аня', stack: 200, bet: 0, committed: 0, folded: false, allIn: false, cards: ['As', 'Td'] },
+      { seat: 4, playerId: 'bob', nick: 'Боб', stack: 199, bet: 1, committed: 1, folded: false, allIn: false, cards: null, thrown: null },
+      { seat: 6, playerId: 'cat', nick: 'Кэт', stack: 198, bet: 2, committed: 2, folded: false, allIn: false, cards: null, thrown: null },
+      { seat: 1, playerId: 'ann', nick: 'Аня', stack: 200, bet: 0, committed: 0, folded: false, allIn: false, cards: ['As', 'Td'], thrown: null },
     ],
     boards: [[]],
     street: 'preflop',
@@ -64,6 +64,10 @@ function hand(over: Partial<HandView> = {}): HandView {
       { street: 'preflop', seat: 6, type: 'big-blind', amount: 2, to: 2, allIn: false },
     ],
     result: null,
+    bombPot: null,
+    pending: [],
+    runItTwice: null,
+    secondRun: null,
     ...over,
   };
 }
@@ -75,13 +79,15 @@ function view(over: Partial<TableView> = {}, you: string | null = 'ann'): TableV
     seq: 10,
     serverTime: 1000,
     you: players.find((p) => p.playerId === you) ?? null,
-    config: { tableId: 'abc', smallBlind: 1, bigBlind: 2, buyIn: 200, seats: 6, keyWindowMs: 2000, turnMs: 25000, pauseMs: 6000 },
+    config: { tableId: 'abc', smallBlind: 1, bigBlind: 2, buyIn: 200, seats: 6, keyWindowMs: 2000, turnMs: 25000, pauseMs: 6000, schedule: { mode: 'sequence', games: ['texas'], change: { every: 'hand' } }, bombPot: { enabled: true, bigBlinds: 3 }, runItTwice: false, choiceMs: 10000, discardMs: 15000, runItTwiceMs: 15000 },
     running: true,
     paused: false,
     players,
     attempt: null,
     hand: hand(),
     handsPlayed: 3,
+    choosing: null,
+    noGame: false,
     ...over,
   };
 }
@@ -236,7 +242,7 @@ describe('what the table says', () => {
     );
     const between = view({
       hand: hand({ phase: 'complete', toAct: null, legal: null }),
-      attempt: { handNo: 4, attemptNo: 1, seats: [1, 4, 6], serverCommitment: 'c', phase: 'commit', deadline: 0, committed: [], commitments: null, revealed: [] },
+      attempt: { variant: 'texas', handNo: 4, attemptNo: 1, seats: [1, 4, 6], serverCommitment: 'c', phase: 'commit', deadline: 0, committed: [], commitments: null, revealed: [] },
     });
     expect(statusLine(between)).toBe('Сдаём следующую раздачу');
     const away = view({
@@ -257,13 +263,13 @@ describe('what the table says', () => {
         wonByFold: false,
         returned: null,
         pots: [
-          { amount: 120, winners: [4], shares: [{ seat: 4, amount: 120 }] },
-          { amount: 41, winners: [4, 6], shares: [{ seat: 4, amount: 21 }, { seat: 6, amount: 20 }] },
+          { amount: 120, winners: [4], shares: [{ seat: 4, amount: 120 }], results: [[4]] },
+          { amount: 41, winners: [4, 6], shares: [{ seat: 4, amount: 21 }, { seat: 6, amount: 20 }], results: [[4, 6]] },
         ],
         shown: [4, 6],
         hands: [
-          { seat: 4, category: 'two-pair', cards: ['As', 'Ad', 'Kc', 'Kd', '2h'] },
-          { seat: 6, category: 'two-pair', cards: ['As', 'Ad', 'Kc', 'Kd', '2h'] },
+          { seat: 4, category: 'two-pair', cards: ['As', 'Ad', 'Kc', 'Kd', '2h'], results: [] },
+          { seat: 6, category: 'two-pair', cards: ['As', 'Ad', 'Kc', 'Kd', '2h'], results: [] },
         ],
         net: [],
       },
@@ -273,7 +279,7 @@ describe('what the table says', () => {
       phase: 'complete',
       toAct: null,
       legal: null,
-      result: { wonByFold: true, returned: { seat: 6, amount: 8 }, pots: [{ amount: 4, winners: [6], shares: [{ seat: 6, amount: 4 }] }], shown: [], hands: [], net: [] },
+      result: { wonByFold: true, returned: { seat: 6, amount: 8 }, pots: [{ amount: 4, winners: [6], shares: [{ seat: 6, amount: 4 }], results: [[6]] }], shown: [], hands: [], net: [] },
     });
     expect(resultLines(view({ hand: fold }))).toEqual(['Кэт забирает 4, остальные спасовали']);
     expect(resultLines(view())).toEqual([]);
@@ -283,7 +289,7 @@ describe('what the table says', () => {
     expect(potAmount(hand())).toBe(3);
     const done = hand({
       phase: 'complete',
-      result: { wonByFold: true, returned: { seat: 1, amount: 2 }, pots: [{ amount: 5, winners: [1], shares: [{ seat: 1, amount: 5 }] }], shown: [], hands: [], net: [] },
+      result: { wonByFold: true, returned: { seat: 1, amount: 2 }, pots: [{ amount: 5, winners: [1], shares: [{ seat: 1, amount: 5 }], results: [[1]] }], shown: [], hands: [], net: [] },
       pot: 7,
     });
     expect(potAmount(done)).toBe(5);

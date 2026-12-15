@@ -11,7 +11,7 @@
  */
 
 import type { FastifyInstance } from 'fastify';
-import type { PlayerAction, TableCommand } from '@bph/engine';
+import { isVariantId, type PlayerAction, type TableCommand } from '@bph/engine';
 import { HubError, type Peer, type TableHub } from './hub.js';
 
 const HELLO_MS = 5000;
@@ -20,6 +20,8 @@ function isAction(value: unknown): value is PlayerAction {
   if (typeof value !== 'object' || value === null) return false;
   const { type, to } = value as Record<string, unknown>;
   if (type === 'fold' || type === 'check' || type === 'call') return true;
+  if (type === 'discard') return typeof (value as Record<string, unknown>).card === 'string';
+  if (type === 'run-it-twice') return typeof (value as Record<string, unknown>).agree === 'boolean';
   return type === 'raise' && typeof to === 'number';
 }
 
@@ -52,6 +54,8 @@ export function toCommand(playerId: string, message: Record<string, unknown>): T
     }
     case 'act':
       return isAction(message.action) ? { type: 'act', playerId, action: message.action } : null;
+    case 'choose-game':
+      return typeof message.game === 'string' && isVariantId(message.game) ? { type: 'choose-game', playerId, game: message.game } : null;
     default:
       return null;
   }

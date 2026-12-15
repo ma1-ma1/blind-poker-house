@@ -11,6 +11,8 @@ export interface Behaviour {
   commit: boolean;
   reveal: boolean;
   act: boolean;
+  /** How often to go all in when a raise is open. */
+  allIn?: number;
   /** Stop acting once this is true of a view, until cleared. */
   stopAt?: ((view: TableView) => boolean) | undefined;
 }
@@ -42,6 +44,8 @@ export class ProgramClient {
   marks = new Map<number, KeyMark>();
   errors: Array<{ code: string; message: string }> = [];
   notices: string[] = [];
+  /** The games this client chose as the button, in order. */
+  chosen: string[] = [];
   closed: { code: number; reason: string } | null = null;
   token = '';
   playerId = '';
@@ -162,7 +166,30 @@ export class ProgramClient {
         this.send(step.message);
       }
     }
+    const seat = view.you?.seat ?? null;
+    if (view.choosing !== null && view.choosing.chooser === seat && this.behaviour.act) {
+      const id = `choose:${view.choosing.deadline}`;
+      if (!this.acted.has(id)) {
+        this.acted.add(id);
+        const options = view.choosing.options;
+        const game = options[Math.floor(this.rand() * options.length)] as string;
+        this.chosen.push(game);
+        this.send({ type: 'choose-game', game });
+      }
+    }
     const hand = view.hand;
+    if (hand !== null && seat !== null && hand.pending.includes(seat) && this.behaviour.act && this.behaviour.stopAt?.(view) !== true) {
+      const id = `${hand.handNo}:${hand.phase}`;
+      if (!this.acted.has(id)) {
+        this.acted.add(id);
+        if (hand.phase === 'discard') {
+          const mine = hand.seats.find((entry) => entry.seat === seat)?.cards ?? [];
+          this.send({ type: 'act', action: { type: 'discard', card: mine[Math.floor(this.rand() * mine.length)] as string } });
+        } else if (hand.phase === 'run-it-twice') {
+          this.send({ type: 'act', action: { type: 'run-it-twice', agree: this.rand() < 0.7 } });
+        }
+      }
+    }
     if (hand === null || hand.legal === null || !this.behaviour.act) return;
     if (this.behaviour.stopAt?.(view) === true) return;
     const id = `${hand.handNo}:${hand.history.length}`;
@@ -176,11 +203,12 @@ export class ProgramClient {
     const hand = view.hand as NonNullable<TableView['hand']>;
     const legal = hand.legal as NonNullable<typeof hand.legal>;
     const roll = this.rand();
+    if (legal.raise !== null && roll < (this.behaviour.allIn ?? 0)) return { type: 'raise', to: legal.raise.max };
     if (legal.raise !== null && roll < 0.25) {
       const to = Math.min(legal.raise.max, legal.raise.min + Math.floor(this.rand() * hand.bigBlind * 3));
       return { type: 'raise', to };
     }
-    if (legal.call > 0) return roll < 0.45 ? { type: 'fold' } : { type: 'call' };
+    if (legal.call > 0) return roll < 0.45 && (this.behaviour.allIn ?? 0) < 1 ? { type: 'fold' } : { type: 'call' };
     return { type: 'check' };
   }
 }

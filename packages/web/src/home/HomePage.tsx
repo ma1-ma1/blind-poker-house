@@ -1,11 +1,16 @@
 import { useState, type FormEvent } from 'react';
 import { ApiError, createTable } from '../table/api';
-import { errorText, sessionKey } from '../table/state';
+import { errorText, gameTitle, sessionKey } from '../table/state';
+
+const ALL_GAMES = ['texas', 'super-texas', 'pineapple', 'omaha-4', 'omaha-5', 'omaha-4-double', 'omaha-5-double'];
 import '../table/table.css';
 
 /** The front door: what this is, and a table for whoever holds the owner code. */
 export function HomePage() {
   const [form, setForm] = useState({ ownerCode: '', nick: '', pin: '', smallBlind: '1', bigBlind: '2', buyIn: '200' });
+  const [games, setGames] = useState<string[]>(['texas']);
+  const [mode, setMode] = useState<'sequence' | 'dealers-choice'>('sequence');
+  const [twice, setTwice] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const set = (key: keyof typeof form) => (event: { target: { value: string } }) => setForm({ ...form, [key]: event.target.value });
@@ -22,6 +27,9 @@ export function HomePage() {
         smallBlind: Number(form.smallBlind),
         bigBlind: Number(form.bigBlind),
         buyIn: Number(form.buyIn),
+        games: ALL_GAMES.filter((game) => games.includes(game)),
+        mode,
+        runItTwice: twice,
       });
       localStorage.setItem(sessionKey(created.tableId), JSON.stringify({ token: created.token, playerId: created.playerId, nick: form.nick.trim() }));
       window.location.assign(created.link);
@@ -66,8 +74,34 @@ export function HomePage() {
             <input inputMode="numeric" value={form.buyIn} onChange={set('buyIn')} required />
           </label>
         </div>
+        <fieldset className="games">
+          <legend>Игры</legend>
+          {ALL_GAMES.map((game) => (
+            <label key={game} className="check">
+              <input
+                type="checkbox"
+                checked={games.includes(game)}
+                onChange={(event) => setGames(event.target.checked ? [...games, game] : games.filter((one) => one !== game))}
+              />
+              {gameTitle(game)}
+            </label>
+          ))}
+        </fieldset>
+        <div className="door-row">
+          <label>
+            Как выбирается игра
+            <select value={mode} onChange={(event) => setMode(event.target.value as 'sequence' | 'dealers-choice')}>
+              <option value="sequence">По очереди</option>
+              <option value="dealers-choice">Выбирает баттон</option>
+            </select>
+          </label>
+          <label className="check check-tall">
+            <input type="checkbox" checked={twice} onChange={(event) => setTwice(event.target.checked)} />
+            Run it twice
+          </label>
+        </div>
         {error !== null && <p className="form-error" role="alert">{error}</p>}
-        <button className="btn btn-main" type="submit" disabled={busy}>
+        <button className="btn btn-main" type="submit" disabled={busy || games.length === 0}>
           Открыть стол
         </button>
       </form>

@@ -5,6 +5,11 @@ import { TableConnection, type ClientState } from './connection';
 import {
   actionPanel,
   betPresets,
+  boardRows,
+  choicePanel,
+  discardPanel,
+  ritPanel,
+  tableGameName,
   clampRaise,
   errorText,
   hostRequests,
@@ -195,6 +200,7 @@ function TableScreen({ tableId, session, onSignedOut }: { tableId: string; sessi
             Блайнды {view.config.smallBlind}/{view.config.bigBlind}
           </span>
         )}
+        {view?.hand != null && <span className="room-game">{tableGameName(view.hand)}</span>}
         {view?.hand != null && <span className="wide-only">Раздача {view.hand.handNo}</span>}
       </header>
 
@@ -210,6 +216,9 @@ function TableScreen({ tableId, session, onSignedOut }: { tableId: string; sessi
           <div className="dock">
             <MyCorner view={view} state={state as ClientState} elapsed={now - (state as ClientState).receivedAt} />
             <ActionBar view={view} send={send} />
+            <DiscardBar view={view} send={send} />
+            <RunItTwiceBar view={view} send={send} />
+            <ChoiceBar view={view} send={send} />
           </div>
           {choosing !== null && view.you?.seat == null && (
             <SeatRequest view={view} seat={choosing} onCancel={() => setChoosing(null)} onSend={(message) => {
@@ -242,15 +251,24 @@ function Felt({ view, canSit, onSit }: { view: TableView; canSit: boolean; onSit
   const spots = seatSpots(seats.length);
   const hand = view.hand;
   const actions = hand === null ? {} : lastActions(hand);
-  const board = hand?.boards[0] ?? [];
+  const rows = hand === null ? [{ label: null, cards: [] as string[] }] : boardRows(hand);
   return (
     <section className="table" aria-label="Стол" data-hand={hand?.handNo ?? 0} data-phase={hand?.phase ?? 'none'}>
       <div className="rail">
         <div className="felt">
-          <div className="board" aria-label="Борд">
-            {[0, 1, 2, 3, 4].map((k) =>
-              board[k] !== undefined ? <Card key={k} card={board[k] as string} size="md" /> : <span key={k} className="card card-md card-slot" />,
-            )}
+          <div className={`boards boards-${rows.length}`}>
+            {rows.map((row, r) => (
+              <div className="board" key={r} aria-label={row.label ?? 'Борд'}>
+                {row.label !== null && <span className="board-label">{row.label}</span>}
+                {[0, 1, 2, 3, 4].map((k) =>
+                  row.cards[k] !== undefined ? (
+                    <Card key={k} card={row.cards[k] as string} size={rows.length > 1 ? 'sm' : 'md'} />
+                  ) : (
+                    <span key={k} className={`card card-${rows.length > 1 ? 'sm' : 'md'} card-slot`} />
+                  ),
+                )}
+              </div>
+            ))}
           </div>
           <p className="pot">{hand !== null && potAmount(hand) > 0 ? `Банк ${potAmount(hand)}` : ' '}</p>
         </div>
@@ -314,7 +332,7 @@ function Seat({
     <>
       <div className={classes} style={style} data-seat={model.seat}>
         {!model.me && (model.cards !== null || model.backs > 0) && (
-          <div className="seat-cards">
+          <div className={`seat-cards ${(model.cards?.length ?? model.backs) > 3 ? 'seat-cards-many' : ''}`}>
             {model.cards !== null
               ? model.cards.map((card) => <Card key={card} card={card} size="sm" />)
               : Array.from({ length: model.backs }, (_, k) => <CardBack key={k} />)}
@@ -349,7 +367,8 @@ function MyCorner({ view, state, elapsed }: { view: TableView; state: ClientStat
   const mine = hand?.seats.find((seat) => seat.seat === view.you?.seat) ?? null;
   const mark = hand !== null ? (state.marks[hand.handNo] ?? null) : null;
   const notice = mine !== null ? keyNotice(mark) : null;
-  const seconds = turnSecondsLeft(view, elapsed);
+  const choiceLeft = view.choosing === null ? null : Math.max(0, Math.ceil((view.choosing.deadline - view.serverTime - elapsed) / 1000));
+  const seconds = turnSecondsLeft(view, elapsed) ?? choiceLeft;
   const myTurn = hand !== null && hand.phase !== 'complete' && hand.toAct === view.you?.seat;
   const lines = resultLines(view);
   return (
@@ -358,7 +377,9 @@ function MyCorner({ view, state, elapsed }: { view: TableView; state: ClientStat
         {mine?.cards != null ? (
           <div className={`me-cards ${mine.folded ? 'me-folded' : ''}`} aria-label="Ваши карты">
             {mine.cards.map((card) => (
-              <Card key={card} card={card} size="lg" />
+              <span key={card} className={card === mine.thrown ? 'card-thrown' : undefined} title={card === mine.thrown ? 'Сброшена' : undefined}>
+                <Card card={card} size={(mine.cards?.length ?? 0) > 3 ? 'md' : 'lg'} />
+              </span>
             ))}
           </div>
         ) : (
@@ -367,7 +388,7 @@ function MyCorner({ view, state, elapsed }: { view: TableView; state: ClientStat
         <div className="me-words">
           <p className="status" role="status">
             {statusLine(view)}
-            {seconds !== null && hand?.phase !== 'complete' && <span className="clock"> {seconds} с</span>}
+            {seconds !== null && (hand?.phase !== 'complete' || view.choosing !== null) && <span className="clock"> {seconds} с</span>}
           </p>
           {hand?.phase === 'complete' && lines.length > 1 && (
             <ul className="results">
@@ -477,6 +498,63 @@ function ActionBar({ view, send }: { view: TableView; send: (message: ClientMess
             {to === panel.raise.max ? `Олл-ин ${to}` : `${panel.raise.word} ${to}`}
           </button>
         )}
+      </div>
+    </section>
+  );
+}
+
+function DiscardBar({ view, send }: { view: TableView; send: (message: ClientMessage) => void }) {
+  const panel = discardPanel(view);
+  const [card, setCard] = useState<string | null>(null);
+  if (panel === null) return null;
+  return (
+    <section className="actions" aria-label="Сброс">
+      <p className="bar-title">Какую карту сбросить? Её не увидит никто до конца игры.</p>
+      <div className="discard-row">
+        {panel.cards.map((one) => (
+          <button key={one} type="button" className={`pick ${card === one ? 'pick-on' : ''}`} aria-pressed={card === one} onClick={() => setCard(one)}>
+            <Card card={one} size="md" />
+          </button>
+        ))}
+      </div>
+      <div className="action-row action-row-1">
+        <button className="btn btn-main" type="button" disabled={card === null} onClick={() => card !== null && send({ type: 'act', action: { type: 'discard', card } })}>
+          Сбросить
+        </button>
+      </div>
+    </section>
+  );
+}
+
+function RunItTwiceBar({ view, send }: { view: TableView; send: (message: ClientMessage) => void }) {
+  if (ritPanel(view) === null) return null;
+  return (
+    <section className="actions" aria-label="Раздать дважды">
+      <p className="bar-title">Оставшиеся карты выйдут дважды, банк поделится по двум прогонам. Нужно согласие всех.</p>
+      <div className="action-row action-row-2">
+        <button className="btn" type="button" onClick={() => send({ type: 'act', action: { type: 'run-it-twice', agree: false } })}>
+          Один раз
+        </button>
+        <button className="btn btn-main" type="button" onClick={() => send({ type: 'act', action: { type: 'run-it-twice', agree: true } })}>
+          Дважды
+        </button>
+      </div>
+    </section>
+  );
+}
+
+function ChoiceBar({ view, send }: { view: TableView; send: (message: ClientMessage) => void }) {
+  const panel = choicePanel(view);
+  if (panel === null) return null;
+  return (
+    <section className="actions" aria-label="Выбор игры">
+      <p className="bar-title">Не выберете — будет {panel.fallback}.</p>
+      <div className="choice-row">
+        {panel.options.map((option) => (
+          <button key={option.game} className="btn" type="button" onClick={() => send({ type: 'choose-game', game: option.game })}>
+            {option.name}
+          </button>
+        ))}
       </div>
     </section>
   );

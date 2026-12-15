@@ -24,8 +24,9 @@ import {
   viewFor,
   type DecideResult,
   type TableCommand,
-  type TableConfig,
+  type TableConfigInput,
   type TableState,
+  type VariantId,
 } from '@bph/engine';
 import { checkPin, hashPin, PIN_PATTERN } from './pin.js';
 import type { Store } from './store.js';
@@ -34,10 +35,13 @@ export interface Timing {
   keyWindowMs: number;
   turnMs: number;
   pauseMs: number;
+  choiceMs: number;
+  discardMs: number;
+  runItTwiceMs: number;
 }
 
-/** 2 s for the keys (build plan), 20 + 5 s to act (design), 6 s between hands. */
-export const DEFAULT_TIMING: Timing = { keyWindowMs: 2000, turnMs: 25_000, pauseMs: 6000 };
+/** 2 s for the keys (plan), 20 + 5 s to act, 6 s between hands, 10 s to choose a game, 15 s to throw a card or answer run it twice. */
+export const DEFAULT_TIMING: Timing = { keyWindowMs: 2000, turnMs: 25_000, pauseMs: 6000, choiceMs: 10_000, discardMs: 15_000, runItTwiceMs: 15_000 };
 
 export const PIN_TRIES = 5;
 export const LOCK_MS = 5 * 60_000;
@@ -223,13 +227,17 @@ export class TableHub {
 
     const tableId = randomId(this.random, 10);
     const playerId = randomId(this.random, 12);
-    const config: TableConfig = {
+    // Games: texas alone unless the creator lists them; run it twice on unless he turns it off.
+    const games = Array.isArray(body.games) && body.games.length > 0 ? (body.games as VariantId[]) : (['texas'] as VariantId[]);
+    const config: TableConfigInput = {
       tableId,
       smallBlind: Number(body.smallBlind),
       bigBlind: Number(body.bigBlind),
       buyIn: Number(body.buyIn),
       seats: body.seats === undefined ? 9 : Number(body.seats),
       ...this.timing,
+      schedule: { mode: body.mode === 'dealers-choice' ? 'dealers-choice' : 'sequence', games, change: { every: 'hand' } },
+      runItTwice: body.runItTwice !== false,
     };
     let events;
     try {

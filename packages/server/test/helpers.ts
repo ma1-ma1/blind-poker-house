@@ -34,10 +34,10 @@ export async function openTable(
   base: string,
   host: Seat,
   others: Seat[],
-  table: { smallBlind?: number; bigBlind?: number; buyIn?: number } = {},
+  table: { smallBlind?: number; bigBlind?: number; buyIn?: number; existing?: { tableId: string; token: string; playerId: string } } = {},
   start = true,
 ): Promise<{ tableId: string; clients: ProgramClient[] }> {
-  const created = await post(base, '/api/tables', {
+  const created = table.existing !== undefined ? { status: 201, json: table.existing } : await post(base, '/api/tables', {
     ownerCode: OWNER,
     nick: host.nick,
     pin: host.pin,

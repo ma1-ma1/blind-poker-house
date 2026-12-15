@@ -41,14 +41,16 @@ export interface SeatView {
   folded: boolean;
   allIn: boolean;
   cards: string[] | null;
+  /** Pineapple: the card I threw; never another player's. */
+  thrown: string | null;
 }
 
 export interface HandResultView {
   wonByFold: boolean;
   returned: SeatAmount | null;
-  pots: Array<{ amount: number; winners: number[]; shares: SeatAmount[] }>;
+  pots: Array<{ amount: number; winners: number[]; shares: SeatAmount[]; results: number[][] }>;
   shown: number[];
-  hands: Array<{ seat: number; category: string; cards: string[] }>;
+  hands: Array<{ seat: number; category: string; cards: string[]; results: Array<{ category: string; cards: string[] }> }>;
   net: SeatAmount[];
 }
 
@@ -69,12 +71,17 @@ export interface HandView {
   pot: number;
   legal: LegalActions | null;
   history: HistoryEntry[];
+  bombPot: number | null;
+  pending: number[];
+  runItTwice: { from: 'preflop' | 'flop' | 'turn'; agreed: number[] } | null;
+  secondRun: string[] | null;
   result: HandResultView | null;
 }
 
 export interface AttemptView {
   handNo: number;
   attemptNo: number;
+  variant: string;
   seats: number[];
   serverCommitment: string;
   phase: 'commit' | 'reveal';
@@ -104,6 +111,12 @@ export interface TableConfigView {
   keyWindowMs: number;
   turnMs: number;
   pauseMs: number;
+  schedule: { mode: 'sequence' | 'dealers-choice'; games: readonly string[]; change: { every: 'hand' } | { every: 'round' } | { every: 'hands'; count: number } };
+  bombPot: { enabled: boolean; bigBlinds: number };
+  runItTwice: boolean;
+  choiceMs: number;
+  discardMs: number;
+  runItTwiceMs: number;
 }
 
 export interface TableView {
@@ -118,9 +131,17 @@ export interface TableView {
   attempt: AttemptView | null;
   hand: HandView | null;
   handsPlayed: number;
+  choosing: { chooser: number; options: string[]; fallback: string; deadline: number } | null;
+  noGame: boolean;
 }
 
-export type PlayerAction = { type: 'fold' } | { type: 'check' } | { type: 'call' } | { type: 'raise'; to: number };
+export type PlayerAction =
+  | { type: 'fold' }
+  | { type: 'check' }
+  | { type: 'call' }
+  | { type: 'raise'; to: number }
+  | { type: 'discard'; card: string }
+  | { type: 'run-it-twice'; agree: boolean };
 
 /** Messages to the server over the table's socket. */
 export type ClientMessage =
@@ -134,7 +155,8 @@ export type ClientMessage =
   | { type: 'resume' }
   | { type: 'commit'; handNo: number; attemptNo: number; commitment: string }
   | { type: 'reveal'; handNo: number; attemptNo: number; key: string }
-  | { type: 'act'; action: PlayerAction };
+  | { type: 'act'; action: PlayerAction }
+  | { type: 'choose-game'; game: string };
 
 /** Messages from the server. */
 export type ServerMessage =

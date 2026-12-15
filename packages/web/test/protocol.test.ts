@@ -20,7 +20,7 @@ function view(seat: number | null, attempt: Partial<AttemptView> | null, hand: P
     seq: 1,
     serverTime: 0,
     you: seat === null ? null : { playerId: 'me', nick: 'me', seat, stack: 100, away: false, host: false, connected: true, request: null },
-    config: { tableId: 't', smallBlind: 1, bigBlind: 2, buyIn: 100, seats: 9, keyWindowMs: 2000, turnMs: 25000, pauseMs: 0 },
+    config: { tableId: 't', smallBlind: 1, bigBlind: 2, buyIn: 100, seats: 9, keyWindowMs: 2000, turnMs: 25000, pauseMs: 0, schedule: { mode: 'sequence', games: ['texas'], change: { every: 'hand' } }, bombPot: { enabled: true, bigBlinds: 3 }, runItTwice: false, choiceMs: 10000, discardMs: 15000, runItTwiceMs: 15000 },
     running: true,
     paused: false,
     players: [],
@@ -28,6 +28,7 @@ function view(seat: number | null, attempt: Partial<AttemptView> | null, hand: P
       attempt === null
         ? null
         : {
+            variant: 'texas',
             handNo: 4,
             attemptNo: 2,
             seats: [1, 3, 5],
@@ -50,6 +51,8 @@ function view(seat: number | null, attempt: Partial<AttemptView> | null, hand: P
             ...hand,
           } as HandView),
     handsPlayed: 3,
+    choosing: null,
+    noGame: false,
   };
 }
 
