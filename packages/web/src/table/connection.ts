@@ -7,7 +7,7 @@
 
 import { commitFor, handKeyMark, protocolStep, type KeyMark, type KeyRing } from './protocol.js';
 import { keysKey, type Session } from './state.js';
-import type { ClientMessage, ServerMessage, TableView } from './types.js';
+import type { ClientMessage, LogEntryView, ServerMessage, TableView } from './types.js';
 
 export type LinkStatus = 'connecting' | 'online' | 'offline' | 'replaced' | 'signed-out';
 
@@ -20,6 +20,8 @@ export interface ClientState {
   marks: Record<number, KeyMark>;
   error: { code: string; message: string } | null;
   notices: string[];
+  /** The table log, once asked for. */
+  log: LogEntryView[] | null;
 }
 
 function loadKeys(tableId: string): KeyRing {
@@ -32,7 +34,7 @@ function loadKeys(tableId: string): KeyRing {
 }
 
 export class TableConnection {
-  state: ClientState = { link: 'connecting', view: null, receivedAt: 0, marks: {}, error: null, notices: [] };
+  state: ClientState = { link: 'connecting', view: null, receivedAt: 0, marks: {}, error: null, notices: [], log: null };
   private socket: WebSocket | null = null;
   private keys: KeyRing;
   private readonly committing = new Set<string>();
@@ -59,6 +61,11 @@ export class TableConnection {
     window.clearTimeout(this.retryTimer);
     this.socket?.close(1000, 'leaving');
     this.socket = null;
+  }
+
+  /** The keys this device made, for the check at the end of the game. */
+  ownKeys(): KeyRing {
+    return { ...this.keys };
   }
 
   send(message: ClientMessage): void {
@@ -105,6 +112,7 @@ export class TableConnection {
     }
     if (message.type === 'error') return this.update({ error: { code: message.code, message: message.message } });
     if (message.type === 'notice') return this.update({ notices: [...this.state.notices, message.text].slice(-3) });
+    if (message.type === 'log') return this.update({ log: message.entries });
     const view = message.view;
     const marks = { ...this.state.marks };
     const mark = handKeyMark(view, this.keys);

@@ -472,3 +472,21 @@ describe('screenOf is pure', () => {
     expect(JSON.stringify([file, verdict])).toBe(before);
   });
 });
+
+describe('a file that says what was thrown (stage 7b)', () => {
+  it('marks the thrown card at the seat; a thrown card the seat never had is a discrepancy', async () => {
+    const file = JSON.parse(EXAMPLE_TEXT);
+    const index = file.hands.findIndex((h: Record<string, unknown>) => h.variant === 'pineapple');
+    const hand = file.hands[index];
+    const seat = Object.keys(hand.hole)[0] as string;
+    hand.discarded = { [seat]: hand.hole[seat][2] };
+    const screen = report(await checkText(JSON.stringify(file)));
+    const row = screen.hands[index] as HandView;
+    expect(row.ok).toBe(true);
+    expect(row.details?.seatsNote).toBe('У каждого все три сданные карты; сброшенная отмечена у места.');
+    expect(row.details?.seats.find((s) => String(s.seat) === seat)?.key).toMatch(/, сброшена /);
+    hand.discarded = { [seat]: hand.hole[seat].includes('2c') ? '3d' : '2c' };
+    const bad = report(await checkText(JSON.stringify(file)));
+    expect((bad.hands[index] as HandView).ok).toBe(false);
+  });
+});

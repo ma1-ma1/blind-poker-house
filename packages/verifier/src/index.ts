@@ -50,6 +50,8 @@ export interface RevealHand {
   boards: string[][];
   /** Run it twice: the new cards of the second run. */
   secondRun?: { from: AllInStreet; cards: string[] };
+  /** Pineapple: the card each seat threw. Files written before stage 7b leave it out. */
+  discarded?: BySeat<string>;
   /** Attempts cancelled before the deal: a committed key was not revealed, or no commitment came. */
   voided?: VoidedAttempt[];
 }
@@ -82,6 +84,7 @@ export type ProblemCode =
   | 'hole-mismatch'
   | 'board-mismatch'
   | 'second-run-mismatch'
+  | 'discard-mismatch'
   | 'voided-without-cause';
 
 export interface Problem {
@@ -307,6 +310,7 @@ interface Hand extends Attempt {
   hole: Map<number, string[]>;
   boards: string[][];
   secondRun: { from: AllInStreet; cards: string[] } | null;
+  discarded: Map<number, string> | null;
   voided: Attempt[];
 }
 
@@ -364,6 +368,12 @@ function readHand(raw: Json, errors: string[]): Hand | null {
     }
   }
 
+  let discarded: Hand['discarded'] = null;
+  if (raw.discarded !== undefined) {
+    discarded = bySeat(raw.discarded, (entry) => (typeof entry === 'string' && CARD_NAMES.has(entry) ? entry : null));
+    if (discarded === null) errors.push('discarded: нужен объект «место → карта»');
+  }
+
   const voided: Attempt[] = [];
   if (raw.voided !== undefined) {
     if (!Array.isArray(raw.voided) || !raw.voided.every(isObject)) {
@@ -386,6 +396,7 @@ function readHand(raw: Json, errors: string[]): Hand | null {
     hole: hole as Map<number, string[]>,
     boards: boards as string[][],
     secondRun,
+    discarded,
     voided,
   };
 }
@@ -599,6 +610,16 @@ export async function verifyHand(tableId: string, rawHand: unknown): Promise<Han
       if (cards.join(' ') !== expected.join(' ')) {
         fail('second-run-mismatch', `второй прогон: в файле ${show(cards)}, по колоде ${show(expected)}`);
       }
+    }
+  }
+
+  // 9. Pineapple: the thrown card is one of the three the seat was dealt.
+  if (hand.discarded !== null) {
+    if (hand.variant !== 'pineapple') fail('discard-mismatch', 'сброс бывает только в пайнэппле');
+    for (const [seat, card] of hand.discarded) {
+      const dealt = hand.hole.get(seat);
+      if (dealt === undefined) fail('discard-mismatch', `место ${seat}: сброс есть, а карт у места нет`);
+      else if (!dealt.includes(card)) fail('discard-mismatch', `место ${seat}: сброшена ${show([card])}, а такой карты у места не было`);
     }
   }
 

@@ -92,12 +92,14 @@ export interface TableConfig {
   timeBank: { ms: number; price: number };
   /** Time to buy chips again after losing them all; 0: no such window. */
   rebuyMs: number;
+  /** The table closes by itself after this long with nothing happening; 0: never. */
+  idleMs: number;
 }
 
 /** What older journals left out: a texas-only table without run it twice, the time and rebuy rules of the plan. */
 export const TABLE_DEFAULTS: Pick<
   TableConfig,
-  'schedule' | 'bombPot' | 'runItTwice' | 'choiceMs' | 'discardMs' | 'runItTwiceMs' | 'timeBank' | 'rebuyMs'
+  'schedule' | 'bombPot' | 'runItTwice' | 'choiceMs' | 'discardMs' | 'runItTwiceMs' | 'timeBank' | 'rebuyMs' | 'idleMs'
 > = {
   schedule: { mode: 'sequence', games: ['texas'], change: { every: 'hand' } },
   bombPot: DEFAULT_BOMB_POT,
@@ -108,6 +110,8 @@ export const TABLE_DEFAULTS: Pick<
   timeBank: { ms: 20_000, price: 10 },
   // A table created before the rebuy window deals on as it did: no window. New tables get 10 s from the server.
   rebuyMs: 0,
+  // Nor does it close by itself: new tables get their idle time from the server.
+  idleMs: 0,
 };
 
 /** What the host may change during the game. */
@@ -227,6 +231,8 @@ export interface TableHand {
   turnDeadline: number | null;
   /** The seat that bought more time on this turn. */
   timeBought: number | null;
+  /** Cards shown with the button after the hand: seat to cards. */
+  shown: Record<string, Card[]>;
 }
 
 export interface TableState {
@@ -265,6 +271,12 @@ export interface TableState {
   votes: Record<string, string>;
   /** Settings changed during a hand: they apply when it ends. */
   pendingConfig: TableSettings | null;
+  /** The table is closed: every secret is out, nothing more is dealt. */
+  closed: { at: number; reason: 'host' | 'idle' } | null;
+  /** The host closed it during a hand: it closes when the hand ends. */
+  closing: boolean;
+  /** Time of the last event: the idle clock. */
+  lastActiveAt: number;
 }
 
 export type HostReason = 'owner' | 'transfer' | 'offline' | 'vote' | 'back';
@@ -312,7 +324,10 @@ export type TableEvent =
   | { type: 'seat-returned'; at: number; playerId: string; seat: number }
   | { type: 'pin-reset'; at: number; by: string; target: string }
   | { type: 'host-changed'; at: number; to: string; reason: Exclude<HostReason, 'owner'>; by: string | null }
-  | { type: 'host-voted'; at: number; voter: string; candidate: string };
+  | { type: 'host-voted'; at: number; voter: string; candidate: string }
+  | { type: 'cards-shown'; at: number; seat: number; cards: Card[] }
+  | { type: 'close-requested'; at: number; by: string }
+  | { type: 'table-closed'; at: number; reason: 'host' | 'idle' };
 
 // ---------------------------------------------------------------------------
 // Commands
@@ -350,6 +365,8 @@ export type TableCommand =
   | { type: 'take-host'; playerId: string }
   /** The server fills in who is in touch. */
   | { type: 'vote-host'; playerId: string; candidate: string; connected: readonly string[] }
+  | { type: 'show-cards'; playerId: string; cards: readonly string[] }
+  | { type: 'close-table'; playerId: string }
   // From the server itself:
   | { type: 'host-offline'; connected: readonly string[] }
   | { type: 'host-online'; playerId: string }
@@ -385,7 +402,9 @@ export type TableErrorCode =
   | 'not-seated'
   | 'in-hand'
   | 'already-asked'
-  | 'not-owner';
+  | 'not-owner'
+  | 'bad-card'
+  | 'closed';
 
 export interface TableError {
   code: TableErrorCode;
@@ -428,7 +447,7 @@ export function validateConfig(config: TableConfig): void {
   if (typeof timeBank !== 'object' || timeBank === null || !isChips(timeBank.price) || !isChips(timeBank.ms)) {
     throw new RangeError('more time is a whole number of ms for a whole number of chips');
   }
-  for (const key of ['keyWindowMs', 'turnMs', 'pauseMs', 'choiceMs', 'discardMs', 'runItTwiceMs', 'rebuyMs'] as const) {
+  for (const key of ['keyWindowMs', 'turnMs', 'pauseMs', 'choiceMs', 'discardMs', 'runItTwiceMs', 'rebuyMs', 'idleMs'] as const) {
     if (!Number.isSafeInteger(config[key]) || config[key] < 0) throw new RangeError(`${key} must be a whole number of ms`);
   }
 }
@@ -484,6 +503,15 @@ export function planNext(state: TableState): GamePlan {
 }
 
 export function nextDue(state: TableState): Due | null {
+  if (state.closed !== null) return null;
+  const due = dueToPlay(state);
+  // Nothing in play: the idle clock runs.
+  if (state.config.idleMs <= 0 || state.attempt !== null || state.choosing !== null || handInPlay(state)) return due;
+  const idle = state.lastActiveAt + state.config.idleMs;
+  return due !== null && due.at <= idle ? due : { kind: 'tick', at: idle };
+}
+
+function dueToPlay(state: TableState): Due | null {
   if (state.attempt !== null) return { kind: 'tick', at: state.attempt.deadline };
   if (state.choosing !== null) return { kind: 'tick', at: state.choosing.deadline };
   if (handInPlay(state)) {
@@ -510,6 +538,23 @@ export function createTable(input: TableConfigInput, host: { playerId: string; n
 }
 
 export function decide(state: TableState, command: TableCommand, now: number): DecideResult {
+  if (state.closed !== null) {
+    switch (command.type) {
+      case 'join':
+        break;
+      case 'connected':
+      case 'close-table':
+      case 'restart':
+      case 'host-online':
+      case 'host-offline':
+        return ok();
+      case 'tick':
+      case 'start-attempt':
+        return fail('nothing-due', 'the table is closed');
+      default:
+        return fail('closed', 'the table is closed');
+    }
+  }
   switch (command.type) {
     case 'join':
       return decideJoin(state, command, now);
@@ -589,6 +634,14 @@ export function decide(state: TableState, command: TableCommand, now: number): D
       return state.actingHostId === state.hostId ? ok() : ok({ type: 'host-changed', at: now, to: state.hostId, reason: 'back', by: command.playerId });
     case 'vote-host':
       return decideVote(state, command, now);
+    case 'show-cards':
+      return decideShowCards(state, command, now);
+    case 'close-table':
+      if (command.playerId !== state.actingHostId) return fail('not-host', 'only the host closes the table');
+      if (state.closing) return ok();
+      return handInPlay(state) || state.attempt !== null || state.choosing !== null
+        ? ok({ type: 'close-requested', at: now, by: command.playerId })
+        : ok({ type: 'table-closed', at: now, reason: 'host' });
     case 'host-offline':
       return decideHostOffline(state, command.connected, now);
     case 'host-online':
@@ -652,6 +705,32 @@ function decideApproval(
 function dealtIn(state: TableState, seat: number): boolean {
   if (state.attempt !== null && state.attempt.seats.includes(seat)) return true;
   return handInPlay(state) && (state.hand?.state.order.includes(seat) ?? false);
+}
+
+function decideShowCards(state: TableState, command: Extract<TableCommand, { type: 'show-cards' }>, now: number): DecideResult {
+  const hand = state.hand;
+  // After the hand and before the next one.
+  if (hand === null || hand.state.phase !== 'complete' || state.attempt !== null || state.choosing !== null) {
+    return fail('wrong-phase', 'cards are shown after the hand, before the next one');
+  }
+  const seat = playerOf(state, command.playerId)?.seat ?? null;
+  const dealt = seat === null ? undefined : hand.state.seats.find((entry) => entry.seat === seat);
+  if (dealt === undefined) return fail('not-in-hand', 'you were not dealt in this hand');
+  if (!Array.isArray(command.cards) || command.cards.length === 0) return fail('bad-command', 'show at least one card');
+  const kept = dealt.hole.filter((card) => card !== dealt.discarded);
+  const cards: Card[] = [];
+  for (const name of command.cards) {
+    let card: Card;
+    try {
+      card = cardFromString(String(name));
+    } catch {
+      return fail('bad-card', 'not a card');
+    }
+    // In pineapple the thrown card stays hidden until the table closes.
+    if (!kept.includes(card)) return fail('bad-card', 'you can show only the cards you played with');
+    if (!cards.includes(card)) cards.push(card);
+  }
+  return ok({ type: 'cards-shown', at: now, seat: dealt.seat, cards });
 }
 
 function decideSetConfig(state: TableState, command: Extract<TableCommand, { type: 'set-config' }>, now: number): DecideResult {
@@ -856,6 +935,9 @@ function decideTick(state: TableState, now: number): DecideResult {
     }
     return ok(...events);
   }
+  if (state.config.idleMs > 0 && !handInPlay(state) && now >= state.lastActiveAt + state.config.idleMs) {
+    return ok({ type: 'table-closed', at: now, reason: 'idle' });
+  }
   return fail('nothing-due', 'nothing is waiting for time');
 }
 
@@ -917,6 +999,9 @@ export function initialState(event: TableEvent): TableState {
     hostReason: 'owner',
     votes: {},
     pendingConfig: null,
+    closed: null,
+    closing: false,
+    lastActiveAt: event.at,
     players: [newPlayer(event.host.playerId, event.host.nick)],
     running: false,
     paused: false,
@@ -963,6 +1048,7 @@ function copy(state: TableState): TableState {
 export function apply(state: TableState, event: TableEvent): TableState {
   const next = copy(state);
   next.seq += 1;
+  next.lastActiveAt = event.at;
   const player = (playerId: string): TablePlayer => must(playerOf(next, playerId), `player ${playerId}`);
 
   switch (event.type) {
@@ -1129,6 +1215,19 @@ export function apply(state: TableState, event: TableEvent): TableState {
     case 'host-voted':
       next.votes = { ...next.votes, [event.voter]: event.candidate };
       break;
+    case 'cards-shown': {
+      const hand = must(next.hand, 'hand');
+      const before = hand.shown[String(event.seat)] ?? [];
+      hand.shown = { ...hand.shown, [String(event.seat)]: [...before, ...event.cards.filter((card) => !before.includes(card))] };
+      break;
+    }
+    case 'close-requested':
+      next.closing = true;
+      break;
+    case 'table-closed':
+      next.closed = { at: event.at, reason: event.reason };
+      next.closing = false;
+      break;
   }
   return next;
 }
@@ -1160,6 +1259,11 @@ function applyVoided(next: TableState, event: Extract<TableEvent, { type: 'attem
   next.attempt = null;
   // The next attempt goes at once: to the table this was a short delay.
   next.nextAttemptAt = event.at;
+  // The host closed the table while the cards were being dealt: no cards came, it closes now.
+  if (next.closing) {
+    next.closed = { at: event.at, reason: 'host' };
+    next.closing = false;
+  }
 }
 
 function applyDealt(next: TableState, at: number): void {
@@ -1190,7 +1294,7 @@ function applyDealt(next: TableState, at: number): void {
   next.emptyAttempts = 0;
   next.rotation = attempt.rotation;
   next.nextGame = null;
-  next.hand = { handNo: attempt.handNo, setup, actions: [], state: handState, turnDeadline: null, timeBought: null };
+  next.hand = { handNo: attempt.handNo, setup, actions: [], state: handState, turnDeadline: null, timeBought: null, shown: {} };
   next.hands.push({
     handNo: attempt.handNo,
     button: attempt.button,
@@ -1268,6 +1372,11 @@ function afterHandStep(next: TableState, at: number, before: HandState['phase'] 
     next.pendingConfig = null;
   }
   next.nextAttemptAt = at + next.config.pauseMs;
+  // The host closed the table during the hand: it closes now.
+  if (next.closing) {
+    next.closed = { at, reason: 'host' };
+    next.closing = false;
+  }
 }
 
 // ---------------------------------------------------------------------------
@@ -1388,6 +1497,9 @@ export interface TableView {
   myVote: string | null;
   /** What the host changed during the hand: it applies when the hand ends. */
   configNext: TableSettings | null;
+  closed: { at: number; reason: 'host' | 'idle' } | null;
+  /** The host closed the table during a hand: it closes when the hand ends. */
+  closing: boolean;
 }
 
 const names = (cards: readonly Card[]): string[] => cards.map(cardToString);
@@ -1450,6 +1562,8 @@ export function viewFor(state: TableState, playerId: string, connected: Readonly
     votes,
     myVote: state.votes[playerId] ?? null,
     configNext: state.pendingConfig === null ? null : structuredClone(state.pendingConfig),
+    closed: state.closed === null ? null : { ...state.closed },
+    closing: state.closing,
   };
 }
 
@@ -1473,9 +1587,17 @@ function handView(state: TableState, hand: TableHand, mySeat: number | null): Ha
     seats: hs.seats.map((seat) => {
       const owner = playerAt(state, seat.seat);
       const mine = seat.seat === mySeat;
-      const visible = mine || shown.has(seat.seat);
+      // After the table closed (V3), every card of the hand; before, own cards and what was shown.
+      const open = state.closed !== null;
+      const byButton = hand.shown[String(seat.seat)] ?? null;
+      const visible = mine || open || shown.has(seat.seat) || byButton !== null;
       // A shown hand shows the cards it played with: the thrown card stays hidden.
-      const cards = mine ? seat.hole : seat.hole.filter((card) => card !== seat.discarded);
+      const cards =
+        mine || open
+          ? seat.hole
+          : shown.has(seat.seat)
+            ? seat.hole.filter((card) => card !== seat.discarded)
+            : (byButton ?? []);
       return {
         seat: seat.seat,
         playerId: owner?.playerId ?? null,
@@ -1486,7 +1608,7 @@ function handView(state: TableState, hand: TableHand, mySeat: number | null): Ha
         folded: seat.folded,
         allIn: seat.allIn,
         cards: visible ? names(cards) : null,
-        thrown: mine && seat.discarded !== null ? cardToString(seat.discarded) : null,
+        thrown: (mine || open) && seat.discarded !== null ? cardToString(seat.discarded) : null,
       };
     }),
     boards: hs.boards.map(names),
@@ -1558,6 +1680,10 @@ export function revealFile(state: TableState): {
       hole: Object.fromEntries(Object.entries(record.hole).map(([seat, cards]) => [seat, names(cards)])),
       boards: record.boards.map(names),
       ...(record.secondRun === null ? {} : { secondRun: { from: record.secondRun.from, cards: names(record.secondRun.cards) } }),
+      // Pineapple: the card each seat threw.
+      ...(Object.keys(record.discarded).length === 0
+        ? {}
+        : { discarded: Object.fromEntries(Object.entries(record.discarded).map(([seat, card]) => [seat, cardToString(card)])) }),
       ...(record.voided.length === 0
         ? {}
         : {

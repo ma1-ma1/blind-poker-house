@@ -14,3 +14,4 @@ export * from './games.js';
 export * from './equity.js';
 export * from './luck.js';
 export * from './table.js';
+export * from './log.js';

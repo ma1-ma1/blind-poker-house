@@ -44,10 +44,10 @@ function view(over: Partial<TableView> = {}, you = 'ann'): TableView {
     config: {
       tableId: 't', smallBlind: 1, bigBlind: 2, buyIn: 200, seats: 6, keyWindowMs: 2000, turnMs: 25000, pauseMs: 6000,
       schedule: { mode: 'sequence', games: ['texas', 'omaha-4'], change: { every: 'hand' } }, bombPot: { enabled: true, bigBlinds: 3 },
-      runItTwice: true, choiceMs: 10000, discardMs: 15000, runItTwiceMs: 15000, timeBank: { ms: 20000, price: 10 }, rebuyMs: 10000,
+      runItTwice: true, choiceMs: 10000, discardMs: 15000, runItTwiceMs: 15000, timeBank: { ms: 20000, price: 10 }, rebuyMs: 10000, idleMs: 0,
     },
     running: true, paused: false, players, attempt: null, hand: hand(), handsPlayed: 6, choosing: null, noGame: false,
-    votes: {}, myVote: null, configNext: null,
+    votes: {}, myVote: null, configNext: null, closed: null, closing: false,
     ...over,
   };
 }

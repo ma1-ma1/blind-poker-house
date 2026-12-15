@@ -54,6 +54,8 @@ export class ProgramClient {
   chosen: string[] = [];
   /** How many times this client bought more time. */
   timesBought = 0;
+  /** Every message other than a view, as it came. */
+  messages: ServerMessage[] = [];
   closed: { code: number; reason: string } | null = null;
   token = '';
   playerId = '';
@@ -123,6 +125,17 @@ export class ProgramClient {
   }
 
   /** Resolves when the predicate holds of the latest view. */
+  /** Waits for a message other than a view. */
+  async waitForMessage(predicate: (message: ServerMessage) => boolean, what: string, timeoutMs = 20000): Promise<ServerMessage> {
+    const start = Date.now();
+    for (;;) {
+      const found = this.messages.find(predicate);
+      if (found !== undefined) return found;
+      if (Date.now() - start > timeoutMs) throw new Error(`${this.nick}: no ${what}`);
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    }
+  }
+
   waitFor(predicate: (view: TableView) => boolean, what: string, timeoutMs = 20000): Promise<TableView> {
     return new Promise((resolve, reject) => {
       const timer = setTimeout(() => reject(new Error(`${this.nick}: timed out waiting for ${what}`)), timeoutMs);
@@ -148,6 +161,7 @@ export class ProgramClient {
     this.frames.push(raw);
     const message = JSON.parse(raw) as ServerMessage;
     if (message.type === 'error') this.errors.push({ code: message.code, message: message.message });
+    if (message.type !== 'view') this.messages.push(message);
     if (message.type === 'notice') this.notices.push(message.text);
     if (message.type === 'view') {
       this.view = message.view;

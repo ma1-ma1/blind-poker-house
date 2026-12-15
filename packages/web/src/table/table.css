@@ -1004,6 +1004,80 @@
   min-width: 0;
 }
 
+/* ------------------------------------------------------------------ the log and the end */
+
+.log {
+  display: grid;
+  gap: 0.5rem;
+  max-height: 24rem;
+  margin: 0;
+  padding: 0;
+  overflow-y: auto;
+  list-style: none;
+}
+
+.log p,
+.log h4 {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.log h4 {
+  color: var(--ivory);
+  font-size: 0.875rem;
+}
+
+.log-hand {
+  display: grid;
+  gap: 0.125rem;
+  padding: 0.5rem 0;
+  border-bottom: 1px solid var(--line);
+  font-size: 0.8125rem;
+}
+
+.log-note {
+  color: var(--muted);
+  font-size: 0.8125rem;
+}
+
+.closed {
+  border-color: var(--brass-dark);
+}
+
+.summary {
+  width: 100%;
+  padding: 0.5rem;
+  border: 1px solid var(--line);
+  border-radius: 0.5rem;
+  background: var(--room);
+  color: var(--ivory);
+  font: inherit;
+  font-size: 0.875rem;
+  font-variant-numeric: tabular-nums;
+  resize: vertical;
+}
+
+.check-ok {
+  margin: 0;
+  color: #7fd19b;
+}
+
+.check-bad {
+  margin: 0;
+  color: var(--bad);
+}
+
+a.btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  text-decoration: none;
+}
+
+.actions-show .pick {
+  min-width: 2.75rem;
+}
+
 @media (max-width: 40rem) {
   /* A free seat is a numbered circle: it stays clear of the board. */
   .seat-sit {

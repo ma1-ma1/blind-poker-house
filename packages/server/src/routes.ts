@@ -11,7 +11,7 @@
  */
 
 import type { FastifyInstance } from 'fastify';
-import { isVariantId, type PlayerAction, type TableCommand, type TableSettings } from '@bph/engine';
+import { isVariantId, revealFile, type PlayerAction, type TableCommand, type TableSettings } from '@bph/engine';
 import { HubError, type Peer, type TableHub } from './hub.js';
 
 const HELLO_MS = 5000;
@@ -63,7 +63,12 @@ export function toCommand(playerId: string, message: Record<string, unknown>): T
     case 'buy-time':
     case 'leave-seat':
     case 'take-host':
+    case 'close-table':
       return { type: message.type, playerId };
+    case 'show-cards':
+      return Array.isArray(message.cards) && message.cards.every((card) => typeof card === 'string')
+        ? { type: 'show-cards', playerId, cards: message.cards as string[] }
+        : null;
     case 'rebuy': {
       const amount = int(message.amount);
       return amount === null ? null : { type: 'rebuy', playerId, amount };
@@ -102,6 +107,16 @@ export function tableRoutes(app: FastifyInstance, hub: TableHub): void {
     const info = hub.info(request.params.tableId);
     if (info === undefined) return response.code(404).send({ error: 'no-table', message: 'такого стола нет' });
     return info;
+  });
+
+  // The secrets of every hand, once the table is closed.
+  app.get<{ Params: { tableId: string } }>('/api/tables/:tableId/reveal', async (request, response) => {
+    const state = hub.stateOf(request.params.tableId);
+    if (state === undefined) return response.code(404).send({ error: 'no-table', message: 'такого стола нет' });
+    if (state.closed === null) return response.code(403).send({ error: 'not-closed', message: 'файл раскрытия будет, когда стол закроется' });
+    return response
+      .header('content-disposition', `attachment; filename="bph-${request.params.tableId}-reveal.json"`)
+      .send(revealFile(state));
   });
 
   app.post<{ Params: { tableId: string } }>('/api/tables/:tableId/join', async (request, response) => {
@@ -143,6 +158,11 @@ export function tableRoutes(app: FastifyInstance, hub: TableHub): void {
           return;
         }
         hub.attach(tableId, playerId, peer);
+        return;
+      }
+      // The log is read, not played: it goes back to this player alone.
+      if (message.type === 'get-log') {
+        peer.send(JSON.stringify({ type: 'log', entries: hub.logFor(tableId, playerId) }));
         return;
       }
       const command = toCommand(playerId, message);

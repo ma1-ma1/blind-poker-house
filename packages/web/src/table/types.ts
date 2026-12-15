@@ -129,6 +129,7 @@ export interface TableConfigView {
   runItTwiceMs: number;
   timeBank: { ms: number; price: number };
   rebuyMs: number;
+  idleMs: number;
 }
 
 export interface TableView {
@@ -148,6 +149,8 @@ export interface TableView {
   votes: Record<string, number>;
   myVote: string | null;
   configNext: TableSettingsView | null;
+  closed: { at: number; reason: 'host' | 'idle' } | null;
+  closing: boolean;
 }
 
 export type PlayerAction =
@@ -181,7 +184,10 @@ export type ClientMessage =
   | { type: 'reset-pin'; playerId: string }
   | { type: 'transfer-host'; playerId: string }
   | { type: 'take-host' }
-  | { type: 'vote-host'; playerId: string };
+  | { type: 'vote-host'; playerId: string }
+  | { type: 'show-cards'; cards: string[] }
+  | { type: 'close-table' }
+  | { type: 'get-log' };
 
 /** What the host may change during the game. */
 export type TableSettingsView = Partial<
@@ -192,4 +198,25 @@ export type TableSettingsView = Partial<
 export type ServerMessage =
   | { type: 'view'; view: TableView }
   | { type: 'error'; code: string; message: string }
-  | { type: 'notice'; text: string };
+  | { type: 'notice'; text: string }
+  | { type: 'log'; entries: LogEntryView[] };
+
+/** One entry of the table log, as the server sends it. */
+export type LogEntryView =
+  | {
+      kind: 'hand';
+      handNo: number;
+      variant: string;
+      button: number;
+      at: number;
+      players: Array<{ seat: number; nick: string; stack: number }>;
+      actions: Array<{ street: string; seat: number; type: string; amount: number; to: number; allIn: boolean }>;
+      boards: string[][];
+      secondRun: string[] | null;
+      pots: Array<{ amount: number; winners: number[]; results: number[][] }>;
+      hands: Array<{ seat: number; cards: string[] | null; discarded: string | null; shown: 'showdown' | 'button' | null }>;
+      net: Array<{ seat: number; amount: number }>;
+      dead: number;
+      serverCommitment: string;
+    }
+  | { kind: 'note'; at: number; event: string; nick: string | null; detail: Record<string, unknown> };

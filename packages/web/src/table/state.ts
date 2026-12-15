@@ -6,7 +6,8 @@
 
 import { GAME_NAMES } from '../verify/screen.js';
 import type { KeyMark } from './protocol.js';
-import type { HandView, HistoryEntry, LegalActions, TableConfigView, TableSettingsView, TableView } from './types.js';
+import type { KeyRing } from './protocol.js';
+import type { HandView, HistoryEntry, LegalActions, LogEntryView, TableConfigView, TableSettingsView, TableView } from './types.js';
 
 // ---------------------------------------------------------------------------
 // Cards
@@ -337,6 +338,7 @@ export function resultLines(view: TableView): string[] {
 /** The one line that says what the table is waiting for. */
 export function statusLine(view: TableView): string {
   const you = view.you;
+  if (view.closed !== null) return view.closed.reason === 'idle' ? 'Стол закрыт: долго ничего не происходило' : 'Стол закрыт';
   if (you === null) return 'Войдите, чтобы сесть за стол';
   if (view.paused) return 'Нет связи с игроками. Пауза, пока кто-нибудь не вернётся';
   if (you.request !== null) return `Ждём, когда хост подтвердит место ${you.request.seat} и закуп ${you.request.buyIn}`;
@@ -361,6 +363,7 @@ export function statusLine(view: TableView): string {
   }
   if (you.away) return 'Вы отошли. Раздачи идут без вас';
   if (!view.running) return you.host ? 'Начните игру, когда все сядут' : 'Ждём, когда хост начнёт игру';
+  if (live && view.closing) return 'Стол закроется после этой раздачи';
   if (live && hand.toAct !== null) return `Ходит ${nickAt(view, hand.toAct)}`;
   if (live) return 'Открываем карты';
   if (view.attempt !== null) return 'Сдаём следующую раздачу';
@@ -528,6 +531,157 @@ export function settingsChanges(form: SettingsForm, config: TableConfigView): Ta
   return changes;
 }
 
+// ---------------------------------------------------------------------------
+// Showing cards, the log and the end of the game
+// ---------------------------------------------------------------------------
+
+/** After the hand and before the next: my cards the table has not seen, the thrown one left out. */
+export function showPanel(view: TableView): { cards: string[] } | null {
+  const hand = view.hand;
+  const seat = view.you?.seat ?? null;
+  if (view.closed !== null || hand === null || hand.phase !== 'complete' || view.attempt !== null || view.choosing !== null) return null;
+  if (seat === null || (hand.result?.shown ?? []).includes(seat)) return null;
+  const mine = hand.seats.find((entry) => entry.seat === seat);
+  if (mine?.cards == null) return null;
+  return { cards: mine.cards.filter((card) => card !== mine.thrown) };
+}
+
+const minus = (value: number): string => (value > 0 ? `+${value}` : value < 0 ? `−${-value}` : '0');
+
+/** The result for the bot, one message: everyone who bought in. */
+export function summaryText(view: TableView, date: string): string {
+  const rows = tableChart(view);
+  const total = rows.reduce((sum, row) => sum + row.result, 0);
+  return [
+    `Blind Poker House, стол ${view.tableId}, ${date}`,
+    ...rows.map((row) => `${row.nick}: закуп ${row.buyIns}, стек ${row.stack}, ${minus(row.result)}`),
+    `Сумма итогов: ${minus(total)}`,
+  ].join('\n');
+}
+
+/** My keys from this browser against the published ones: matched, the hands where one differs, and those not in the file. */
+export function ownKeysCheck(file: unknown, ring: KeyRing): { matched: number; mismatched: number[]; missing: number } {
+  const hands = new Map<number, Record<string, unknown>>();
+  const list = typeof file === 'object' && file !== null ? (file as { hands?: unknown }).hands : undefined;
+  if (Array.isArray(list)) {
+    for (const hand of list) if (typeof hand === 'object' && hand !== null) hands.set(Number((hand as { handNo?: unknown }).handNo), hand as Record<string, unknown>);
+  }
+  let matched = 0;
+  let missing = 0;
+  const mismatched = new Set<number>();
+  for (const entry of Object.values(ring)) {
+    const hand = hands.get(entry.handNo);
+    const voided = Array.isArray(hand?.voided) ? (hand.voided as Array<{ keys?: Record<string, string> }>) : [];
+    // Attempts 1..n-1 were voided, in order; the last one was dealt.
+    const keys = entry.attemptNo <= voided.length ? voided[entry.attemptNo - 1]?.keys : (hand?.keys as Record<string, string> | undefined);
+    const published = keys?.[String(entry.seat)];
+    if (published === undefined) missing += 1;
+    else if (published === entry.key) matched += 1;
+    else mismatched.add(entry.handNo);
+  }
+  return { matched, mismatched: [...mismatched].sort((a, b) => a - b), missing };
+}
+
+const STREETS: Record<string, string> = { preflop: 'Префлоп', flop: 'Флоп', turn: 'Тёрн', river: 'Ривер' };
+
+const cardWord = (card: string): string => {
+  const face = cardFace(card);
+  return `${face.rank}${face.suit}`;
+};
+const cardWords = (cards: readonly string[]): string => cards.map(cardWord).join(' ');
+
+function actionWord(type: string, amount: number, to: number): string {
+  switch (type) {
+    case 'small-blind':
+      return `малый блайнд ${amount}`;
+    case 'big-blind':
+      return `большой блайнд ${amount}`;
+    case 'ante':
+      return `взнос ${amount}`;
+    case 'fold':
+      return 'пас';
+    case 'check':
+      return 'чек';
+    case 'call':
+      return `колл ${amount}`;
+    case 'bet':
+      return `ставка ${to}`;
+    case 'raise':
+      return `рейз до ${to}`;
+    case 'discard':
+      return 'сбросил карту';
+    case 'run-it-twice-yes':
+      return 'раздать дважды — да';
+    case 'run-it-twice-no':
+      return 'раздать дважды — нет';
+    default:
+      return type;
+  }
+}
+
+function noteWords(event: string, nick: string, detail: Record<string, unknown>): string {
+  switch (event) {
+    case 'seat-approved':
+      return `${nick} сел за стол`;
+    case 'seat-left':
+      return `${nick} вышел из-за стола`;
+    case 'seat-returned':
+      return `${nick} вернулся за стол`;
+    case 'away':
+      return detail.away === true ? `${nick} отошёл` : `${nick} вернулся`;
+    case 'rebought':
+      return `${nick} докупил ${String(detail.amount)}`;
+    case 'time-bought':
+      return `${nick} купил время за ${String(detail.price)}`;
+    case 'config-changed':
+      return `${nick} изменил настройки стола`;
+    case 'host-changed':
+      return `Право хоста у ${nick}`;
+    case 'pin-reset':
+      return `Хост сбросил пин-код: ${nick}`;
+    case 'cards-shown':
+      return `${nick} показал карты`;
+    case 'close-requested':
+      return `${nick} закрыл стол: он закроется после раздачи`;
+    case 'table-closed':
+      return detail.reason === 'idle' ? 'Стол закрыт: долго ничего не происходило' : 'Стол закрыт';
+    default:
+      return event;
+  }
+}
+
+/** One log entry in words. */
+export function logText(entry: LogEntryView): { title: string | null; lines: string[] } {
+  if (entry.kind === 'note') return { title: null, lines: [noteWords(entry.event, entry.nick ?? '', entry.detail)] };
+  const nick = (seat: number): string => entry.players.find((p) => p.seat === seat)?.nick ?? `место ${seat}`;
+  const lines = [`Баттон: ${nick(entry.button)}. Стеки: ${entry.players.map((p) => `${p.nick} ${p.stack}`).join(', ')}`];
+  for (const street of ['preflop', 'flop', 'turn', 'river']) {
+    const actions = entry.actions.filter((action) => action.street === street);
+    if (actions.length === 0) continue;
+    const words = actions.map((a) => `${nick(a.seat)} ${actionWord(a.type, a.amount, a.to)}${a.allIn && a.type !== 'fold' ? ' (олл-ин)' : ''}`);
+    lines.push(`${STREETS[street]}: ${words.join(', ')}`);
+  }
+  entry.boards.forEach((board, k) => {
+    if (board.length > 0) lines.push(`${entry.boards.length > 1 ? `Борд ${k + 1}` : 'Борд'}: ${cardWords(board)}`);
+  });
+  if (entry.secondRun !== null) lines.push(`Второй прогон: ${cardWords(entry.secondRun)}`);
+  for (const seat of entry.hands) {
+    if (seat.cards === null) continue;
+    const who = seat.shown === 'button' ? `${nick(seat.seat)} показал` : nick(seat.seat);
+    lines.push(`${who}: ${cardWords(seat.cards)}${seat.discarded !== null ? `, сброшена ${cardWord(seat.discarded)}` : ''}`);
+  }
+  for (const pot of entry.pots) {
+    lines.push(
+      pot.results.length > 1
+        ? `Банк ${pot.amount}: ${pot.results.map((winners, k) => `${k === 0 ? 'первый' : 'второй'} ${entry.secondRun !== null ? 'прогон' : 'борд'} — ${joinNames(winners.map(nick))}`).join(', ')}`
+        : `Банк ${pot.amount}: ${joinNames(pot.winners.map(nick))}`,
+    );
+  }
+  if (entry.dead > 0) lines.push(`За время в банк: ${entry.dead}`);
+  lines.push(`Обязательство сервера: ${entry.serverCommitment}`);
+  return { title: `Раздача ${entry.handNo}: ${gameTitle(entry.variant)}`, lines };
+}
+
 /** Whole seconds left to act, by the server's clock: `elapsedMs` since the view arrived. */
 export function turnSecondsLeft(view: TableView, elapsedMs: number): number | null {
   const deadline = view.hand?.turnDeadline ?? null;
@@ -559,6 +713,8 @@ const ERRORS: Record<string, string> = {
   'in-hand': 'Это можно, когда раздача закончится',
   'already-asked': 'Хост уже получил вашу просьбу',
   'not-owner': 'Забрать право хоста может только создатель стола',
+  closed: 'Стол закрыт',
+  'bad-card': 'Показать можно только свои карты, которыми вы играли',
 };
 
 export const errorText = (code: string): string => ERRORS[code] ?? 'Не получилось. Попробуйте ещё раз';

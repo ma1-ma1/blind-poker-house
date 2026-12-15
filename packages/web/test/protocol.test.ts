@@ -20,7 +20,7 @@ function view(seat: number | null, attempt: Partial<AttemptView> | null, hand: P
     seq: 1,
     serverTime: 0,
     you: seat === null ? null : { playerId: 'me', nick: 'me', seat, stack: 100, away: false, host: false, connected: true, request: null, owner: false, buyIns: 200, left: false, rebuyRequest: null, rebuyUntil: null, lastBuyIn: 200 },
-    config: { tableId: 't', smallBlind: 1, bigBlind: 2, buyIn: 100, seats: 9, keyWindowMs: 2000, turnMs: 25000, pauseMs: 0, schedule: { mode: 'sequence', games: ['texas'], change: { every: 'hand' } }, bombPot: { enabled: true, bigBlinds: 3 }, runItTwice: false, choiceMs: 10000, discardMs: 15000, runItTwiceMs: 15000, timeBank: { ms: 20000, price: 10 }, rebuyMs: 10000 },
+    config: { tableId: 't', smallBlind: 1, bigBlind: 2, buyIn: 100, seats: 9, keyWindowMs: 2000, turnMs: 25000, pauseMs: 0, schedule: { mode: 'sequence', games: ['texas'], change: { every: 'hand' } }, bombPot: { enabled: true, bigBlinds: 3 }, runItTwice: false, choiceMs: 10000, discardMs: 15000, runItTwiceMs: 15000, timeBank: { ms: 20000, price: 10 }, rebuyMs: 10000, idleMs: 0 },
     running: true,
     paused: false,
     players: [],
@@ -56,6 +56,8 @@ function view(seat: number | null, attempt: Partial<AttemptView> | null, hand: P
     votes: {},
     myVote: null,
     configNext: null,
+    closed: null,
+    closing: false,
   };
 }
 

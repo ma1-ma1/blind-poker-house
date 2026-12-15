@@ -174,6 +174,13 @@ const entriesOf = (value: unknown): Map<number, unknown> => {
 
 const cardsOf = (value: unknown): CardView[] => (Array.isArray(value) ? value.map(cardView) : []);
 
+/** Pineapple: the card a seat threw, as words after its key. */
+const thrownText = (card: unknown): string => {
+  if (typeof card !== 'string') return '';
+  const view = cardView(card);
+  return `, сброшена ${view.rank}${view.suit}`;
+};
+
 const ascending = (a: number, b: number): number => a - b;
 
 /** Commitment and key of every seat that has either, in seat order. */
@@ -220,6 +227,7 @@ function detailsOf(raw: Json, report: HandReport): HandDetails {
   const commitments = entriesOf(raw.commitments);
   const keys = entriesOf(raw.keys);
   const hole = entriesOf(raw.hole);
+  const discarded = entriesOf(raw.discarded);
 
   const facts: string[] = [];
   facts.push(button === null ? 'Баттон: не указан' : `Баттон: место ${button}`);
@@ -233,7 +241,7 @@ function detailsOf(raw: Json, report: HandReport): HandDetails {
   const seats = order.map((seat) => ({
     seat,
     title: seat === button ? `Место ${seat} · баттон` : `Место ${seat}`,
-    key: commitments.has(seat) ? 'ключ в наборе' : 'ключа нет в наборе',
+    key: (commitments.has(seat) ? 'ключ в наборе' : 'ключа нет в наборе') + thrownText(discarded.get(seat)),
     cards: cardsOf(hole.get(seat)),
   }));
 
@@ -262,9 +270,11 @@ function detailsOf(raw: Json, report: HandReport): HandDetails {
     facts,
     seats,
     seatsNote:
-      raw.variant === 'pineapple'
-        ? 'У каждого все три сданные карты, включая сброшенную: какую карту игрок сбросил, файл не говорит.'
-        : null,
+      raw.variant !== 'pineapple'
+        ? null
+        : discarded.size > 0
+          ? 'У каждого все три сданные карты; сброшенная отмечена у места.'
+          : 'У каждого все три сданные карты, включая сброшенную: какую карту игрок сбросил, файл не говорит.',
     boards,
     secondRun,
     hashes: [

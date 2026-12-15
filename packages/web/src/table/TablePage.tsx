@@ -8,8 +8,12 @@ import {
   boardRows,
   choicePanel,
   gameTitle,
+  logText,
+  ownKeysCheck,
   rebuyPanel,
   rebuyRequests,
+  showPanel,
+  summaryText,
   settingsChanges,
   settingsForm,
   tableChart,
@@ -35,6 +39,7 @@ import {
   type SeatModel,
   type Session,
 } from './state';
+import type { KeyRing } from './protocol';
 import type { ClientMessage, TableView } from './types';
 import './table.css';
 
@@ -227,6 +232,7 @@ function TableScreen({ tableId, session, onSignedOut }: { tableId: string; sessi
             <MyCorner view={view} state={state as ClientState} elapsed={now - (state as ClientState).receivedAt} send={send} />
             <ActionBar view={view} send={send} />
             <RebuyBar view={view} send={send} elapsed={now - (state as ClientState).receivedAt} />
+            <ShowBar view={view} send={send} />
             <DiscardBar view={view} send={send} />
             <RunItTwiceBar view={view} send={send} />
             <ChoiceBar view={view} send={send} />
@@ -237,8 +243,9 @@ function TableScreen({ tableId, session, onSignedOut }: { tableId: string; sessi
               setChoosing(null);
             }} />
           )}
+          {view.closed !== null && <ClosedPanel view={view} ownKeys={() => connection.current?.ownKeys() ?? {}} />}
           <TableControls view={view} send={send} menu={menu} onMenu={() => setMenu(!menu)} />
-          {menu && <TableMenu view={view} send={send} />}
+          {menu && <TableMenu view={view} send={send} log={(state as ClientState).log} />}
         </>
       )}
 
@@ -657,6 +664,7 @@ function TableControls({
           </button>
         )}
         {you.seat !== null &&
+          view.closed === null &&
           (you.away ? (
             <button className="btn" type="button" onClick={() => send({ type: 'back' })}>
               Вернуться за стол
@@ -717,44 +725,43 @@ function RebuyBar({ view, send, elapsed }: { view: TableView; send: (message: Cl
 
 const ALL_GAMES = ['texas', 'super-texas', 'pineapple', 'omaha-4', 'omaha-5', 'omaha-4-double', 'omaha-5-double'];
 
-function TableMenu({ view, send }: { view: TableView; send: (message: ClientMessage) => void }) {
+function TableMenu({ view, send, log }: { view: TableView; send: (message: ClientMessage) => void; log: ClientState['log'] }) {
+  const [closing, setClosing] = useState(false);
   const you = view.you;
   const rows = tableChart(view);
   const rebuy = rebuyPanel(view, 0);
   const [more, setMore] = useState('');
   const others = view.players.filter((player) => player.playerId !== you?.playerId);
   const votes = voteOptions(view);
-  const sign = (value: number): string => (value > 0 ? `+${value}` : String(value));
   return (
     <section className="menu" aria-label="Стол">
       <h2>Таблица стола</h2>
       {rows.length === 0 ? (
         <p className="menu-note">Пока никто не сел.</p>
       ) : (
-        <table className="chart">
-          <thead>
-            <tr>
-              <th scope="col">Игрок</th>
-              <th scope="col">Закуп</th>
-              <th scope="col">Стек</th>
-              <th scope="col">Итог</th>
-            </tr>
-          </thead>
-          <tbody>
-            {rows.map((row) => (
-              <tr key={row.playerId} className={row.me ? 'chart-me' : undefined}>
-                <th scope="row">
-                  {row.nick}
-                  {row.note !== null && <span className="chart-note"> {row.note}</span>}
-                </th>
-                <td>{row.buyIns}</td>
-                <td>{row.stack}</td>
-                <td className={row.result > 0 ? 'up' : row.result < 0 ? 'down' : undefined}>{sign(row.result)}</td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
+        <Chart rows={rows} />
       )}
+      <LogBlock view={view} send={send} log={log} />
+      {you?.host === true && view.closed === null && (
+        <div className="menu-block">
+          {closing ? (
+            <div className="panel-row">
+              <button className="btn btn-main" type="button" onClick={() => send({ type: 'close-table' })}>
+                Да, закрыть стол
+              </button>
+              <button className="btn btn-quiet" type="button" onClick={() => setClosing(false)}>
+                Не закрывать
+              </button>
+            </div>
+          ) : (
+            <button className="btn btn-quiet" type="button" disabled={view.closing} onClick={() => setClosing(true)}>
+              {view.closing ? 'Стол закроется после этой раздачи' : 'Закрыть стол'}
+            </button>
+          )}
+          <p className="menu-note">После закрытия раздач больше не будет, а все секреты раздач откроются для проверки.</p>
+        </div>
+      )}
+
 
       {you !== null && you.seat !== null && (
         <div className="menu-block">
@@ -928,5 +935,205 @@ function HostSettings({ view, send }: { view: TableView; send: (message: ClientM
         </button>
       </div>
     </form>
+  );
+}
+
+function Chart({ rows }: { rows: ReturnType<typeof tableChart> }) {
+  const sign = (value: number): string => (value > 0 ? `+${value}` : String(value));
+  return (
+    <table className="chart">
+      <thead>
+        <tr>
+          <th scope="col">Игрок</th>
+          <th scope="col">Закуп</th>
+          <th scope="col">Стек</th>
+          <th scope="col">Итог</th>
+        </tr>
+      </thead>
+      <tbody>
+        {rows.map((row) => (
+          <tr key={row.playerId} className={row.me ? 'chart-me' : undefined}>
+            <th scope="row">
+              {row.nick}
+              {row.note !== null && <span className="chart-note"> {row.note}</span>}
+            </th>
+            <td>{row.buyIns}</td>
+            <td>{row.stack}</td>
+            <td className={row.result > 0 ? 'up' : row.result < 0 ? 'down' : undefined}>{sign(row.result)}</td>
+          </tr>
+        ))}
+      </tbody>
+    </table>
+  );
+}
+
+function LogBlock({ view, send, log }: { view: TableView; send: (message: ClientMessage) => void; log: ClientState['log'] }) {
+  const [open, setOpen] = useState(false);
+  const entries = (log ?? []).map(logText);
+  const download = () => {
+    const text = entries.map((entry) => [entry.title, ...entry.lines].filter((line) => line !== null).join('\n')).join('\n\n');
+    const url = URL.createObjectURL(new Blob([text], { type: 'text/plain;charset=utf-8' }));
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = `bph-${view.tableId}-log.txt`;
+    link.click();
+    URL.revokeObjectURL(url);
+  };
+  return (
+    <div className="menu-block">
+      <h3>Лог раздач</h3>
+      <div className="panel-row">
+        <button
+          className="btn btn-quiet"
+          type="button"
+          onClick={() => {
+            send({ type: 'get-log' });
+            setOpen(true);
+          }}
+        >
+          {open ? 'Обновить лог' : 'Показать лог'}
+        </button>
+        {open && log !== null && log.length > 0 && (
+          <button className="btn btn-quiet" type="button" onClick={download}>
+            Скачать лог
+          </button>
+        )}
+      </div>
+      {open && log !== null && (
+        <ol className="log">
+          {entries.length === 0 && <li className="menu-note">Раздач ещё не было.</li>}
+          {[...entries].reverse().map((entry, k) => (
+            <li key={k} className={entry.title === null ? 'log-note' : 'log-hand'}>
+              {entry.title !== null && <h4>{entry.title}</h4>}
+              {entry.lines.map((line, j) => (
+                <p key={j}>{line}</p>
+              ))}
+            </li>
+          ))}
+        </ol>
+      )}
+      <p className="menu-note">До закрытия стола в логе ваши карты и те, что открыты на вскрытии или показаны; после закрытия — все карты.</p>
+    </div>
+  );
+}
+
+function ShowBar({ view, send }: { view: TableView; send: (message: ClientMessage) => void }) {
+  const panel = showPanel(view);
+  const [picked, setPicked] = useState<string[]>([]);
+  const handNo = view.hand?.handNo;
+  useEffect(() => setPicked([]), [handNo]);
+  if (panel === null) return null;
+  return (
+    <section className="actions actions-show" aria-label="Показать карты">
+      <div className="discard-row">
+        {panel.cards.map((card) => (
+          <button
+            key={card}
+            type="button"
+            className={`pick ${picked.includes(card) ? 'pick-on' : ''}`}
+            aria-pressed={picked.includes(card)}
+            onClick={() => setPicked(picked.includes(card) ? picked.filter((one) => one !== card) : [...picked, card])}
+          >
+            <Card card={card} size="sm" />
+          </button>
+        ))}
+      </div>
+      <div className="action-row action-row-2">
+        <button className="btn" type="button" disabled={picked.length === 0} onClick={() => send({ type: 'show-cards', cards: picked })}>
+          Показать выбранные
+        </button>
+        <button className="btn" type="button" onClick={() => send({ type: 'show-cards', cards: panel.cards })}>
+          Показать карты
+        </button>
+      </div>
+    </section>
+  );
+}
+
+type CheckResult = { state: 'checking' } | { state: 'done'; headline: string; lines: string[]; keys: string } | { state: 'failed'; text: string };
+
+function ClosedPanel({ view, ownKeys }: { view: TableView; ownKeys: () => KeyRing }) {
+  const rows = tableChart(view);
+  const date = new Date(view.closed?.at ?? Date.now()).toLocaleDateString('ru-RU');
+  const text = summaryText(view, date);
+  const [copied, setCopied] = useState(false);
+  const [check, setCheck] = useState<CheckResult>({ state: 'checking' });
+  const reveal = `/api/tables/${view.tableId}/reveal`;
+  useEffect(() => {
+    let live = true;
+    void (async () => {
+      try {
+        const response = await fetch(reveal);
+        const body = await response.text();
+        // The verifier comes with the check only: the table page does not carry it.
+        const { checkText } = await import('../verify/screen.js');
+        const screen = await checkText(body);
+        const mine = ownKeysCheck(JSON.parse(body), ownKeys());
+        const keys =
+          mine.mismatched.length > 0
+            ? `Ваш ключ не совпал с опубликованным в раздачах: ${mine.mismatched.join(', ')}`
+            : mine.matched > 0
+              ? `Ваши ключи совпали с опубликованными: ${mine.matched}`
+              : 'Ключей этого устройства в файле нет';
+        if (!live) return;
+        setCheck(
+          screen.kind === 'error'
+            ? { state: 'failed', text: screen.title }
+            : { state: 'done', headline: screen.headline, lines: screen.lines, keys },
+        );
+      } catch {
+        if (live) setCheck({ state: 'failed', text: 'Не удалось проверить файл раскрытия' });
+      }
+    })();
+    return () => {
+      live = false;
+    };
+    // Checked once, when the table closed.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [reveal]);
+  return (
+    <section className="menu closed" aria-label="Итог игры">
+      <h2>Итог игры</h2>
+      {rows.length > 0 && <Chart rows={rows} />}
+      <div className="menu-block">
+        <h3>Итог текстом</h3>
+        <textarea className="summary" readOnly value={text} rows={rows.length + 4} aria-label="Итог текстом" />
+        <div className="panel-row">
+          <button
+            className="btn btn-main"
+            type="button"
+            onClick={() => {
+              void navigator.clipboard?.writeText(text).then(() => setCopied(true));
+            }}
+          >
+            {copied ? 'Скопировано' : 'Скопировать итог'}
+          </button>
+        </div>
+      </div>
+      <div className="menu-block">
+        <h3>Проверка раздач</h3>
+        {check.state === 'checking' && <p className="menu-note">Проверяем раздачи…</p>}
+        {check.state === 'failed' && <p className="check-bad">{check.text}</p>}
+        {check.state === 'done' && (
+          <>
+            <p className="check-ok">{check.headline}</p>
+            {check.lines.map((line) => (
+              <p className="menu-note" key={line}>
+                {line}
+              </p>
+            ))}
+            <p className="menu-note">{check.keys}</p>
+          </>
+        )}
+        <div className="panel-row">
+          <a className="btn btn-quiet" href={reveal} download>
+            Скачать файл раскрытия
+          </a>
+          <a className="btn btn-quiet" href="/verify" target="_blank" rel="noreferrer">
+            Проверить на странице проверки
+          </a>
+        </div>
+      </div>
+    </section>
   );
 }

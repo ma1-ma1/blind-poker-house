@@ -81,7 +81,16 @@ describe('old tables', () => {
       expect(Object.fromEntries(state.players.map((p) => [p.playerId, p.stack]))).toEqual(expected.stacks);
       expect(Object.fromEntries(state.players.map((p) => [p.playerId, p.away]))).toEqual(expected.away);
       expect([state.handNo, state.button, state.seq]).toEqual([expected.handNo, expected.button, expected.seq]);
-      expect(revealFile(state)).toEqual(expected.reveal);
+      // Since stage 7b the file also says what was thrown in pineapple; everything else is as it was.
+      const file = revealFile(state) as { hands: Array<Record<string, unknown>> };
+      const stripped = { ...file, hands: file.hands.map(({ discarded: _discarded, ...hand }) => hand) };
+      expect(stripped).toEqual(expected.reveal);
+      for (const hand of file.hands) {
+        if (hand.variant !== 'pineapple') expect(hand.discarded).toBeUndefined();
+        for (const [seat, card] of Object.entries((hand.discarded ?? {}) as Record<string, string>)) {
+          expect((hand.hole as Record<string, string[]>)[seat]).toContain(card);
+        }
+      }
       expect(state.actingHostId).toBe(state.hostId);
       expect(state.config.timeBank).toEqual({ ms: 20_000, price: 10 });
       // No window to buy again: an old table deals on as it did.

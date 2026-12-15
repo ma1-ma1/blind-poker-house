@@ -21,8 +21,10 @@ import {
   nextDue,
   normalizeNick,
   replayTable,
+  tableLog,
   viewFor,
   type DecideResult,
+  type LogEntry,
   type TableCommand,
   type TableConfigInput,
   type TableState,
@@ -42,6 +44,8 @@ export interface Timing {
   rebuyMs: number;
   /** The host out of touch this long: his right goes to the next player in touch. */
   hostAwayMs: number;
+  /** A new table closes by itself after this long with nothing happening. */
+  idleMs: number;
 }
 
 /**
@@ -57,6 +61,7 @@ export const DEFAULT_TIMING: Timing = {
   runItTwiceMs: 15_000,
   rebuyMs: 10_000,
   hostAwayMs: 120_000,
+  idleMs: 30 * 60_000,
 };
 
 export const PIN_TRIES = 5;
@@ -251,6 +256,11 @@ export class TableHub {
 
   journal(tableId: string) {
     return this.store.events(tableId);
+  }
+
+  /** The table log as this player may see it now. */
+  logFor(tableId: string, playerId: string): LogEntry[] {
+    return this.runners.has(tableId) ? tableLog(this.store.events(tableId), playerId) : [];
   }
 
   info(tableId: string): Record<string, unknown> | undefined {
