@@ -498,6 +498,10 @@
   font-size: 0.6875rem;
 }
 
+.seat-num {
+  display: none;
+}
+
 /* ------------------------------------------------------------------ cards */
 
 .card {
@@ -845,7 +849,194 @@
   }
 }
 
+/* ------------------------------------------------------------------ the table menu */
+
+
+.menu {
+  display: grid;
+  gap: 1rem;
+  padding: 1rem;
+  border: 1px solid var(--line);
+  border-radius: 0.75rem;
+  background: var(--panel);
+}
+
+.menu h2,
+.menu h3 {
+  margin: 0;
+  color: var(--ivory);
+  font-size: 1rem;
+}
+
+.menu-block {
+  display: grid;
+  gap: 0.5rem;
+  padding-top: 0.75rem;
+  border-top: 1px solid var(--line);
+}
+
+.menu-note {
+  margin: 0;
+  color: var(--muted);
+  font-size: 0.875rem;
+}
+
+.menu-player {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem 0.75rem;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.menu input,
+.menu select,
+.rebuy-other input {
+  min-height: 2.75rem;
+  padding: 0.5rem;
+  border: 1px solid var(--line);
+  border-radius: 0.5rem;
+  background: var(--room);
+  color: inherit;
+  font: inherit;
+  font-variant-numeric: tabular-nums;
+}
+
+.chart {
+  width: 100%;
+  border-collapse: collapse;
+  font-variant-numeric: tabular-nums;
+}
+
+.chart th,
+.chart td {
+  padding: 0.375rem 0.25rem;
+  border-bottom: 1px solid var(--line);
+  text-align: right;
+}
+
+.chart th[scope='row'],
+.chart th:first-child {
+  text-align: left;
+  font-weight: normal;
+}
+
+.chart thead th {
+  color: var(--muted);
+  font-size: 0.8125rem;
+}
+
+.chart-me th[scope='row'] {
+  color: var(--brass);
+}
+
+.chart-note {
+  color: var(--muted);
+  font-size: 0.8125rem;
+}
+
+.chart .up {
+  color: #7fd19b;
+}
+
+.chart .down {
+  color: var(--bad);
+}
+
+.settings-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(8rem, 1fr));
+  gap: 0.5rem;
+}
+
+.settings-grid label,
+.settings-row label {
+  display: grid;
+  gap: 0.25rem;
+  color: var(--muted);
+  font-size: 0.8125rem;
+}
+
+.settings-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem 1rem;
+  align-items: end;
+}
+
+.menu .check {
+  display: flex;
+  gap: 0.5rem;
+  align-items: center;
+  min-height: 2.75rem;
+  color: inherit;
+  font-size: 0.875rem;
+}
+
+.menu .check input {
+  width: 1.25rem;
+  min-height: 0;
+}
+
+.chip-time {
+  flex: none;
+  justify-self: start;
+  margin-top: 0.25rem;
+  padding: 0 0.875rem;
+  color: var(--brass);
+  white-space: nowrap;
+}
+
+.rebuy-row {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(12rem, 1fr));
+  gap: 0.5rem;
+}
+
+.rebuy-other {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 0.5rem;
+}
+
+.rebuy-other input {
+  width: 100%;
+  min-width: 0;
+}
+
 @media (max-width: 40rem) {
+  /* A free seat is a numbered circle: it stays clear of the board. */
+  .seat-sit {
+    place-items: center;
+    width: 2.75rem;
+    min-width: 0;
+    height: 2.75rem;
+    padding: 0;
+    border-radius: 50%;
+  }
+
+  .seat-sit .seat-word,
+  .seat-sit .seat-no {
+    display: none;
+  }
+
+  .seat-sit .seat-num {
+    display: block;
+    color: var(--brass);
+    font-size: 0.875rem;
+  }
+
+  /* The board a little narrower, so that the side seats keep clear of it. */
+  .board .card-md {
+    width: 1.875rem;
+    height: 2.625rem;
+    font-size: 1rem;
+  }
+
+  .board {
+    gap: 0.1875rem;
+  }
+
   /* Four or five cards of a seat lie overlapped: the rank in the corner stays readable. */
   .seat-cards-many .card + .card {
     margin-left: -0.875rem;

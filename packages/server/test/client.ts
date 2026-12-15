@@ -15,6 +15,12 @@ export interface Behaviour {
   allIn?: number;
   /** Stop acting once this is true of a view, until cleared. */
   stopAt?: ((view: TableView) => boolean) | undefined;
+  /** How often to buy more time before acting. */
+  buyTime?: number;
+  /** Chips to ask for when the stack is gone. */
+  rebuy?: number;
+  /** As the host: approve every request for chips. */
+  approve?: boolean;
 }
 
 export function seeded(seed: number): () => number {
@@ -46,6 +52,8 @@ export class ProgramClient {
   notices: string[] = [];
   /** The games this client chose as the button, in order. */
   chosen: string[] = [];
+  /** How many times this client bought more time. */
+  timesBought = 0;
   closed: { code: number; reason: string } | null = null;
   token = '';
   playerId = '';
@@ -91,6 +99,13 @@ export class ProgramClient {
       });
       socket.addEventListener('error', () => reject(new Error(`${this.nick}: socket error`)));
     });
+  }
+
+  /** Goes away without a word, as a closed laptop does. */
+  disconnect(): void {
+    this.behaviour = { ...this.behaviour, act: false, commit: false, reveal: false };
+    this.socket?.close();
+    this.socket = null;
   }
 
   send(message: ClientMessage): void {
@@ -190,11 +205,37 @@ export class ProgramClient {
         }
       }
     }
+    const me = view.you;
+    if (me !== null && me.seat !== null && me.stack === 0 && me.rebuyRequest === null && (this.behaviour.rebuy ?? 0) > 0) {
+      const live = hand !== null && hand.phase !== 'complete' && hand.seats.some((entry) => entry.seat === me.seat && !entry.folded);
+      const id = `rebuy:${view.handsPlayed}`;
+      if (!live && !this.acted.has(id)) {
+        this.acted.add(id);
+        this.send({ type: 'rebuy', amount: this.behaviour.rebuy as number });
+      }
+    }
+    if (me?.host === true && this.behaviour.approve === true) {
+      for (const other of view.players) {
+        const id = `approve:${other.playerId}:${view.seq}`;
+        if (other.rebuyRequest !== null && !this.acted.has(id)) {
+          this.acted.add(id);
+          this.send({ type: 'approve-rebuy', playerId: other.playerId });
+        }
+      }
+    }
     if (hand === null || hand.legal === null || !this.behaviour.act) return;
     if (this.behaviour.stopAt?.(view) === true) return;
     const id = `${hand.handNo}:${hand.history.length}`;
     if (this.acted.has(id)) return;
     this.acted.add(id);
+    const mine = hand.seats.find((entry) => entry.seat === me?.seat);
+    if (hand.timeBought === null && (mine?.stack ?? 0) > view.config.timeBank.price + 1 && this.rand() < (this.behaviour.buyTime ?? 0)) {
+      this.timesBought += 1;
+      this.send({ type: 'buy-time' });
+      // The view after buying has fewer chips: act on that one.
+      this.acted.delete(id);
+      return;
+    }
     this.send({ type: 'act', action: this.choose(view) });
   }
 

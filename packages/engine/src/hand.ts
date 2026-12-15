@@ -172,6 +172,8 @@ export interface HandState {
   runItTwice: { from: AllInStreet; agreed: number[] } | null;
   history: HistoryEntry[];
   result: HandResult | null;
+  /** Chips paid for time: in the main pot, not a bet of anyone. */
+  dead: number;
 }
 
 export interface LegalActions {
@@ -295,6 +297,7 @@ export function startHand(setup: HandSetup): HandState {
     pending: [],
     runItTwice: null,
     history: [],
+    dead: 0,
     result: null,
   };
 
@@ -463,6 +466,11 @@ function settle(state: HandState, showdown: boolean): void {
   const { returned, pots } = buildPots(
     state.seats.map(({ seat, committed, folded }) => ({ seat, amount: committed, folded })),
   );
+  // Chips paid for time belong to the main pot.
+  if (state.dead > 0) {
+    const main = must(pots[0], 'main pot');
+    pots[0] = { ...main, amount: main.amount + state.dead };
+  }
   const live = liveSeats(state);
 
   // The boards a pot is decided on: both boards, both runs, or the one board.
@@ -595,6 +603,23 @@ export function act(state: HandState, action: HandAction): ActResult {
   if (state.phase === 'discard') return discard(state, action);
   if (state.phase === 'run-it-twice') return answerRunItTwice(state, action);
   return bet(state, action);
+}
+
+/**
+ * The player to bet pays for more time: the chips leave his stack and go to the main pot.
+ * It is not a bet: what everyone has to call stays as it was. He keeps chips to play with.
+ */
+export function payForTime(state: HandState, seat: number, amount: number): ActResult {
+  if (state.phase === 'complete' || state.result !== null) return refuse('hand-over', 'the hand is over');
+  if (state.phase !== 'betting' || state.toAct !== seat) return refuse('not-your-turn', `seat ${seat} is not to bet`);
+  const next = structuredClone(state);
+  const payer = must(next.seats.find((entry) => entry.seat === seat), 'paying seat');
+  if (!Number.isSafeInteger(amount) || amount < 1 || amount >= payer.stack) {
+    return refuse('bad-amount', `time costs a whole number of chips below the stack of ${payer.stack}`);
+  }
+  payer.stack -= amount;
+  next.dead += amount;
+  return { ok: true, state: next };
 }
 
 function discard(state: HandState, action: HandAction): ActResult {

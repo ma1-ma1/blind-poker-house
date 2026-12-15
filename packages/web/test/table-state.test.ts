@@ -29,6 +29,12 @@ const player = (over: Partial<PlayerView>): PlayerView => ({
   host: false,
   connected: true,
   request: null,
+  owner: false,
+  buyIns: 200,
+  left: false,
+  rebuyRequest: null,
+  rebuyUntil: null,
+  lastBuyIn: 200,
   ...over,
 });
 
@@ -68,6 +74,8 @@ function hand(over: Partial<HandView> = {}): HandView {
     pending: [],
     runItTwice: null,
     secondRun: null,
+    dead: 0,
+    timeBought: null,
     ...over,
   };
 }
@@ -79,7 +87,7 @@ function view(over: Partial<TableView> = {}, you: string | null = 'ann'): TableV
     seq: 10,
     serverTime: 1000,
     you: players.find((p) => p.playerId === you) ?? null,
-    config: { tableId: 'abc', smallBlind: 1, bigBlind: 2, buyIn: 200, seats: 6, keyWindowMs: 2000, turnMs: 25000, pauseMs: 6000, schedule: { mode: 'sequence', games: ['texas'], change: { every: 'hand' } }, bombPot: { enabled: true, bigBlinds: 3 }, runItTwice: false, choiceMs: 10000, discardMs: 15000, runItTwiceMs: 15000 },
+    config: { tableId: 'abc', smallBlind: 1, bigBlind: 2, buyIn: 200, seats: 6, keyWindowMs: 2000, turnMs: 25000, pauseMs: 6000, schedule: { mode: 'sequence', games: ['texas'], change: { every: 'hand' } }, bombPot: { enabled: true, bigBlinds: 3 }, runItTwice: false, choiceMs: 10000, discardMs: 15000, runItTwiceMs: 15000, timeBank: { ms: 20000, price: 10 }, rebuyMs: 10000 },
     running: true,
     paused: false,
     players,
@@ -88,6 +96,9 @@ function view(over: Partial<TableView> = {}, you: string | null = 'ann'): TableV
     handsPlayed: 3,
     choosing: null,
     noGame: false,
+    votes: {},
+    myVote: null,
+    configNext: null,
     ...over,
   };
 }

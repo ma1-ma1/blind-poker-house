@@ -113,6 +113,15 @@ export class Store {
     return this.db.transaction(work)();
   }
 
+  /** The host reset the pin: the next login under this nick sets a new one. */
+  resetPin(tableId: string, playerId: string): void {
+    this.db.prepare("UPDATE credentials SET salt = '', pin_hash = '' WHERE table_id = ? AND player_id = ?").run(tableId, playerId);
+  }
+
+  setPin(tableId: string, playerId: string, salt: string, pinHash: string): void {
+    this.db.prepare('UPDATE credentials SET salt = ?, pin_hash = ? WHERE table_id = ? AND player_id = ?').run(salt, pinHash, tableId, playerId);
+  }
+
   close(): void {
     this.db.close();
   }

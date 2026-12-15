@@ -11,7 +11,7 @@
  */
 
 import type { FastifyInstance } from 'fastify';
-import { isVariantId, type PlayerAction, type TableCommand } from '@bph/engine';
+import { isVariantId, type PlayerAction, type TableCommand, type TableSettings } from '@bph/engine';
 import { HubError, type Peer, type TableHub } from './hub.js';
 
 const HELLO_MS = 5000;
@@ -56,6 +56,26 @@ export function toCommand(playerId: string, message: Record<string, unknown>): T
       return isAction(message.action) ? { type: 'act', playerId, action: message.action } : null;
     case 'choose-game':
       return typeof message.game === 'string' && isVariantId(message.game) ? { type: 'choose-game', playerId, game: message.game } : null;
+    case 'set-config':
+      return typeof message.changes === 'object' && message.changes !== null && !Array.isArray(message.changes)
+        ? { type: 'set-config', playerId, changes: message.changes as TableSettings }
+        : null;
+    case 'buy-time':
+    case 'leave-seat':
+    case 'take-host':
+      return { type: message.type, playerId };
+    case 'rebuy': {
+      const amount = int(message.amount);
+      return amount === null ? null : { type: 'rebuy', playerId, amount };
+    }
+    case 'approve-rebuy':
+    case 'decline-rebuy':
+    case 'reset-pin':
+    case 'transfer-host':
+      return typeof message.playerId === 'string' ? { type: message.type, playerId, target: message.playerId } : null;
+    case 'vote-host':
+      // Who is in touch is filled in by the hub.
+      return typeof message.playerId === 'string' ? { type: 'vote-host', playerId, candidate: message.playerId, connected: [] } : null;
     default:
       return null;
   }

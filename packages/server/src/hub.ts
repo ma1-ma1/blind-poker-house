@@ -38,10 +38,26 @@ export interface Timing {
   choiceMs: number;
   discardMs: number;
   runItTwiceMs: number;
+  /** Time to buy chips again after losing them all. */
+  rebuyMs: number;
+  /** The host out of touch this long: his right goes to the next player in touch. */
+  hostAwayMs: number;
 }
 
-/** 2 s for the keys (plan), 20 + 5 s to act, 6 s between hands, 10 s to choose a game, 15 s to throw a card or answer run it twice. */
-export const DEFAULT_TIMING: Timing = { keyWindowMs: 2000, turnMs: 25_000, pauseMs: 6000, choiceMs: 10_000, discardMs: 15_000, runItTwiceMs: 15_000 };
+/**
+ * 2 s for the keys (plan), 20 + 5 s to act, 6 s between hands, 10 s to choose a game, 15 s to throw a card or answer
+ * run it twice, 10 s to buy chips again, 2 minutes out of touch for the host.
+ */
+export const DEFAULT_TIMING: Timing = {
+  keyWindowMs: 2000,
+  turnMs: 25_000,
+  pauseMs: 6000,
+  choiceMs: 10_000,
+  discardMs: 15_000,
+  runItTwiceMs: 15_000,
+  rebuyMs: 10_000,
+  hostAwayMs: 120_000,
+};
 
 export const PIN_TRIES = 5;
 export const LOCK_MS = 5 * 60_000;
@@ -92,6 +108,7 @@ class TableRunner {
   state: TableState;
   readonly peers = new Map<string, Peer>();
   private timer: NodeJS.Timeout | null = null;
+  private hostTimer: NodeJS.Timeout | null = null;
 
   constructor(
     private readonly hub: TableHub,
@@ -118,9 +135,33 @@ class TableRunner {
     let next = this.state;
     for (const event of result.events) next = apply(next, event);
     this.state = next;
+    for (const event of result.events) {
+      // The pin is the server's: the table keeps only the record of the reset.
+      if (event.type === 'pin-reset') this.hub.store.resetPin(this.tableId, event.target);
+    }
     this.broadcast();
     this.schedule();
+    this.watchHost();
     return result;
+  }
+
+  /** The host out of touch for a while: his right goes to the next player in touch. */
+  watchHost(): void {
+    const away = !this.peers.has(this.state.actingHostId) && !this.hub.closed;
+    if (!away) {
+      if (this.hostTimer !== null) clearTimeout(this.hostTimer);
+      this.hostTimer = null;
+      return;
+    }
+    if (this.hostTimer !== null) return;
+    this.hostTimer = setTimeout(() => {
+      this.hostTimer = null;
+      try {
+        this.handle({ type: 'host-offline', connected: [...this.peers.keys()] });
+      } catch (error) {
+        this.hub.log(`table ${this.tableId}: host watch failed`, error);
+      }
+    }, this.hub.timing.hostAwayMs);
   }
 
   broadcast(): void {
@@ -168,6 +209,8 @@ class TableRunner {
   stop(): void {
     if (this.timer !== null) clearTimeout(this.timer);
     this.timer = null;
+    if (this.hostTimer !== null) clearTimeout(this.hostTimer);
+    this.hostTimer = null;
   }
 }
 
@@ -177,7 +220,7 @@ export class TableHub {
   readonly random: (bytes: number) => Buffer;
   readonly log: (message: string, error?: unknown) => void;
   closed = false;
-  private readonly timing: Timing;
+  readonly timing: Timing;
   private readonly ownerHash: Buffer | null;
   private readonly runners = new Map<string, TableRunner>();
   private readonly failures = new Map<string, { count: number; lockedUntil: number }>();
@@ -198,6 +241,7 @@ export class TableHub {
       this.runners.set(tableId, runner);
       runner.handle({ type: 'restart' });
       runner.schedule();
+      runner.watchHost();
     }
   }
 
@@ -225,6 +269,7 @@ export class TableHub {
     const pin = body.pin;
     if (typeof pin !== 'string' || !PIN_PATTERN.test(pin)) throw new HubError(400, 'bad-pin', 'пин-код — от 4 до 12 цифр');
 
+    const { hostAwayMs: _hostAwayMs, ...tableTiming } = this.timing;
     const tableId = randomId(this.random, 10);
     const playerId = randomId(this.random, 12);
     // Games: texas alone unless the creator lists them; run it twice on unless he turns it off.
@@ -235,7 +280,7 @@ export class TableHub {
       bigBlind: Number(body.bigBlind),
       buyIn: Number(body.buyIn),
       seats: body.seats === undefined ? 9 : Number(body.seats),
-      ...this.timing,
+      ...tableTiming,
       schedule: { mode: body.mode === 'dealers-choice' ? 'dealers-choice' : 'sequence', games, change: { every: 'hand' } },
       runItTwice: body.runItTwice !== false,
     };
@@ -274,7 +319,11 @@ export class TableHub {
 
     const known = this.store.byNick(tableId, nickKey(nick));
     if (known !== undefined) {
-      if (!(await checkPin(pin, known.salt, known.pinHash))) {
+      if (known.pinHash === '') {
+        // The host reset the pin: this one is the new pin.
+        const { salt, pinHash } = await hashPin(pin);
+        this.store.setPin(tableId, known.playerId, salt, pinHash);
+      } else if (!(await checkPin(pin, known.salt, known.pinHash))) {
         // A lock that has run out starts the count again.
         const expired = failure !== undefined && failure.lockedUntil !== 0 && failure.lockedUntil <= this.now();
         const count = expired ? 1 : (failure?.count ?? 0) + 1;
@@ -327,6 +376,9 @@ export class TableHub {
     runner.peers.set(playerId, peer);
     const result = runner.handle({ type: 'connected', playerId });
     if (!result.ok || result.events.length === 0) runner.broadcast();
+    // The creator of the table is back: his right comes back to him.
+    if (playerId === runner.state.hostId) runner.handle({ type: 'host-online', playerId });
+    runner.watchHost();
   }
 
   detach(tableId: string, playerId: string, peer: Peer): void {
@@ -334,6 +386,7 @@ export class TableHub {
     if (runner === undefined || runner.peers.get(playerId) !== peer) return;
     runner.peers.delete(playerId);
     runner.broadcast();
+    runner.watchHost();
   }
 
   /** A player's command; the error to send back, if any. */
@@ -341,7 +394,8 @@ export class TableHub {
     const runner = this.runners.get(tableId);
     if (runner === undefined) return { code: 'no-table', message: 'такого стола нет' };
     try {
-      const result = runner.handle(command);
+      const filled: TableCommand = command.type === 'vote-host' ? { ...command, connected: [...runner.peers.keys()] } : command;
+      const result = runner.handle(filled);
       return result.ok ? null : result.error;
     } catch (error) {
       this.log(`table ${tableId}: command ${command.type} failed`, error);

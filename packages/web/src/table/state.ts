@@ -6,7 +6,7 @@
 
 import { GAME_NAMES } from '../verify/screen.js';
 import type { KeyMark } from './protocol.js';
-import type { HandView, HistoryEntry, LegalActions, TableView } from './types.js';
+import type { HandView, HistoryEntry, LegalActions, TableConfigView, TableSettingsView, TableView } from './types.js';
 
 // ---------------------------------------------------------------------------
 // Cards
@@ -340,7 +340,9 @@ export function statusLine(view: TableView): string {
   if (you === null) return 'Войдите, чтобы сесть за стол';
   if (view.paused) return 'Нет связи с игроками. Пауза, пока кто-нибудь не вернётся';
   if (you.request !== null) return `Ждём, когда хост подтвердит место ${you.request.seat} и закуп ${you.request.buyIn}`;
-  if (you.seat === null) return 'Выберите свободное место';
+  if (you.seat === null) {
+    return you.left ? `Вы вышли из-за стола со стеком ${you.stack}. Выберите место, чтобы вернуться` : 'Выберите свободное место';
+  }
   const hand = view.hand;
   const live = hand !== null && hand.phase !== 'complete';
   if (live && hand.toAct === you.seat) return 'Ваш ход';
@@ -350,6 +352,13 @@ export function statusLine(view: TableView): string {
   }
   if (view.choosing !== null) return view.choosing.chooser === you.seat ? 'Выберите игру' : `${nickAt(view, view.choosing.chooser)} выбирает игру`;
   if (view.noGame) return 'Ни одна игра из списка не подходит к столу';
+  const playing = live && hand.seats.some((seat) => seat.seat === you.seat && !seat.folded);
+  if (!playing && you.rebuyRequest !== null) return `Ждём, когда хост подтвердит докуп ${you.rebuyRequest}`;
+  if (!playing && you.stack === 0) {
+    return you.rebuyUntil !== null && you.rebuyUntil > view.serverTime
+      ? `Докупить фишки? Не больше ${rebuyLimit(view)} — сразу, больше — через хоста`
+      : 'Фишки кончились. Докуп — через хоста';
+  }
   if (you.away) return 'Вы отошли. Раздачи идут без вас';
   if (!view.running) return you.host ? 'Начните игру, когда все сядут' : 'Ждём, когда хост начнёт игру';
   if (live && hand.toAct !== null) return `Ходит ${nickAt(view, hand.toAct)}`;
@@ -379,6 +388,146 @@ export function hostRequests(view: TableView): Array<{ playerId: string; nick: s
   );
 }
 
+// ---------------------------------------------------------------------------
+// Chips and the host
+// ---------------------------------------------------------------------------
+
+const rebuyLimit = (view: TableView): number => Math.max(view.config.buyIn, view.you?.lastBuyIn ?? 0);
+
+export interface ChartRow {
+  playerId: string;
+  nick: string;
+  buyIns: number;
+  stack: number;
+  /** Stack less buy-ins: what the player is up or down. */
+  result: number;
+  note: string | null;
+  me: boolean;
+}
+
+/** Everyone who bought chips: seated by seat, then those who left. */
+export function tableChart(view: TableView): ChartRow[] {
+  const bought = view.players.filter((player) => player.buyIns > 0);
+  const seated = bought.filter((player) => player.seat !== null).sort((a, b) => (a.seat as number) - (b.seat as number));
+  const gone = bought.filter((player) => player.seat === null);
+  return [...seated, ...gone].map((player) => ({
+    playerId: player.playerId,
+    nick: player.nick,
+    buyIns: player.buyIns,
+    stack: player.stack,
+    result: player.stack - player.buyIns,
+    note: player.left ? `вышел с ${player.stack}` : player.away ? 'отошёл' : null,
+    me: player.playerId === view.you?.playerId,
+  }));
+}
+
+export interface RebuyPanel {
+  /** The one-tap amount: the last buy-in. */
+  quick: number;
+  /** In the window: up to this goes at once. */
+  limit: number | null;
+  secondsLeft: number | null;
+  /** Asked the host for this much. */
+  waiting: number | null;
+}
+
+/** Buying chips: when I am seated and not playing in a hand. */
+export function rebuyPanel(view: TableView, elapsedMs: number): RebuyPanel | null {
+  const you = view.you;
+  if (you === null || you.seat === null) return null;
+  const hand = view.hand;
+  if (hand !== null && hand.phase !== 'complete' && hand.seats.some((seat) => seat.seat === you.seat && !seat.folded)) return null;
+  const left = you.rebuyUntil === null ? 0 : Math.ceil((you.rebuyUntil - view.serverTime - elapsedMs) / 1000);
+  const open = left > 0;
+  return {
+    quick: you.lastBuyIn ?? view.config.buyIn,
+    limit: open ? rebuyLimit(view) : null,
+    secondsLeft: open ? left : null,
+    waiting: you.rebuyRequest,
+  };
+}
+
+/** For the host: who asks for chips. */
+export function rebuyRequests(view: TableView): Array<{ playerId: string; nick: string; amount: number }> {
+  if (view.you?.host !== true) return [];
+  return view.players.flatMap((player) =>
+    player.rebuyRequest === null ? [] : [{ playerId: player.playerId, nick: player.nick, amount: player.rebuyRequest }],
+  );
+}
+
+/** More time: on my turn, once, if I keep chips to play with. */
+export function timeBankButton(view: TableView): { label: string } | null {
+  const hand = view.hand;
+  const seat = view.you?.seat ?? null;
+  if (hand === null || seat === null || hand.phase !== 'betting' || hand.toAct !== seat || hand.legal === null) return null;
+  if (hand.timeBought !== null) return null;
+  const { ms, price } = view.config.timeBank;
+  const stack = hand.seats.find((entry) => entry.seat === seat)?.stack ?? 0;
+  return stack > price ? { label: `+${Math.round(ms / 1000)} с за ${price}` } : null;
+}
+
+/** Who may be voted the temporary host: the players at the table but the host. */
+export function voteOptions(view: TableView): Array<{ playerId: string; nick: string; votes: number; mine: boolean }> {
+  return view.players
+    .filter((player) => player.seat !== null && !player.host)
+    .sort((a, b) => (a.seat as number) - (b.seat as number))
+    .map((player) => ({ playerId: player.playerId, nick: player.nick, votes: view.votes[player.playerId] ?? 0, mine: view.myVote === player.playerId }));
+}
+
+export interface SettingsForm {
+  smallBlind: number;
+  bigBlind: number;
+  buyIn: number;
+  turnSeconds: number;
+  pauseSeconds: number;
+  timeSeconds: number;
+  timePrice: number;
+  bombPot: boolean;
+  bombBigBlinds: number;
+  games: string[];
+  mode: 'sequence' | 'dealers-choice';
+  runItTwice: boolean;
+}
+
+export function settingsForm(config: TableConfigView): SettingsForm {
+  return {
+    smallBlind: config.smallBlind,
+    bigBlind: config.bigBlind,
+    buyIn: config.buyIn,
+    turnSeconds: Math.round(config.turnMs / 1000),
+    pauseSeconds: Math.round(config.pauseMs / 1000),
+    timeSeconds: Math.round(config.timeBank.ms / 1000),
+    timePrice: config.timeBank.price,
+    bombPot: config.bombPot.enabled,
+    bombBigBlinds: config.bombPot.bigBlinds,
+    games: [...config.schedule.games],
+    mode: config.schedule.mode,
+    runItTwice: config.runItTwice,
+  };
+}
+
+/** Only what the host changed, in the table's own terms. */
+export function settingsChanges(form: SettingsForm, config: TableConfigView): TableSettingsView {
+  const changes: TableSettingsView = {};
+  if (form.smallBlind !== config.smallBlind) changes.smallBlind = form.smallBlind;
+  if (form.bigBlind !== config.bigBlind) changes.bigBlind = form.bigBlind;
+  if (form.buyIn !== config.buyIn) changes.buyIn = form.buyIn;
+  if (form.turnSeconds * 1000 !== config.turnMs) changes.turnMs = form.turnSeconds * 1000;
+  if (form.pauseSeconds * 1000 !== config.pauseMs) changes.pauseMs = form.pauseSeconds * 1000;
+  if (form.timeSeconds * 1000 !== config.timeBank.ms || form.timePrice !== config.timeBank.price) {
+    changes.timeBank = { ms: form.timeSeconds * 1000, price: form.timePrice };
+  }
+  if (form.bombPot !== config.bombPot.enabled || form.bombBigBlinds !== config.bombPot.bigBlinds) {
+    changes.bombPot = { enabled: form.bombPot, bigBlinds: form.bombBigBlinds };
+  }
+  const sameGames = form.games.length === config.schedule.games.length && form.games.every((game, k) => game === config.schedule.games[k]);
+  if (!sameGames || form.mode !== config.schedule.mode) {
+    changes.schedule = { mode: form.mode, games: [...form.games], change: config.schedule.change };
+  }
+  if (form.runItTwice !== config.runItTwice) changes.runItTwice = form.runItTwice;
+  return changes;
+}
+
 /** Whole seconds left to act, by the server's clock: `elapsedMs` since the view arrived. */
 export function turnSecondsLeft(view: TableView, elapsedMs: number): number | null {
   const deadline = view.hand?.turnDeadline ?? null;
@@ -403,6 +552,13 @@ const ERRORS: Record<string, string> = {
   'creation-closed': 'Создание столов закрыто',
   'wrong-owner-code': 'Неверный код владельца',
   'bad-table': 'Проверьте блайнды и закуп',
+  'bad-config': 'Такие настройки стол не примет: проверьте блайнды, время и список игр',
+  'already-bought': 'Время на этот ход уже куплено',
+  'cannot-afford': 'Не хватает фишек на дополнительное время',
+  'not-seated': 'Сначала сядьте за стол',
+  'in-hand': 'Это можно, когда раздача закончится',
+  'already-asked': 'Хост уже получил вашу просьбу',
+  'not-owner': 'Забрать право хоста может только создатель стола',
 };
 
 export const errorText = (code: string): string => ERRORS[code] ?? 'Не получилось. Попробуйте ещё раз';

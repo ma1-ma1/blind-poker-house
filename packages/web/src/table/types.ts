@@ -75,6 +75,8 @@ export interface HandView {
   pending: number[];
   runItTwice: { from: 'preflop' | 'flop' | 'turn'; agreed: number[] } | null;
   secondRun: string[] | null;
+  dead: number;
+  timeBought: number | null;
   result: HandResultView | null;
 }
 
@@ -97,9 +99,17 @@ export interface PlayerView {
   seat: number | null;
   stack: number;
   away: boolean;
+  /** Has the rights of the host now. */
   host: boolean;
+  /** Created the table. */
+  owner: boolean;
   connected: boolean;
   request: { seat: number; buyIn: number } | null;
+  buyIns: number;
+  left: boolean;
+  rebuyRequest: number | null;
+  rebuyUntil: number | null;
+  lastBuyIn: number | null;
 }
 
 export interface TableConfigView {
@@ -117,6 +127,8 @@ export interface TableConfigView {
   choiceMs: number;
   discardMs: number;
   runItTwiceMs: number;
+  timeBank: { ms: number; price: number };
+  rebuyMs: number;
 }
 
 export interface TableView {
@@ -133,6 +145,9 @@ export interface TableView {
   handsPlayed: number;
   choosing: { chooser: number; options: string[]; fallback: string; deadline: number } | null;
   noGame: boolean;
+  votes: Record<string, number>;
+  myVote: string | null;
+  configNext: TableSettingsView | null;
 }
 
 export type PlayerAction =
@@ -156,7 +171,22 @@ export type ClientMessage =
   | { type: 'commit'; handNo: number; attemptNo: number; commitment: string }
   | { type: 'reveal'; handNo: number; attemptNo: number; key: string }
   | { type: 'act'; action: PlayerAction }
-  | { type: 'choose-game'; game: string };
+  | { type: 'choose-game'; game: string }
+  | { type: 'set-config'; changes: TableSettingsView }
+  | { type: 'buy-time' }
+  | { type: 'rebuy'; amount: number }
+  | { type: 'approve-rebuy'; playerId: string }
+  | { type: 'decline-rebuy'; playerId: string }
+  | { type: 'leave-seat' }
+  | { type: 'reset-pin'; playerId: string }
+  | { type: 'transfer-host'; playerId: string }
+  | { type: 'take-host' }
+  | { type: 'vote-host'; playerId: string };
+
+/** What the host may change during the game. */
+export type TableSettingsView = Partial<
+  Pick<TableConfigView, 'smallBlind' | 'bigBlind' | 'buyIn' | 'turnMs' | 'pauseMs' | 'timeBank' | 'bombPot' | 'schedule' | 'runItTwice'>
+>;
 
 /** Messages from the server. */
 export type ServerMessage =

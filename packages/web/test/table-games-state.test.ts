@@ -3,7 +3,7 @@ import { boardRows, choicePanel, discardPanel, resultLines, ritPanel, seatModels
 import type { HandView, PlayerView, TableView } from '../src/table/types.js';
 
 const player = (over: Partial<PlayerView>): PlayerView => ({
-  playerId: 'p', nick: 'p', seat: null, stack: 200, away: false, host: false, connected: true, request: null, ...over,
+  playerId: 'p', nick: 'p', seat: null, stack: 200, away: false, host: false, connected: true, request: null, owner: false, buyIns: 200, left: false, rebuyRequest: null, rebuyUntil: null, lastBuyIn: 200, ...over,
 });
 const PLAYERS = [
   player({ playerId: 'ann', nick: 'Аня', seat: 1, host: true }),
@@ -18,7 +18,7 @@ function hand(over: Partial<HandView> = {}): HandView {
       { seat: 1, playerId: 'ann', nick: 'Аня', stack: 198, bet: 0, committed: 2, folded: false, allIn: false, cards: ['As', 'Kd', '7c'], thrown: null },
     ],
     boards: [['2h', '9s', 'Tc']], street: 'flop', phase: 'discard', toAct: null, turnDeadline: 16000, pot: 4, legal: null, history: [],
-    bombPot: null, pending: [4, 1], runItTwice: null, secondRun: null, result: null,
+    bombPot: null, pending: [4, 1], runItTwice: null, secondRun: null, result: null, dead: 0, timeBought: null,
     ...over,
   };
 }
@@ -29,9 +29,9 @@ function view(over: Partial<TableView> = {}, you = 'ann'): TableView {
     config: {
       tableId: 't', smallBlind: 1, bigBlind: 2, buyIn: 200, seats: 6, keyWindowMs: 2000, turnMs: 25000, pauseMs: 6000,
       schedule: { mode: 'sequence', games: ['pineapple'], change: { every: 'hand' } }, bombPot: { enabled: true, bigBlinds: 3 },
-      runItTwice: true, choiceMs: 10000, discardMs: 15000, runItTwiceMs: 15000,
+      runItTwice: true, choiceMs: 10000, discardMs: 15000, runItTwiceMs: 15000, timeBank: { ms: 20000, price: 10 }, rebuyMs: 10000,
     },
-    running: true, paused: false, players: PLAYERS, attempt: null, hand: hand(), handsPlayed: 6, choosing: null, noGame: false,
+    running: true, paused: false, players: PLAYERS, attempt: null, hand: hand(), handsPlayed: 6, choosing: null, noGame: false, votes: {}, myVote: null, configNext: null,
     ...over,
   };
 }

@@ -244,6 +244,15 @@ describe('run it twice at the table', () => {
     expect(view?.result?.pots[0]?.results).toHaveLength(2);
   });
 
+  it('an answer that crossed a refusal is let go quietly', () => {
+    const table = allIn();
+    table.run({ type: 'act', playerId: 'bob', action: { type: 'run-it-twice', agree: false } });
+    expect(table.state.hand?.state.phase).toBe('complete');
+    expect(table.run({ type: 'act', playerId: 'host', action: { type: 'run-it-twice', agree: true } })).toEqual([]);
+    // Anything else after the hand is still refused.
+    expect(table.attempt({ type: 'act', playerId: 'host', action: { type: 'check' } })).toMatchObject({ ok: false, error: { code: 'not-in-hand' } });
+  });
+
   it('no answer in time is a refusal: one run', () => {
     const table = allIn();
     table.run({ type: 'act', playerId: 'bob', action: { type: 'run-it-twice', agree: true } });

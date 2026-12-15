@@ -27,6 +27,7 @@ import type { AllInStreet } from './deal.js';
 import { commitmentOf, deriveDeck, fromHex, matchesCommitment, TABLE_ID_PATTERN } from './deck.js';
 import {
   act,
+  payForTime,
   legalActions,
   startHand,
   type HandAction,
@@ -87,17 +88,31 @@ export interface TableConfig {
   discardMs: number;
   /** Time to answer run it twice. */
   runItTwiceMs: number;
+  /** More time to act, bought once a turn: how long and for how many chips (into the main pot). */
+  timeBank: { ms: number; price: number };
+  /** Time to buy chips again after losing them all; 0: no such window. */
+  rebuyMs: number;
 }
 
-/** What a stage 3 journal left out: a texas-only table without run it twice. */
-export const TABLE_DEFAULTS: Pick<TableConfig, 'schedule' | 'bombPot' | 'runItTwice' | 'choiceMs' | 'discardMs' | 'runItTwiceMs'> = {
+/** What older journals left out: a texas-only table without run it twice, the time and rebuy rules of the plan. */
+export const TABLE_DEFAULTS: Pick<
+  TableConfig,
+  'schedule' | 'bombPot' | 'runItTwice' | 'choiceMs' | 'discardMs' | 'runItTwiceMs' | 'timeBank' | 'rebuyMs'
+> = {
   schedule: { mode: 'sequence', games: ['texas'], change: { every: 'hand' } },
   bombPot: DEFAULT_BOMB_POT,
   runItTwice: false,
   choiceMs: 10_000,
   discardMs: 15_000,
   runItTwiceMs: 15_000,
+  timeBank: { ms: 20_000, price: 10 },
+  // A table created before the rebuy window deals on as it did: no window. New tables get 10 s from the server.
+  rebuyMs: 0,
 };
+
+/** What the host may change during the game. */
+export const SETTING_KEYS = ['smallBlind', 'bigBlind', 'buyIn', 'turnMs', 'pauseMs', 'timeBank', 'bombPot', 'schedule', 'runItTwice'] as const;
+export type TableSettings = Partial<Pick<TableConfig, (typeof SETTING_KEYS)[number]>>;
 
 export type TableConfigInput = Omit<TableConfig, keyof typeof TABLE_DEFAULTS> & Partial<typeof TABLE_DEFAULTS>;
 
@@ -114,7 +129,35 @@ export interface TablePlayer {
   request: { seat: number; buyIn: number } | null;
   /** Turns in a row that ran out of time. */
   timeouts: number;
+  /** Chips bought at this table: the first buy-in and every rebuy. */
+  buyIns: number;
+  /** The last buy-in or rebuy: the one-tap rebuy. */
+  lastBuyIn: number | null;
+  /** Left the seat: the stack is kept for his return. */
+  left: boolean;
+  /** Asked the host for chips. */
+  rebuyRequest: number | null;
+  /** Lost his chips: until then he may buy again at once, and the next hand waits. */
+  rebuyUntil: number | null;
+  /** Rebuy approved during a hand he folded: added when the hand ends. */
+  pending: number;
 }
+
+const newPlayer = (playerId: string, nick: string): TablePlayer => ({
+  playerId,
+  nick,
+  seat: null,
+  stack: 0,
+  away: false,
+  request: null,
+  timeouts: 0,
+  buyIns: 0,
+  lastBuyIn: null,
+  left: false,
+  rebuyRequest: null,
+  rebuyUntil: null,
+  pending: 0,
+});
 
 export type AttemptPhase = 'commit' | 'reveal';
 
@@ -182,6 +225,8 @@ export interface TableHand {
   state: HandState;
   /** When the player to act runs out of time; null outside the betting. */
   turnDeadline: number | null;
+  /** The seat that bought more time on this turn. */
+  timeBought: number | null;
 }
 
 export interface TableState {
@@ -213,7 +258,16 @@ export interface TableState {
   choosing: { chooser: number; options: VariantId[]; fallback: VariantId; deadline: number } | null;
   /** The game the next attempt deals: chosen, or kept from a voided attempt. */
   nextGame: PlayedGame | null;
+  /** Who has the rights of the host now; the creator of the table is hostId. */
+  actingHostId: string;
+  hostReason: HostReason;
+  /** Votes for a temporary host: voter to candidate. */
+  votes: Record<string, string>;
+  /** Settings changed during a hand: they apply when it ends. */
+  pendingConfig: TableSettings | null;
 }
+
+export type HostReason = 'owner' | 'transfer' | 'offline' | 'vote' | 'back';
 
 // ---------------------------------------------------------------------------
 // Events
@@ -248,7 +302,17 @@ export type TableEvent =
   | { type: 'hand-dealt'; at: number }
   | { type: 'acted'; at: number; action: HandAction; timeout?: boolean; auto?: boolean }
   | { type: 'choice-started'; at: number; chooser: number; options: VariantId[]; fallback: VariantId }
-  | { type: 'game-chosen'; at: number; game: VariantId; auto?: boolean };
+  | { type: 'game-chosen'; at: number; game: VariantId; auto?: boolean }
+  | { type: 'config-changed'; at: number; by: string; changes: TableSettings }
+  | { type: 'time-bought'; at: number; seat: number; price: number; ms: number }
+  | { type: 'rebuy-requested'; at: number; playerId: string; amount: number }
+  | { type: 'rebought'; at: number; playerId: string; amount: number; by: string | null }
+  | { type: 'rebuy-declined'; at: number; playerId: string; by: string }
+  | { type: 'seat-left'; at: number; playerId: string }
+  | { type: 'seat-returned'; at: number; playerId: string; seat: number }
+  | { type: 'pin-reset'; at: number; by: string; target: string }
+  | { type: 'host-changed'; at: number; to: string; reason: Exclude<HostReason, 'owner'>; by: string | null }
+  | { type: 'host-voted'; at: number; voter: string; candidate: string };
 
 // ---------------------------------------------------------------------------
 // Commands
@@ -275,7 +339,20 @@ export type TableCommand =
   | { type: 'reveal'; playerId: string; handNo: number; attemptNo: number; key: string }
   | { type: 'act'; playerId: string; action: PlayerAction }
   | { type: 'choose-game'; playerId: string; game: VariantId }
+  | { type: 'set-config'; playerId: string; changes: TableSettings }
+  | { type: 'buy-time'; playerId: string }
+  | { type: 'rebuy'; playerId: string; amount: number }
+  | { type: 'approve-rebuy'; playerId: string; target: string }
+  | { type: 'decline-rebuy'; playerId: string; target: string }
+  | { type: 'leave-seat'; playerId: string }
+  | { type: 'reset-pin'; playerId: string; target: string }
+  | { type: 'transfer-host'; playerId: string; target: string }
+  | { type: 'take-host'; playerId: string }
+  /** The server fills in who is in touch. */
+  | { type: 'vote-host'; playerId: string; candidate: string; connected: readonly string[] }
   // From the server itself:
+  | { type: 'host-offline'; connected: readonly string[] }
+  | { type: 'host-online'; playerId: string }
   | { type: 'start-attempt'; serverSecret: string }
   | { type: 'tick' }
   | { type: 'restart' }
@@ -301,7 +378,14 @@ export type TableErrorCode =
   | 'refused'
   | 'not-chooser'
   | 'bad-game'
-  | 'nothing-due';
+  | 'nothing-due'
+  | 'bad-config'
+  | 'already-bought'
+  | 'cannot-afford'
+  | 'not-seated'
+  | 'in-hand'
+  | 'already-asked'
+  | 'not-owner';
 
 export interface TableError {
   code: TableErrorCode;
@@ -340,7 +424,11 @@ export function validateConfig(config: TableConfig): void {
   }
   if (typeof bombPot.enabled !== 'boolean' || !isChips(bombPot.bigBlinds)) throw new RangeError('a bomb is a whole number of big blinds');
   if (typeof config.runItTwice !== 'boolean') throw new RangeError('run it twice is on or off');
-  for (const key of ['keyWindowMs', 'turnMs', 'pauseMs', 'choiceMs', 'discardMs', 'runItTwiceMs'] as const) {
+  const { timeBank } = config;
+  if (typeof timeBank !== 'object' || timeBank === null || !isChips(timeBank.price) || !isChips(timeBank.ms)) {
+    throw new RangeError('more time is a whole number of ms for a whole number of chips');
+  }
+  for (const key of ['keyWindowMs', 'turnMs', 'pauseMs', 'choiceMs', 'discardMs', 'runItTwiceMs', 'rebuyMs'] as const) {
     if (!Number.isSafeInteger(config[key]) || config[key] < 0) throw new RangeError(`${key} must be a whole number of ms`);
   }
 }
@@ -404,7 +492,9 @@ export function nextDue(state: TableState): Due | null {
   }
   if (!state.running || state.paused || eligibleSeats(state).length < 2) return null;
   if (planNext(state).kind === 'none') return null;
-  return { kind: 'start-attempt', at: state.nextAttemptAt };
+  // A player who lost his chips has a few seconds to buy again: the hand waits.
+  const windows = state.players.flatMap((player) => (player.rebuyUntil === null ? [] : [player.rebuyUntil]));
+  return { kind: 'start-attempt', at: Math.max(state.nextAttemptAt, ...windows) };
 }
 
 // ---------------------------------------------------------------------------
@@ -429,7 +519,7 @@ export function decide(state: TableState, command: TableCommand, now: number): D
     case 'decline':
       return decideApproval(state, command, now);
     case 'start':
-      if (command.playerId !== state.hostId) return fail('not-host', 'only the host starts the game');
+      if (command.playerId !== state.actingHostId) return fail('not-host', 'only the host starts the game');
       return state.running ? ok() : ok({ type: 'started', at: now });
     case 'away':
     case 'back': {
@@ -439,7 +529,7 @@ export function decide(state: TableState, command: TableCommand, now: number): D
       return player.away === away ? ok() : ok({ type: 'away', at: now, playerId: player.playerId, away });
     }
     case 'resume':
-      if (command.playerId !== state.hostId) return fail('not-host', 'only the host lifts the pause');
+      if (command.playerId !== state.actingHostId) return fail('not-host', 'only the host lifts the pause');
       return state.paused ? ok({ type: 'resumed', at: now }) : ok();
     case 'connected': {
       const player = playerOf(state, command.playerId);
@@ -458,6 +548,53 @@ export function decide(state: TableState, command: TableCommand, now: number): D
       if (!choosing.options.includes(command.game)) return fail('bad-game', 'this game is not on the list');
       return ok({ type: 'game-chosen', at: now, game: command.game });
     }
+    case 'set-config':
+      return decideSetConfig(state, command, now);
+    case 'buy-time':
+      return decideBuyTime(state, command.playerId, now);
+    case 'rebuy':
+      return decideRebuy(state, command, now);
+    case 'approve-rebuy':
+    case 'decline-rebuy': {
+      if (command.playerId !== state.actingHostId) return fail('not-host', 'only the host approves chips');
+      const target = playerOf(state, command.target);
+      if (target === undefined) return fail('unknown-player', 'no such player at this table');
+      if (target.rebuyRequest === null) return fail('no-request', 'this player has not asked for chips');
+      return command.type === 'approve-rebuy'
+        ? ok({ type: 'rebought', at: now, playerId: target.playerId, amount: target.rebuyRequest, by: command.playerId })
+        : ok({ type: 'rebuy-declined', at: now, playerId: target.playerId, by: command.playerId });
+    }
+    case 'leave-seat': {
+      const player = playerOf(state, command.playerId);
+      if (player === undefined) return fail('unknown-player', 'no such player at this table');
+      if (player.seat === null) return fail('not-seated', 'you have no seat');
+      if (dealtIn(state, player.seat)) return fail('in-hand', 'leave the seat when the hand is over');
+      return ok({ type: 'seat-left', at: now, playerId: player.playerId });
+    }
+    case 'reset-pin': {
+      if (command.playerId !== state.actingHostId) return fail('not-host', 'only the host resets a pin');
+      if (playerOf(state, command.target) === undefined) return fail('unknown-player', 'no such player at this table');
+      return ok({ type: 'pin-reset', at: now, by: command.playerId, target: command.target });
+    }
+    case 'transfer-host': {
+      if (command.playerId !== state.actingHostId && command.playerId !== state.hostId) return fail('not-host', 'only the host passes his right');
+      const target = playerOf(state, command.target);
+      if (target === undefined) return fail('unknown-player', 'no such player at this table');
+      if (target.seat === null) return fail('not-seated', 'the host is a player at the table');
+      if (target.playerId === state.actingHostId) return ok();
+      return ok({ type: 'host-changed', at: now, to: target.playerId, reason: 'transfer', by: command.playerId });
+    }
+    case 'take-host':
+      if (command.playerId !== state.hostId) return fail('not-owner', 'only the creator of the table takes the right back');
+      return state.actingHostId === state.hostId ? ok() : ok({ type: 'host-changed', at: now, to: state.hostId, reason: 'back', by: command.playerId });
+    case 'vote-host':
+      return decideVote(state, command, now);
+    case 'host-offline':
+      return decideHostOffline(state, command.connected, now);
+    case 'host-online':
+      return command.playerId === state.hostId && state.actingHostId !== state.hostId
+        ? ok({ type: 'host-changed', at: now, to: state.hostId, reason: 'back', by: null })
+        : ok();
     case 'start-attempt':
       return decideStartAttempt(state, command.serverSecret, now);
     case 'tick':
@@ -488,10 +625,12 @@ function decideRequestSeat(
   const { seat, buyIn } = command;
   if (!Number.isInteger(seat) || seat < 1 || seat > state.config.seats) return fail('bad-seat', `seats are 1 to ${state.config.seats}`);
   if (playerAt(state, seat) !== undefined) return fail('seat-taken', `seat ${seat} is taken`);
+  // Back after leaving the seat: the same stack, any free seat, no host needed.
+  if (player.left) return ok({ type: 'seat-returned', at: now, playerId: player.playerId, seat });
   if (!isChips(buyIn)) return fail('bad-amount', 'a buy-in is a positive whole number of chips');
   const events: TableEvent[] = [{ type: 'seat-requested', at: now, playerId: player.playerId, seat, buyIn }];
   // The host needs nobody's approval but his own.
-  if (player.playerId === state.hostId) events.push({ type: 'seat-approved', at: now, playerId: player.playerId });
+  if (player.playerId === state.actingHostId) events.push({ type: 'seat-approved', at: now, playerId: player.playerId });
   return ok(...events);
 }
 
@@ -500,13 +639,99 @@ function decideApproval(
   command: Extract<TableCommand, { type: 'approve' | 'decline' }>,
   now: number,
 ): DecideResult {
-  if (command.playerId !== state.hostId) return fail('not-host', 'only the host seats players');
+  if (command.playerId !== state.actingHostId) return fail('not-host', 'only the host seats players');
   const target = playerOf(state, command.target);
   if (target === undefined) return fail('unknown-player', 'no such player at this table');
   if (target.request === null) return fail('no-request', 'this player has not asked for a seat');
   if (command.type === 'decline') return ok({ type: 'seat-declined', at: now, playerId: target.playerId });
   if (playerAt(state, target.request.seat) !== undefined) return fail('seat-taken', `seat ${target.request.seat} is taken`);
   return ok({ type: 'seat-approved', at: now, playerId: target.playerId });
+}
+
+/** The seat is in the attempt to deal or in the hand being played. */
+function dealtIn(state: TableState, seat: number): boolean {
+  if (state.attempt !== null && state.attempt.seats.includes(seat)) return true;
+  return handInPlay(state) && (state.hand?.state.order.includes(seat) ?? false);
+}
+
+function decideSetConfig(state: TableState, command: Extract<TableCommand, { type: 'set-config' }>, now: number): DecideResult {
+  if (command.playerId !== state.actingHostId) return fail('not-host', 'only the host changes the table');
+  const { changes } = command;
+  if (typeof changes !== 'object' || changes === null || Array.isArray(changes)) return fail('bad-config', 'nothing to change');
+  const keys = Object.keys(changes);
+  if (keys.length === 0 || !keys.every((key) => (SETTING_KEYS as readonly string[]).includes(key))) {
+    return fail('bad-config', `the host may change ${SETTING_KEYS.join(', ')}`);
+  }
+  try {
+    validateConfig({ ...state.config, ...state.pendingConfig, ...changes });
+  } catch (error) {
+    return fail('bad-config', error instanceof Error ? error.message : 'not a valid table');
+  }
+  return ok({ type: 'config-changed', at: now, by: command.playerId, changes: structuredClone(changes) });
+}
+
+function decideBuyTime(state: TableState, playerId: string, now: number): DecideResult {
+  const hand = state.hand;
+  const seat = playerOf(state, playerId)?.seat ?? null;
+  if (hand === null || !handInPlay(state) || seat === null || hand.state.phase !== 'betting' || hand.state.toAct !== seat) {
+    return fail('not-your-turn', 'time is bought on your own turn');
+  }
+  if (hand.timeBought === seat) return fail('already-bought', 'more time once a turn');
+  const { price, ms } = state.config.timeBank;
+  const stack = hand.state.seats.find((entry) => entry.seat === seat)?.stack ?? 0;
+  if (stack <= price) return fail('cannot-afford', `more time costs ${price}, and you need chips to play`);
+  return ok({ type: 'time-bought', at: now, seat, price, ms });
+}
+
+function decideRebuy(state: TableState, command: Extract<TableCommand, { type: 'rebuy' }>, now: number): DecideResult {
+  const player = playerOf(state, command.playerId);
+  if (player === undefined) return fail('unknown-player', 'no such player at this table');
+  if (player.seat === null) return fail('not-seated', 'take a seat first');
+  if (!isChips(command.amount)) return fail('bad-amount', 'chips are a positive whole number');
+  if (player.rebuyRequest !== null) return fail('already-asked', 'the host has your request already');
+  // In a hand: only once folded. The chips come when the hand is over.
+  const hand = state.hand;
+  if (state.attempt !== null && state.attempt.seats.includes(player.seat)) return fail('in-hand', 'ask for chips when the hand is over');
+  if (hand !== null && handInPlay(state)) {
+    const seat = hand.state.seats.find((entry) => entry.seat === player.seat);
+    if (seat !== undefined && !seat.folded) return fail('in-hand', 'ask for chips when you are not in the hand');
+  }
+  const open = player.rebuyUntil !== null && now < player.rebuyUntil;
+  if (open && command.amount <= Math.max(state.config.buyIn, player.lastBuyIn ?? 0)) {
+    return ok({ type: 'rebought', at: now, playerId: player.playerId, amount: command.amount, by: null });
+  }
+  return ok({ type: 'rebuy-requested', at: now, playerId: player.playerId, amount: command.amount });
+}
+
+const seatedIds = (state: TableState): string[] =>
+  state.players.filter((player) => player.seat !== null).map((player) => player.playerId);
+
+function decideVote(state: TableState, command: Extract<TableCommand, { type: 'vote-host' }>, now: number): DecideResult {
+  const voter = playerOf(state, command.playerId);
+  if (voter === undefined) return fail('unknown-player', 'no such player at this table');
+  if (voter.seat === null) return fail('not-seated', 'the players at the table vote');
+  const candidate = playerOf(state, command.candidate);
+  if (candidate === undefined) return fail('unknown-player', 'no such player at this table');
+  if (candidate.seat === null) return fail('not-seated', 'the host is a player at the table');
+  if (candidate.playerId === state.actingHostId) return fail('bad-command', 'this player is the host already');
+  const events: TableEvent[] = [{ type: 'host-voted', at: now, voter: voter.playerId, candidate: candidate.playerId }];
+  // The majority of the players at the table and in touch.
+  const voters = seatedIds(state).filter((id) => command.connected.includes(id) || id === voter.playerId);
+  const votes = { ...state.votes, [voter.playerId]: candidate.playerId };
+  const count = voters.filter((id) => votes[id] === candidate.playerId).length;
+  if (count * 2 > voters.length) events.push({ type: 'host-changed', at: now, to: candidate.playerId, reason: 'vote', by: null });
+  return ok(...events);
+}
+
+function decideHostOffline(state: TableState, connected: readonly string[], now: number): DecideResult {
+  if (connected.includes(state.actingHostId)) return ok();
+  // The next player in touch clockwise from the host who is not.
+  const from = playerOf(state, state.actingHostId)?.seat ?? playerOf(state, state.hostId)?.seat ?? 0;
+  const candidates = state.players
+    .filter((player) => player.seat !== null && player.playerId !== state.actingHostId && connected.includes(player.playerId))
+    .sort((a, b) => (a.seat as number) - (b.seat as number));
+  const next = candidates.find((player) => (player.seat as number) > from) ?? candidates[0];
+  return next === undefined ? ok() : ok({ type: 'host-changed', at: now, to: next.playerId, reason: 'offline', by: null });
 }
 
 function decideStartAttempt(state: TableState, serverSecret: string, now: number): DecideResult {
@@ -636,6 +861,8 @@ function decideTick(state: TableState, now: number): DecideResult {
 
 function decideAct(state: TableState, command: Extract<TableCommand, { type: 'act' }>, now: number): DecideResult {
   const hand = state.hand;
+  // One refusal ends run it twice at once: an answer that crossed it on the way has nothing left to answer.
+  if (command.action?.type === 'run-it-twice' && (hand === null || hand.state.phase !== 'run-it-twice')) return ok();
   if (hand === null || hand.state.phase === 'complete') return fail('not-in-hand', 'no hand is being played');
   const seat = playerOf(state, command.playerId)?.seat ?? null;
   if (seat === null || !hand.state.order.includes(seat)) return fail('not-in-hand', 'you are not in this hand');
@@ -686,9 +913,11 @@ export function initialState(event: TableEvent): TableState {
     // A stage 3 journal has no games in its config: texas only, as it was played.
     config: withDefaults(event.config),
     hostId: event.host.playerId,
-    players: [
-      { playerId: event.host.playerId, nick: event.host.nick, seat: null, stack: 0, away: false, request: null, timeouts: 0 },
-    ],
+    actingHostId: event.host.playerId,
+    hostReason: 'owner',
+    votes: {},
+    pendingConfig: null,
+    players: [newPlayer(event.host.playerId, event.host.nick)],
     running: false,
     paused: false,
     emptyAttempts: 0,
@@ -740,7 +969,7 @@ export function apply(state: TableState, event: TableEvent): TableState {
     case 'table-created':
       throw new Error('table-created starts a journal');
     case 'player-joined':
-      next.players.push({ playerId: event.playerId, nick: event.nick, seat: null, stack: 0, away: false, request: null, timeouts: 0 });
+      next.players.push(newPlayer(event.playerId, event.nick));
       break;
     case 'seat-requested':
       player(event.playerId).request = { seat: event.seat, buyIn: event.buyIn };
@@ -750,6 +979,8 @@ export function apply(state: TableState, event: TableEvent): TableState {
       const request = must(seated.request, 'seat request');
       seated.seat = request.seat;
       seated.stack = request.buyIn;
+      seated.buyIns += request.buyIn;
+      seated.lastBuyIn = request.buyIn;
       seated.request = null;
       // Another request for the same seat can no longer be granted.
       for (const other of next.players) if (other.request?.seat === request.seat) other.request = null;
@@ -775,6 +1006,8 @@ export function apply(state: TableState, event: TableEvent): TableState {
       next.nextAttemptAt = event.at;
       break;
     case 'attempt-started':
+      // The time to buy chips again is over.
+      for (const waiting of next.players) waiting.rebuyUntil = null;
       next.attempt = {
         handNo: event.handNo,
         attemptNo: event.attemptNo,
@@ -825,6 +1058,76 @@ export function apply(state: TableState, event: TableEvent): TableState {
       break;
     case 'acted':
       applyActed(next, event);
+      break;
+    case 'config-changed':
+      // The hand in play keeps its blinds and its clock.
+      if (handInPlay(next)) next.pendingConfig = { ...next.pendingConfig, ...structuredClone(event.changes) };
+      else next.config = { ...next.config, ...structuredClone(event.changes) };
+      break;
+    case 'time-bought': {
+      const hand = must(next.hand, 'hand');
+      const paid = payForTime(hand.state, event.seat, event.price);
+      if (!paid.ok) throw new Error(`journal time refused: ${paid.error.message}`);
+      hand.state = paid.state;
+      hand.turnDeadline = must(hand.turnDeadline, 'turn deadline') + event.ms;
+      hand.timeBought = event.seat;
+      break;
+    }
+    case 'rebuy-requested': {
+      const asking = player(event.playerId);
+      asking.rebuyRequest = event.amount;
+      asking.rebuyUntil = null;
+      break;
+    }
+    case 'rebought': {
+      const buyer = player(event.playerId);
+      const inHand = handInPlay(next) && buyer.seat !== null && (next.hand?.state.order.includes(buyer.seat) ?? false);
+      if (inHand) buyer.pending += event.amount;
+      else buyer.stack += event.amount;
+      buyer.buyIns += event.amount;
+      buyer.lastBuyIn = event.amount;
+      buyer.rebuyRequest = null;
+      buyer.rebuyUntil = null;
+      if (next.attempt === null && !handInPlay(next)) next.nextAttemptAt = Math.max(next.nextAttemptAt, event.at);
+      break;
+    }
+    case 'rebuy-declined':
+      player(event.playerId).rebuyRequest = null;
+      break;
+    case 'seat-left': {
+      const leaving = player(event.playerId);
+      leaving.seat = null;
+      leaving.left = true;
+      leaving.away = false;
+      leaving.timeouts = 0;
+      leaving.request = null;
+      leaving.rebuyRequest = null;
+      leaving.rebuyUntil = null;
+      // His vote, and the votes for him, go with the seat.
+      next.votes = Object.fromEntries(
+        Object.entries(next.votes).filter(([voter, candidate]) => voter !== leaving.playerId && candidate !== leaving.playerId),
+      );
+      break;
+    }
+    case 'seat-returned': {
+      const back = player(event.playerId);
+      back.seat = event.seat;
+      back.left = false;
+      back.request = null;
+      for (const other of next.players) if (other.request?.seat === event.seat) other.request = null;
+      if (next.attempt === null && !handInPlay(next)) next.nextAttemptAt = Math.max(next.nextAttemptAt, event.at);
+      break;
+    }
+    case 'pin-reset':
+      // The server forgets the pin; the table only keeps the record.
+      break;
+    case 'host-changed':
+      next.actingHostId = event.to;
+      next.hostReason = event.reason;
+      next.votes = {};
+      break;
+    case 'host-voted':
+      next.votes = { ...next.votes, [event.voter]: event.candidate };
       break;
   }
   return next;
@@ -887,7 +1190,7 @@ function applyDealt(next: TableState, at: number): void {
   next.emptyAttempts = 0;
   next.rotation = attempt.rotation;
   next.nextGame = null;
-  next.hand = { handNo: attempt.handNo, setup, actions: [], state: handState, turnDeadline: null };
+  next.hand = { handNo: attempt.handNo, setup, actions: [], state: handState, turnDeadline: null, timeBought: null };
   next.hands.push({
     handNo: attempt.handNo,
     button: attempt.button,
@@ -938,6 +1241,7 @@ function afterHandStep(next: TableState, at: number, before: HandState['phase'] 
   // The clock: a turn for every turn; the discard and run it twice once, when they open.
   if (hs.phase === 'betting') {
     hand.turnDeadline = hs.toAct === null ? null : at + next.config.turnMs;
+    hand.timeBought = null;
     return;
   }
   if (hs.phase === 'discard') {
@@ -949,9 +1253,19 @@ function afterHandStep(next: TableState, at: number, before: HandState['phase'] 
     return;
   }
   hand.turnDeadline = null;
+  hand.timeBought = null;
   for (const seat of hand.state.seats) {
     const owner = playerAt(next, seat.seat);
-    if (owner !== undefined) owner.stack = seat.stack;
+    if (owner === undefined) continue;
+    owner.stack = seat.stack + owner.pending;
+    owner.pending = 0;
+    // Lost it all: a few seconds to buy again before the next hand.
+    if (owner.stack === 0 && next.config.rebuyMs > 0) owner.rebuyUntil = at + next.config.rebuyMs;
+  }
+  // What the host changed during the hand applies now.
+  if (next.pendingConfig !== null) {
+    next.config = { ...next.config, ...next.pendingConfig };
+    next.pendingConfig = null;
   }
   next.nextAttemptAt = at + next.config.pauseMs;
 }
@@ -1002,6 +1316,10 @@ export interface HandView {
   runItTwice: { from: AllInStreet; agreed: number[] } | null;
   /** The whole board of the second run, when there was one. */
   secondRun: string[] | null;
+  /** Chips paid for time, in the main pot. */
+  dead: number;
+  /** The seat that bought more time on this turn. */
+  timeBought: number | null;
   result: null | {
     wonByFold: boolean;
     returned: SeatAmount | null;
@@ -1034,9 +1352,17 @@ export interface PlayerView {
   seat: number | null;
   stack: number;
   away: boolean;
+  /** Has the rights of the host now. */
   host: boolean;
+  /** Created the table: takes the right back. */
+  owner: boolean;
   connected: boolean;
   request: { seat: number; buyIn: number } | null;
+  buyIns: number;
+  left: boolean;
+  rebuyRequest: number | null;
+  rebuyUntil: number | null;
+  lastBuyIn: number | null;
 }
 
 export interface TableView {
@@ -1057,6 +1383,11 @@ export interface TableView {
   choosing: { chooser: number; options: VariantId[]; fallback: VariantId; deadline: number } | null;
   /** The table could deal but no allowed game fits it. */
   noGame: boolean;
+  /** Votes for a temporary host: candidate to the number of votes. */
+  votes: Record<string, number>;
+  myVote: string | null;
+  /** What the host changed during the hand: it applies when the hand ends. */
+  configNext: TableSettings | null;
 }
 
 const names = (cards: readonly Card[]): string[] => cards.map(cardToString);
@@ -1072,10 +1403,18 @@ export function viewFor(state: TableState, playerId: string, connected: Readonly
     seat: player.seat,
     stack: player.stack,
     away: player.away,
-    host: player.playerId === state.hostId,
+    host: player.playerId === state.actingHostId,
+    owner: player.playerId === state.hostId,
     connected: connected.has(player.playerId),
     request: player.request === null ? null : { ...player.request },
+    buyIns: player.buyIns,
+    left: player.left,
+    rebuyRequest: player.rebuyRequest,
+    rebuyUntil: player.rebuyUntil,
+    lastBuyIn: player.lastBuyIn,
   }));
+  const votes: Record<string, number> = {};
+  for (const candidate of Object.values(state.votes)) votes[candidate] = (votes[candidate] ?? 0) + 1;
   const you = players.find((player) => player.playerId === playerId) ?? null;
   const attempt = state.attempt;
   return {
@@ -1108,6 +1447,9 @@ export function viewFor(state: TableState, playerId: string, connected: Readonly
     noGame:
       state.running && !state.paused && state.attempt === null && state.choosing === null && !handInPlay(state) &&
       eligibleSeats(state).length >= 2 && planNext(state).kind === 'none',
+    votes,
+    myVote: state.votes[playerId] ?? null,
+    configNext: state.pendingConfig === null ? null : structuredClone(state.pendingConfig),
   };
 }
 
@@ -1152,13 +1494,16 @@ function handView(state: TableState, hand: TableHand, mySeat: number | null): Ha
     phase: hs.phase,
     toAct: hs.toAct,
     turnDeadline: hand.turnDeadline,
-    pot: hs.seats.reduce((sum, seat) => sum + seat.committed, 0),
+    // The chips paid for time are in the pot too.
+    pot: hs.seats.reduce((sum, seat) => sum + seat.committed, 0) + hs.dead,
     legal: legal !== null && legal.seat === mySeat ? legal : null,
     history: hs.history.map((entry) => ({ ...entry })),
     bombPot: hs.setup.bombPot ?? null,
     pending: [...hs.pending],
     runItTwice: hs.runItTwice === null ? null : { from: hs.runItTwice.from, agreed: [...hs.runItTwice.agreed] },
     secondRun: hs.secondRun === null ? null : names(hs.secondRun.board),
+    dead: hs.dead,
+    timeBought: hand.timeBought,
     result:
       result === null
         ? null

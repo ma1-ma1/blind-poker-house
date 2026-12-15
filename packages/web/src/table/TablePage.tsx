@@ -7,6 +7,15 @@ import {
   betPresets,
   boardRows,
   choicePanel,
+  gameTitle,
+  rebuyPanel,
+  rebuyRequests,
+  settingsChanges,
+  settingsForm,
+  tableChart,
+  timeBankButton,
+  voteOptions,
+  type SettingsForm,
   discardPanel,
   ritPanel,
   tableGameName,
@@ -149,6 +158,7 @@ function TableScreen({ tableId, session, onSignedOut }: { tableId: string; sessi
   const [state, setState] = useState<ClientState | null>(null);
   const [now, setNow] = useState(() => performance.now());
   const [choosing, setChoosing] = useState<number | null>(null);
+  const [menu, setMenu] = useState(false);
   const connection = useRef<TableConnection | null>(null);
 
   useEffect(() => {
@@ -214,8 +224,9 @@ function TableScreen({ tableId, session, onSignedOut }: { tableId: string; sessi
         <>
           <Felt view={view} canSit={view.you?.seat == null && view.you?.request == null} onSit={setChoosing} />
           <div className="dock">
-            <MyCorner view={view} state={state as ClientState} elapsed={now - (state as ClientState).receivedAt} />
+            <MyCorner view={view} state={state as ClientState} elapsed={now - (state as ClientState).receivedAt} send={send} />
             <ActionBar view={view} send={send} />
+            <RebuyBar view={view} send={send} elapsed={now - (state as ClientState).receivedAt} />
             <DiscardBar view={view} send={send} />
             <RunItTwiceBar view={view} send={send} />
             <ChoiceBar view={view} send={send} />
@@ -226,7 +237,8 @@ function TableScreen({ tableId, session, onSignedOut }: { tableId: string; sessi
               setChoosing(null);
             }} />
           )}
-          <TableControls view={view} send={send} />
+          <TableControls view={view} send={send} menu={menu} onMenu={() => setMenu(!menu)} />
+          {menu && <TableMenu view={view} send={send} />}
         </>
       )}
 
@@ -315,9 +327,10 @@ function Seat({
     return (
       <div className="seat seat-empty" style={style} data-seat={model.seat}>
         {canSit ? (
-          <button className="seat-sit" type="button" onClick={() => onSit(model.seat)}>
-            Сесть
+          <button className="seat-sit" type="button" aria-label={`Сесть на место ${model.seat}`} onClick={() => onSit(model.seat)}>
+            <span className="seat-word">Сесть</span>
             <span className="seat-no">место {model.seat}</span>
+            <span className="seat-num">{model.seat}</span>
           </button>
         ) : (
           <span className="seat-free">{model.seat}</span>
@@ -362,7 +375,8 @@ function Seat({
   );
 }
 
-function MyCorner({ view, state, elapsed }: { view: TableView; state: ClientState; elapsed: number }) {
+function MyCorner({ view, state, elapsed, send }: { view: TableView; state: ClientState; elapsed: number; send: (message: ClientMessage) => void }) {
+  const time = timeBankButton(view);
   const hand = view.hand;
   const mine = hand?.seats.find((seat) => seat.seat === view.you?.seat) ?? null;
   const mark = hand !== null ? (state.marks[hand.handNo] ?? null) : null;
@@ -390,6 +404,11 @@ function MyCorner({ view, state, elapsed }: { view: TableView; state: ClientStat
             {statusLine(view)}
             {seconds !== null && (hand?.phase !== 'complete' || view.choosing !== null) && <span className="clock"> {seconds} с</span>}
           </p>
+          {time !== null && (
+            <button className="chip chip-time" type="button" onClick={() => send({ type: 'buy-time' })}>
+              {time.label}
+            </button>
+          )}
           {hand?.phase === 'complete' && lines.length > 1 && (
             <ul className="results">
               {lines.map((line) => (
@@ -406,6 +425,23 @@ function MyCorner({ view, state, elapsed }: { view: TableView; state: ClientStat
 
 function SeatRequest({ view, seat, onCancel, onSend }: { view: TableView; seat: number; onCancel: () => void; onSend: (message: ClientMessage) => void }) {
   const [buyIn, setBuyIn] = useState(String(view.config.buyIn));
+  if (view.you?.left === true) {
+    return (
+      <div className="panel">
+        <p>
+          Место {seat}: вы вернётесь со стеком {view.you.stack}, хост для этого не нужен.
+        </p>
+        <div className="panel-row">
+          <button className="btn btn-main" type="button" onClick={() => onSend({ type: 'request-seat', seat, buyIn: 1 })}>
+            Вернуться за стол
+          </button>
+          <button className="btn" type="button" onClick={onCancel}>
+            Отмена
+          </button>
+        </div>
+      </div>
+    );
+  }
   return (
     <form
       className="panel"
@@ -448,6 +484,7 @@ function ActionBar({ view, send }: { view: TableView; send: (message: ClientMess
   const to = clampRaise(amount, legal);
   return (
     <section className="actions" aria-label="Ваш ход">
+
       {panel.raise !== null && (
         <div className="sizer">
           <div className="presets">
@@ -456,6 +493,7 @@ function ActionBar({ view, send }: { view: TableView; send: (message: ClientMess
                 {preset.label}
               </button>
             ))}
+
           </div>
           <div className="sizer-row">
             <input
@@ -560,14 +598,38 @@ function ChoiceBar({ view, send }: { view: TableView; send: (message: ClientMess
   );
 }
 
-function TableControls({ view, send }: { view: TableView; send: (message: ClientMessage) => void }) {
+function TableControls({
+  view,
+  send,
+  menu,
+  onMenu,
+}: {
+  view: TableView;
+  send: (message: ClientMessage) => void;
+  menu: boolean;
+  onMenu: () => void;
+}) {
   const requests = hostRequests(view);
+  const rebuys = rebuyRequests(view);
   const you = view.you;
   if (you === null) return null;
-  const hostButtons = you.host && (!view.running || view.paused);
-  if (requests.length === 0 && !hostButtons && you.seat === null) return null;
   return (
     <section className="controls">
+      {rebuys.map((request) => (
+        <div className="request" key={`rebuy-${request.playerId}`}>
+          <p>
+            {request.nick} просит докуп {request.amount}
+          </p>
+          <div className="panel-row">
+            <button className="btn btn-main" type="button" onClick={() => send({ type: 'approve-rebuy', playerId: request.playerId })}>
+              Подтвердить
+            </button>
+            <button className="btn" type="button" onClick={() => send({ type: 'decline-rebuy', playerId: request.playerId })}>
+              Отказать
+            </button>
+          </div>
+        </div>
+      ))}
       {requests.map((request) => (
         <div className="request" key={request.playerId}>
           <p>
@@ -604,7 +666,267 @@ function TableControls({ view, send }: { view: TableView; send: (message: Client
               Отойти
             </button>
           ))}
+        <button className="btn btn-quiet room-menu" type="button" aria-expanded={menu} onClick={onMenu}>
+          {menu ? 'Закрыть меню стола' : 'Стол: таблица и настройки'}
+        </button>
       </div>
     </section>
+  );
+}
+
+function RebuyBar({ view, send, elapsed }: { view: TableView; send: (message: ClientMessage) => void; elapsed: number }) {
+  const panel = rebuyPanel(view, elapsed);
+  const [amount, setAmount] = useState('');
+  // Only a player out of chips gets the bar; with chips the table menu has the rebuy.
+  if (panel === null || view.you?.stack !== 0) return null;
+  if (panel.waiting !== null) {
+    return (
+      <section className="actions" aria-label="Докуп">
+        <p className="bar-title">Хост подтвердит докуп {panel.waiting}.</p>
+      </section>
+    );
+  }
+  const other = Number(amount);
+  return (
+    <section className="actions" aria-label="Докуп">
+      {panel.secondsLeft !== null && (
+        <p className="bar-title">
+          Следующая раздача ждёт вас <span className="clock">{panel.secondsLeft} с</span>
+        </p>
+      )}
+      <div className="rebuy-row">
+        <button className="btn btn-main" type="button" onClick={() => send({ type: 'rebuy', amount: panel.quick })}>
+          Докупить {panel.quick}
+        </button>
+        <form
+          className="rebuy-other"
+          onSubmit={(event) => {
+            event.preventDefault();
+            if (Number.isSafeInteger(other) && other > 0) send({ type: 'rebuy', amount: other });
+          }}
+        >
+          <input inputMode="numeric" placeholder="Другая сумма" aria-label="Другая сумма" value={amount} onChange={(event) => setAmount(event.target.value)} />
+          <button className="btn" type="submit" disabled={!(Number.isSafeInteger(other) && other > 0)}>
+            Докупить
+          </button>
+        </form>
+      </div>
+    </section>
+  );
+}
+
+const ALL_GAMES = ['texas', 'super-texas', 'pineapple', 'omaha-4', 'omaha-5', 'omaha-4-double', 'omaha-5-double'];
+
+function TableMenu({ view, send }: { view: TableView; send: (message: ClientMessage) => void }) {
+  const you = view.you;
+  const rows = tableChart(view);
+  const rebuy = rebuyPanel(view, 0);
+  const [more, setMore] = useState('');
+  const others = view.players.filter((player) => player.playerId !== you?.playerId);
+  const votes = voteOptions(view);
+  const sign = (value: number): string => (value > 0 ? `+${value}` : String(value));
+  return (
+    <section className="menu" aria-label="Стол">
+      <h2>Таблица стола</h2>
+      {rows.length === 0 ? (
+        <p className="menu-note">Пока никто не сел.</p>
+      ) : (
+        <table className="chart">
+          <thead>
+            <tr>
+              <th scope="col">Игрок</th>
+              <th scope="col">Закуп</th>
+              <th scope="col">Стек</th>
+              <th scope="col">Итог</th>
+            </tr>
+          </thead>
+          <tbody>
+            {rows.map((row) => (
+              <tr key={row.playerId} className={row.me ? 'chart-me' : undefined}>
+                <th scope="row">
+                  {row.nick}
+                  {row.note !== null && <span className="chart-note"> {row.note}</span>}
+                </th>
+                <td>{row.buyIns}</td>
+                <td>{row.stack}</td>
+                <td className={row.result > 0 ? 'up' : row.result < 0 ? 'down' : undefined}>{sign(row.result)}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      )}
+
+      {you !== null && you.seat !== null && (
+        <div className="menu-block">
+          {rebuy !== null && you.stack > 0 && rebuy.waiting === null && (
+            <form
+              className="panel-row"
+              onSubmit={(event) => {
+                event.preventDefault();
+                const amount = Number(more);
+                if (Number.isSafeInteger(amount) && amount > 0) send({ type: 'rebuy', amount });
+                setMore('');
+              }}
+            >
+              <input inputMode="numeric" placeholder="Сколько фишек" aria-label="Докуп, фишек" value={more} onChange={(event) => setMore(event.target.value)} />
+              <button className="btn" type="submit">
+                Попросить докуп
+              </button>
+            </form>
+          )}
+          {rebuy?.waiting != null && <p className="menu-note">Хост подтвердит докуп {rebuy.waiting}.</p>}
+          {rebuy !== null && (
+            <button className="btn btn-quiet" type="button" onClick={() => send({ type: 'leave-seat' })}>
+              Выйти из-за стола
+            </button>
+          )}
+        </div>
+      )}
+
+      {you?.host === true && <HostSettings view={view} send={send} />}
+
+      {you?.host === true && others.length > 0 && (
+        <div className="menu-block">
+          <h3>Игроки</h3>
+          {others.map((player) => (
+            <div className="menu-player" key={player.playerId}>
+              <span>{player.nick}</span>
+              <div className="panel-row">
+                <button className="btn btn-quiet" type="button" onClick={() => send({ type: 'reset-pin', playerId: player.playerId })}>
+                  Сбросить пин-код
+                </button>
+                {player.seat !== null && (
+                  <button className="btn btn-quiet" type="button" onClick={() => send({ type: 'transfer-host', playerId: player.playerId })}>
+                    Передать право хоста
+                  </button>
+                )}
+              </div>
+            </div>
+          ))}
+          <p className="menu-note">После сброса игрок входит со своим ником и задаёт новый пин-код.</p>
+        </div>
+      )}
+
+      {you?.owner === true && !you.host && (
+        <div className="menu-block">
+          <button className="btn btn-main" type="button" onClick={() => send({ type: 'take-host' })}>
+            Забрать право хоста
+          </button>
+        </div>
+      )}
+
+      {you !== null && you.seat !== null && !you.host && votes.length > 0 && (
+        <div className="menu-block">
+          <h3>Временный хост</h3>
+          <p className="menu-note">Решает большинство игроков за столом на связи.</p>
+          {votes.map((option) => (
+            <div className="menu-player" key={option.playerId}>
+              <span>
+                {option.nick}
+                {option.votes > 0 && <span className="chart-note"> {option.votes} гол.</span>}
+              </span>
+              <button className={`btn ${option.mine ? 'btn-main' : 'btn-quiet'}`} type="button" disabled={option.mine} onClick={() => send({ type: 'vote-host', playerId: option.playerId })}>
+                {option.mine ? 'Ваш голос' : 'Голосовать'}
+              </button>
+            </div>
+          ))}
+        </div>
+      )}
+    </section>
+  );
+}
+
+function HostSettings({ view, send }: { view: TableView; send: (message: ClientMessage) => void }) {
+  // What is set now, with what waits for the next hand.
+  const base = { ...view.config, ...view.configNext };
+  const [form, setForm] = useState<SettingsForm>(() => settingsForm(base));
+  const changes = settingsChanges(form, base);
+  const changed = Object.keys(changes).length > 0;
+  const number = (key: keyof SettingsForm) => (event: { target: { value: string } }) => setForm({ ...form, [key]: Number(event.target.value) });
+  return (
+    <form
+      className="menu-block settings"
+      onSubmit={(event) => {
+        event.preventDefault();
+        if (changed) send({ type: 'set-config', changes });
+      }}
+    >
+      <h3>Настройки стола</h3>
+      <div className="settings-grid">
+        <label>
+          Малый блайнд
+          <input inputMode="numeric" value={form.smallBlind} onChange={number('smallBlind')} />
+        </label>
+        <label>
+          Большой блайнд
+          <input inputMode="numeric" value={form.bigBlind} onChange={number('bigBlind')} />
+        </label>
+        <label>
+          Закуп
+          <input inputMode="numeric" value={form.buyIn} onChange={number('buyIn')} />
+        </label>
+        <label>
+          Ход, секунд
+          <input inputMode="numeric" value={form.turnSeconds} onChange={number('turnSeconds')} />
+        </label>
+        <label>
+          Пауза, секунд
+          <input inputMode="numeric" value={form.pauseSeconds} onChange={number('pauseSeconds')} />
+        </label>
+        <label>
+          Доп. время, секунд
+          <input inputMode="numeric" value={form.timeSeconds} onChange={number('timeSeconds')} />
+        </label>
+        <label>
+          Цена доп. времени
+          <input inputMode="numeric" value={form.timePrice} onChange={number('timePrice')} />
+        </label>
+        <label>
+          Бомб-пот, больших блайндов
+          <input inputMode="numeric" value={form.bombBigBlinds} onChange={number('bombBigBlinds')} />
+        </label>
+      </div>
+      <fieldset className="games">
+        <legend>Игры</legend>
+        {ALL_GAMES.map((game) => (
+          <label key={game} className="check">
+            <input
+              type="checkbox"
+              checked={form.games.includes(game)}
+              onChange={(event) =>
+                setForm({ ...form, games: ALL_GAMES.filter((one) => (one === game ? event.target.checked : form.games.includes(one))) })
+              }
+            />
+            {gameTitle(game)}
+          </label>
+        ))}
+      </fieldset>
+      <div className="settings-row">
+        <label>
+          Как выбирается игра
+          <select value={form.mode} onChange={(event) => setForm({ ...form, mode: event.target.value as SettingsForm['mode'] })}>
+            <option value="sequence">По очереди</option>
+            <option value="dealers-choice">Выбирает баттон</option>
+          </select>
+        </label>
+        <label className="check">
+          <input type="checkbox" checked={form.bombPot} onChange={(event) => setForm({ ...form, bombPot: event.target.checked })} />
+          Бомб-пот в 4-2 и 5-2
+        </label>
+        <label className="check">
+          <input type="checkbox" checked={form.runItTwice} onChange={(event) => setForm({ ...form, runItTwice: event.target.checked })} />
+          Run it twice
+        </label>
+      </div>
+      {view.configNext !== null && <p className="menu-note">Изменения вступят в силу со следующей раздачи.</p>}
+      <div className="panel-row">
+        <button className="btn btn-main" type="submit" disabled={!changed || form.games.length === 0}>
+          Сохранить
+        </button>
+        <button className="btn btn-quiet" type="button" disabled={!changed} onClick={() => setForm(settingsForm(base))}>
+          Как было
+        </button>
+      </div>
+    </form>
   );
 }
