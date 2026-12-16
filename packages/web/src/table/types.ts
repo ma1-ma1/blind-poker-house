@@ -139,6 +139,8 @@ export interface TableConfigView {
   runoutStepMs?: number;
   /** Rabbit hunting (stage D5); older servers did not send it. */
   rabbit?: boolean;
+  /** The pause after a hand by how it ended (stage D3); older servers did not send it. */
+  pauseByHand?: boolean;
 }
 
 export interface TableView {

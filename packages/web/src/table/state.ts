@@ -1008,9 +1008,21 @@ export function resultRows(view: TableView): Array<{ boards: string | null; nick
     });
 }
 
+/**
+ * The pause after this hand, as the table keeps it (engine pauseAfter, stage D3): with the pause by hand, half after a
+ * pot won without a showdown, the whole after a showdown, a quarter more on two boards; otherwise the one pause.
+ */
+export function handPauseMs(view: TableView): number {
+  const { pauseMs } = view.config;
+  const hand = view.hand;
+  if (view.config.pauseByHand !== true || hand === null) return pauseMs;
+  if (hand.result === null || hand.result.wonByFold) return Math.round(pauseMs / 2);
+  return hand.boards.length > 1 ? Math.round(pauseMs * 1.25) : pauseMs;
+}
+
 /** Seconds to the next hand, counted from when this screen saw the hand end. */
 export function nextHandSeconds(view: TableView, sinceEndMs: number): number | null {
-  const left = Math.ceil((view.config.pauseMs - sinceEndMs) / 1000);
+  const left = Math.ceil((handPauseMs(view) - sinceEndMs) / 1000);
   return left > 0 ? left : null;
 }
 

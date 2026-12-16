@@ -180,3 +180,18 @@ describe('the pace of the table (stage D3)', () => {
     expect(isMyMove(view({ hand: hand({ toAct: 4, legal: null }) }))).toBe(false);
   });
 });
+
+describe('the countdown to the next hand follows the pause of the table (stage D3)', () => {
+  it('half after a pot without a showdown, the whole after one, a quarter more on two boards; one pause on older tables', async () => {
+    const { handPauseMs, nextHandSeconds } = await import('../src/table/state.js');
+    const { done, view } = await import('./fixtures.js');
+    const config = { ...view().config, pauseMs: 6000, pauseByHand: true };
+    const showdown = view({ config, hand: done() });
+    const fold = view({ config, hand: done({ result: { ...(done().result as never), wonByFold: true } }) });
+    const two = view({ config, hand: done({ boards: [['Kd', 'Kh', '7c', '4s', '2d'], ['Qd', 'Qh', '3c', '5s', '9d']] }) });
+    expect([handPauseMs(fold), handPauseMs(showdown), handPauseMs(two)]).toEqual([3000, 6000, 7500]);
+    expect(nextHandSeconds(fold, 1000)).toBe(2);
+    expect(nextHandSeconds(two, 1000)).toBe(7);
+    expect(handPauseMs(view({ config: { ...config, pauseByHand: undefined }, hand: done({ result: { ...(done().result as never), wonByFold: true } }) }))).toBe(6000);
+  });
+});
