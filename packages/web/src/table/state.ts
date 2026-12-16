@@ -255,7 +255,8 @@ export interface ActionPanel {
   call: number;
   /** The call takes the whole stack. */
   callAllIn: boolean;
-  raise: { min: number; max: number; word: 'Bet' | 'Raise' } | null;
+  /** allIn: the raise that puts in the whole stack; in pot-limit games it can be above max. */
+  raise: { min: number; max: number; allIn: number; word: 'Bet' | 'Raise' } | null;
 }
 
 /** The buttons for the player to act, or null when it is not his turn. */
@@ -269,16 +270,30 @@ export function actionPanel(view: TableView): ActionPanel | null {
     canCheck: legal.canCheck,
     call: legal.call,
     callAllIn: legal.call > 0 && me !== undefined && legal.call >= me.stack,
-    raise: legal.raise === null ? null : { ...legal.raise, word: level === 0 ? 'Bet' : 'Raise' },
+    raise:
+      legal.raise === null
+        ? null
+        : { ...legal.raise, allIn: (me?.bet ?? 0) + (me?.stack ?? 0), word: level === 0 ? 'Bet' : 'Raise' },
   };
 }
 
-/** Quick sizes: the minimum, half the pot, the pot and all in, each once, inside the limits. */
+/** The words on the button that makes the bet: All-in only for the whole stack; the pot-limit top is "Pot". */
+export function raiseLabel(raise: NonNullable<ActionPanel['raise']>, to: number): string {
+  if (to === raise.allIn) return `All-in ${chips(to)}`;
+  if (to === raise.max && raise.max < raise.allIn) return `Pot ${chips(to)}`;
+  return raise.word === 'Bet' ? `Bet ${chips(to)}` : `Raise to ${chips(to)}`;
+}
+
+/**
+ * Quick sizes: the minimum, half the pot, the pot and all in, each once, inside the limits. A size that takes the
+ * whole stack is called All-in; in a pot-limit game whose stack is above the limit there is no All-in.
+ */
 export function betPresets(view: TableView): Array<{ label: string; to: number }> {
   const hand = view.hand;
   const legal = hand?.legal ?? null;
-  if (hand === null || legal === null || legal.raise === null) return [];
-  const { min, max } = legal.raise;
+  const raise = actionPanel(view)?.raise ?? null;
+  if (hand === null || legal === null || raise === null) return [];
+  const { min, max } = raise;
   const level = Math.max(0, ...hand.seats.map((seat) => seat.bet));
   // A pot-sized raise: the bet to match plus the pot after calling it.
   const potAfterCall = hand.pot + legal.call;
@@ -286,12 +301,14 @@ export function betPresets(view: TableView): Array<{ label: string; to: number }
     { label: 'Min', to: min },
     { label: '½ Pot', to: Math.floor(level + potAfterCall / 2) },
     { label: 'Pot', to: level + potAfterCall },
-    { label: 'All-in', to: max },
+    { label: 'All-in', to: raise.allIn },
   ];
   const out: Array<{ label: string; to: number }> = [];
   for (const candidate of candidates) {
+    if (candidate.label === 'All-in' && raise.allIn > max) continue;
     const to = Math.min(max, Math.max(min, candidate.to));
-    if (!out.some((entry) => entry.to === to)) out.push({ label: candidate.label, to });
+    const label = to === raise.allIn ? 'All-in' : candidate.label;
+    if (!out.some((entry) => entry.to === to)) out.push({ label, to });
   }
   return out;
 }

@@ -174,7 +174,7 @@ describe('the actions', () => {
       canCheck: false,
       call: 2,
       callAllIn: false,
-      raise: { min: 4, max: 200, word: 'Raise' },
+      raise: { min: 4, max: 200, allIn: 200, word: 'Raise' },
     });
     const free = hand({ legal: { seat: 1, canCheck: true, call: 0, raise: { min: 2, max: 200 } }, street: 'flop' });
     free.seats = free.seats.map((seat) => ({ ...seat, bet: 0 }));
@@ -194,7 +194,7 @@ describe('the actions', () => {
       { label: 'All-in', to: 200 },
     ]);
     const big = hand({ pot: 100, legal: { seat: 1, canCheck: true, call: 0, raise: { min: 2, max: 300 } }, street: 'flop' });
-    big.seats = big.seats.map((s) => ({ ...s, bet: 0 }));
+    big.seats = big.seats.map((s) => ({ ...s, bet: 0, stack: s.seat === 1 ? 300 : s.stack }));
     expect(betPresets(view({ hand: big }))).toEqual([
       { label: 'Min', to: 2 },
       { label: '½ Pot', to: 50 },
@@ -203,9 +203,11 @@ describe('the actions', () => {
     ]);
     expect(betPresets(view({ hand: hand({ legal: null }) }))).toEqual([]);
     // A short stack: the pot is more than he has, so the pot button is his all-in.
-    expect(betPresets(view({ hand: hand({ legal: { seat: 1, canCheck: false, call: 2, raise: { min: 4, max: 6 } } }) }))).toEqual([
+    const short = hand({ legal: { seat: 1, canCheck: false, call: 2, raise: { min: 4, max: 6 } } });
+    short.seats = short.seats.map((s) => (s.seat === 1 ? { ...s, stack: 6 } : s));
+    expect(betPresets(view({ hand: short }))).toEqual([
       { label: 'Min', to: 4 },
-      { label: 'Pot', to: 6 },
+      { label: 'All-in', to: 6 },
     ]);
   });
 

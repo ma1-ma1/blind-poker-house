@@ -75,6 +75,7 @@ import {
   type ZoneKind,
   crowdedNames,
   type Box,
+  raiseLabel,
 } from './state';
 import type { KeyRing } from './protocol';
 import { playSound, unlockSound } from './sound';
@@ -1334,7 +1335,7 @@ function RaisePanel({ view, send, onBack }: { view: TableView; send: Send; onBac
   const step = Math.max(1, view.config.bigBlind);
   const span = Math.max(1, panel.raise.max - panel.raise.min);
   const confirm = () => send({ type: 'act', action: { type: 'raise', to } });
-  const label = to === panel.raise.max ? `All-in ${chips(to)}` : panel.raise.word === 'Bet' ? `Bet ${chips(to)}` : `Raise to ${chips(to)}`;
+  const label = raiseLabel(panel.raise, to);
   return (
     <form
       className="raise"
