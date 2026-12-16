@@ -97,12 +97,27 @@ export interface TableConfig {
   idleMs: number;
   /** One step of the show of an all-in run-out (stage D2): the next hand waits for the show. */
   runoutStepMs: number;
+  /**
+   * The pause after a hand depends on how it ended (stage D3): half of pauseMs after a pot won without a showdown,
+   * pauseMs after a showdown, a quarter more after a showdown on two boards. Off: pauseMs after every hand.
+   */
+  pauseByHand: boolean;
 }
 
 /** What older journals left out: a texas-only table without run it twice, the time and rebuy rules of the plan. */
 export const TABLE_DEFAULTS: Pick<
   TableConfig,
-  'schedule' | 'bombPot' | 'runItTwice' | 'choiceMs' | 'discardMs' | 'runItTwiceMs' | 'timeBank' | 'rebuyMs' | 'idleMs' | 'runoutStepMs'
+  | 'schedule'
+  | 'bombPot'
+  | 'runItTwice'
+  | 'choiceMs'
+  | 'discardMs'
+  | 'runItTwiceMs'
+  | 'timeBank'
+  | 'rebuyMs'
+  | 'idleMs'
+  | 'runoutStepMs'
+  | 'pauseByHand'
 > = {
   schedule: { mode: 'sequence', games: ['texas'], change: { every: 'hand' } },
   bombPot: DEFAULT_BOMB_POT,
@@ -117,6 +132,8 @@ export const TABLE_DEFAULTS: Pick<
   idleMs: 0,
   // Older tables show a run-out too: the client shows it whatever the table, so the pause waits for it.
   runoutStepMs: RUNOUT_STEP_MS,
+  // An older table keeps one pause after every hand; new tables get the pause by hand from the server.
+  pauseByHand: false,
 };
 
 /** What the host may change during the game. */
@@ -481,6 +498,17 @@ export function validateConfig(config: TableConfig): void {
   for (const key of ['keyWindowMs', 'turnMs', 'pauseMs', 'choiceMs', 'discardMs', 'runItTwiceMs', 'rebuyMs', 'idleMs', 'runoutStepMs'] as const) {
     if (!Number.isSafeInteger(config[key]) || config[key] < 0) throw new RangeError(`${key} must be a whole number of ms`);
   }
+  if (typeof config.pauseByHand !== 'boolean') throw new RangeError('the pause by hand is on or off');
+}
+
+/**
+ * The pause between the end of a hand and the next deal, before any run-out show is added (stage D3, as measured at
+ * PokerNow: 3 s after a pot without a showdown, 6 s after one, 7.7 on two boards — with pauseMs 6000: 3, 6 and 7.5 s).
+ */
+export function pauseAfter(config: TableConfig, hand: HandState): number {
+  if (!config.pauseByHand) return config.pauseMs;
+  if (hand.result === null || hand.result.wonByFold) return Math.round(config.pauseMs / 2);
+  return hand.boards.length > 1 ? Math.round(config.pauseMs * 1.25) : config.pauseMs;
 }
 
 /** A nick as it is kept: trimmed, 1 to 20 characters, no control characters. */
@@ -1431,7 +1459,7 @@ function afterHandStep(next: TableState, at: number, before: HandState['phase'] 
     next.pendingConfig = null;
   }
   // An all-in hand is shown street by street: the pause waits for the show (stage D2).
-  next.nextAttemptAt = at + next.config.pauseMs + runoutSteps(hand.state) * next.config.runoutStepMs;
+  next.nextAttemptAt = at + pauseAfter(next.config, hand.state) + runoutSteps(hand.state) * next.config.runoutStepMs;
   // The host closed the table during the hand: it closes now.
   if (next.closing) {
     next.closed = { at, reason: 'host' };

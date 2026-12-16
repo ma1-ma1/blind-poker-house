@@ -1349,7 +1349,7 @@ export function crowdedNames(names: readonly NameBox[], fixed: readonly Box[], t
 // Stage D2: the all-in run-out, shown street by street with the shares
 // ---------------------------------------------------------------------------
 
-export const RUNOUT_STEP_MS = 1200;
+export const RUNOUT_STEP_MS = 4000;
 
 const STREET_ORDER = ['preflop', 'flop', 'turn', 'river'] as const;
 const SHOWN_AT: Record<(typeof STREET_ORDER)[number], number> = { preflop: 0, flop: 3, turn: 4, river: 5 };

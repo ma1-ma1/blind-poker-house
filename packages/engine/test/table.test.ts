@@ -8,9 +8,11 @@ import {
   legalActions,
   nextButton,
   nextDue,
+  pauseAfter,
   replayTable,
   revealFile,
   viewFor,
+  withDefaults,
   type TableCommand,
   type TableConfig,
   type TableEvent,
@@ -202,6 +204,30 @@ describe('the fairness protocol at the table', () => {
     table.now = ended + 6000;
     table.startAttempt();
     expect(table.state.attempt?.handNo).toBe(2);
+  });
+
+  it('the pause by how the hand ended (stage D3): half after a pot without a showdown, all after one, a quarter more on two boards', () => {
+    const play = (config: Partial<typeof CONFIG>, end: 'fold' | 'showdown') => {
+      const table = threeSeated({ ...CONFIG, pauseMs: 6000, runoutStepMs: 0, ...config });
+      table.deal();
+      while (table.state.hand !== null && table.state.hand.state.phase !== 'complete') {
+        const legal = legalActions(table.state.hand.state);
+        if (legal === null) throw new Error('nobody to act');
+        const id = table.state.players.find((p) => p.seat === legal.seat)?.playerId as string;
+        const action = end === 'fold' ? { type: 'fold' as const } : legal.canCheck ? { type: 'check' as const } : { type: 'call' as const };
+        table.run({ type: 'act', playerId: id, action });
+      }
+      const hand = table.state.hand?.state;
+      return { wait: (nextDue(table.state)?.at ?? 0) - table.now, foldWin: hand?.result?.wonByFold, boards: hand?.boards.length };
+    };
+    expect(play({ pauseByHand: true }, 'fold')).toEqual({ wait: 3000, foldWin: true, boards: 1 });
+    expect(play({ pauseByHand: true }, 'showdown')).toEqual({ wait: 6000, foldWin: false, boards: 1 });
+    const twoBoards = { pauseByHand: true, schedule: { mode: 'sequence' as const, games: ['omaha-4-double' as const], change: { every: 'hand' as const } } };
+    expect(play(twoBoards, 'showdown')).toEqual({ wait: 7500, foldWin: false, boards: 2 });
+    // A table from before: one pause after every hand.
+    expect(play({}, 'fold').wait).toBe(6000);
+    expect(play({ pauseByHand: false }, 'showdown').wait).toBe(6000);
+    expect(pauseAfter({ ...withDefaults(CONFIG), pauseMs: 5000, pauseByHand: true }, { boards: [[], []], result: { wonByFold: false } } as never)).toBe(6250);
   });
 
   it('a restart voids an attempt not yet dealt and puts nobody away', () => {

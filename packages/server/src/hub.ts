@@ -51,6 +51,8 @@ export interface Timing {
   idleMs: number;
   /** One step of the show of an all-in run-out; the next hand waits for the show. */
   runoutStepMs: number;
+  /** New tables pause by how a hand ended: 3 s, 6 s, 7.5 s on two boards (stage D3). */
+  pauseByHand: boolean;
 }
 
 /**
@@ -67,7 +69,8 @@ export const DEFAULT_TIMING: Timing = {
   rebuyMs: 10_000,
   hostAwayMs: 120_000,
   idleMs: 30 * 60_000,
-  runoutStepMs: 1200,
+  runoutStepMs: 4000,
+  pauseByHand: true,
 };
 
 export const PIN_TRIES = 5;

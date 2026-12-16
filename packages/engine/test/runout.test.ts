@@ -118,7 +118,7 @@ describe('the run-out of an all-in hand', () => {
   });
 
   it('the step of the show is 1.2 seconds', () => {
-    expect(RUNOUT_STEP_MS).toBe(1200);
+    expect(RUNOUT_STEP_MS).toBe(4000);
   });
 });
 function randomSetup(rand: () => number): HandSetup {

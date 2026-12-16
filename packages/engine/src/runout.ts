@@ -17,7 +17,8 @@ import type { AllInStreet } from './deal.js';
 import { equity } from './equity.js';
 import type { HandState, Street } from './hand.js';
 
-export const RUNOUT_STEP_MS = 1200;
+/** 4.0 s a street, as measured at PokerNow (stage D3; it was 1.2 s in stage D2). */
+export const RUNOUT_STEP_MS = 4000;
 
 const ORDER: readonly Street[] = ['preflop', 'flop', 'turn', 'river'];
 const SHOWN: Readonly<Record<Street, number>> = { preflop: 0, flop: 3, turn: 4, river: 5 };
