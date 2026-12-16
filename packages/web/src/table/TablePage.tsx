@@ -2135,14 +2135,15 @@ function TableMenu({
             <button className={`mb ${open === 'players' ? 'mb-on' : ''}`} type="button" onClick={() => flip('players')}>
               Игроки и права
             </button>
-            {you.host && (
+            {/* The creator of the table alone closes it, whoever has the host's right now. */}
+            {you.owner && (
               <button className="mb mb-danger mb-wide" type="button" disabled={view.closing} onClick={() => flip('close')}>
                 {view.closing ? 'Стол закроется после этой раздачи' : 'Закрыть стол и раскрыть секреты'}
               </button>
             )}
           </div>
           {open === 'settings' && you.host && <HostSettings view={view} send={send} />}
-          {open === 'close' && you.host && !view.closing && (
+          {open === 'close' && you.owner && !view.closing && (
             <div className="menu-open">
               <p className="menu-note">После закрытия раздач больше не будет, а все секреты раздач откроются для проверки.</p>
               <div className="row-2">

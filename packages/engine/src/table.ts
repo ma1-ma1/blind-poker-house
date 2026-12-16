@@ -767,7 +767,9 @@ export function decide(state: TableState, command: TableCommand, now: number): D
     case 'chat':
       return decideChat(state, command, now);
     case 'close-table':
-      if (command.playerId !== state.actingHostId) return fail('not-host', 'only the host closes the table');
+      // The creator of the table alone (decided 16.12.2026): closing ends the game for good and opens every card of
+      // every hand, and a temporary host is a player like the others. A table left alone closes by itself when idle.
+      if (command.playerId !== state.hostId) return fail('not-owner', 'only the creator of the table closes it');
       if (state.closing) return ok();
       return handInPlay(state) || state.attempt !== null || state.choosing !== null
         ? ok({ type: 'close-requested', at: now, by: command.playerId })

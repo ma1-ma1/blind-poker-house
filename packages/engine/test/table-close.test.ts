@@ -89,7 +89,14 @@ describe('closing the table', () => {
     const table = seated();
     table.deal();
     playOut(table);
-    expect(table.attempt({ type: 'close-table', playerId: 'bob' })).toMatchObject({ ok: false, error: { code: 'not-host' } });
+    expect(table.attempt({ type: 'close-table', playerId: 'bob' })).toMatchObject({ ok: false, error: { code: 'not-owner' } });
+    // Decided 16.12.2026: closing ends the game for good and opens every card, so it is the creator's alone. A
+    // temporary host, however he came by the right, seats players and approves chips but does not close the table.
+    table.run({ type: 'transfer-host', playerId: 'host', target: 'bob' });
+    expect(table.state.actingHostId).toBe('bob');
+    expect(table.attempt({ type: 'close-table', playerId: 'bob' })).toMatchObject({ ok: false, error: { code: 'not-owner' } });
+    expect(table.state.closed).toBeNull();
+    // The creator closes it even while somebody else has the host's right.
     expect(table.run({ type: 'close-table', playerId: 'host' })).toMatchObject([{ type: 'table-closed', reason: 'host' }]);
     expect(table.state.closed).toMatchObject({ reason: 'host' });
     expect(nextDue(table.state)).toBeNull();

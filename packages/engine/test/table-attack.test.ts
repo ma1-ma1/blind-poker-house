@@ -423,6 +423,8 @@ class Attack {
       { type: 'take-host', playerId: who },
       { type: 'vote-host', playerId: who, candidate: other, connected: IDS.filter(() => this.rand() < 0.7) },
       { type: 'reset-pin', playerId: who, target: other },
+      // Anybody but the creator, the acting host included: the table must stay open.
+      { type: 'close-table', playerId: who === 'host' ? state.actingHostId : who },
       { type: 'chat', playerId: who, text: this.pick(['hi', '', 'x'.repeat(400), 'As Kd']) },
       { type: 'host-offline', connected: IDS.filter(() => this.rand() < 0.7) },
       { type: 'host-online', playerId: who },
@@ -464,7 +466,7 @@ async function attack(seed: number, steps: number, wild: boolean): Promise<Attac
   expect(replayTable(JSON.parse(JSON.stringify(table.events)) as TableEvent[])).toEqual(table.state);
 
   // The table closes: the hand in play, if any, is played out first.
-  table.send({ type: 'close-table', playerId: table.state.actingHostId });
+  table.send({ type: 'close-table', playerId: table.state.hostId });
   for (let step = 0; table.state.closed === null; step += 1) {
     if (step > 5000) throw new Error('the table does not close');
     if (!table.play()) {
