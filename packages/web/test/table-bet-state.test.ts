@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { actionPanel, betPresets, raiseLabel } from '../src/table/state.js';
+import { actionPanel, betPresets, inBigBlinds, raiseLabel } from '../src/table/state.js';
 import type { HandView } from '../src/table/types.js';
 import { hand, view } from './fixtures.js';
 
@@ -29,6 +29,7 @@ describe('all-in only for the whole stack (pot-limit games)', () => {
     expect(betPresets(view({ hand: omaha }))).toEqual([
       { label: 'Min', to: 20 },
       { label: '½ Pot', to: 22 },
+      { label: '¾ Pot', to: 28 },
       { label: 'Pot', to: 35 },
     ]);
   });
@@ -41,6 +42,7 @@ describe('all-in only for the whole stack (pot-limit games)', () => {
     expect(betPresets(view({ hand: short }))).toEqual([
       { label: 'Min', to: 20 },
       { label: '½ Pot', to: 22 },
+      { label: '¾ Pot', to: 28 },
       { label: 'All-in', to: 30 },
     ]);
   });
@@ -65,5 +67,34 @@ describe('all-in only for the whole stack (pot-limit games)', () => {
     expect(raiseLabel(raise!, 7)).toBe('Raise to 7');
     const free = hand({ street: 'flop', seats: hand().seats.map((s) => ({ ...s, bet: 0 })), legal: { seat: 1, canCheck: true, call: 0, raise: { min: 2, max: 200 } } });
     expect(raiseLabel(actionPanel(view({ hand: free }))!.raise!, 10)).toBe('Bet 10');
+  });
+});
+
+describe('the bet panel as at PokerNow', () => {
+  it('pot 140, a bet of 20 to call, blinds 10/20: Min 40, ½ Pot 100, ¾ Pot 140, Pot 180 (pressed there 16.12.2026)', () => {
+    const facing = hand({
+      street: 'flop',
+      smallBlind: 10,
+      bigBlind: 20,
+      pot: 140,
+      seats: [seat({ seat: 4, playerId: 'bob', nick: 'Боб', stack: 980, bet: 20, committed: 80, cards: null }), seat({ stack: 940, committed: 60, cards: ['As', 'Td'] })],
+      legal: { seat: 1, canCheck: false, call: 20, raise: { min: 40, max: 940 } },
+    });
+    expect(betPresets(view({ hand: facing }))).toEqual([
+      { label: 'Min', to: 40 },
+      { label: '½ Pot', to: 100 },
+      { label: '¾ Pot', to: 140 },
+      { label: 'Pot', to: 180 },
+      { label: 'All-in', to: 940 },
+    ]);
+  });
+
+  it('the amount in big blinds: a comma for a half, none for a whole number', () => {
+    expect(inBigBlinds(150, 20)).toBe('7,5 BB');
+    expect(inBigBlinds(160, 20)).toBe('8 BB');
+    expect(inBigBlinds(35, 10)).toBe('3,5 BB');
+    expect(inBigBlinds(33, 10)).toBe('3,3 BB');
+    expect(inBigBlinds(7, 3)).toBe('2,3 BB');
+    expect(inBigBlinds(10, 0)).toBe('');
   });
 });

@@ -285,8 +285,8 @@ export function raiseLabel(raise: NonNullable<ActionPanel['raise']>, to: number)
 }
 
 /**
- * Quick sizes: the minimum, half the pot, the pot and all in, each once, inside the limits. A size that takes the
- * whole stack is called All-in; in a pot-limit game whose stack is above the limit there is no All-in.
+ * Quick sizes: the minimum, half, three quarters of the pot, the pot and all in, each once, inside the limits. A size
+ * that takes the whole stack is called All-in; in a pot-limit game whose stack is above the limit there is no All-in.
  */
 export function betPresets(view: TableView): Array<{ label: string; to: number }> {
   const hand = view.hand;
@@ -300,6 +300,7 @@ export function betPresets(view: TableView): Array<{ label: string; to: number }
   const candidates = [
     { label: 'Min', to: min },
     { label: '½ Pot', to: Math.floor(level + potAfterCall / 2) },
+    { label: '¾ Pot', to: Math.floor(level + (potAfterCall * 3) / 4) },
     { label: 'Pot', to: level + potAfterCall },
     { label: 'All-in', to: raise.allIn },
   ];
@@ -311,6 +312,13 @@ export function betPresets(view: TableView): Array<{ label: string; to: number }
     if (!out.some((entry) => entry.to === to)) out.push({ label, to });
   }
   return out;
+}
+
+/** A bet in big blinds beside the amount: "7,5 BB", whole ones without a comma. */
+export function inBigBlinds(amount: number, bigBlind: number): string {
+  if (!(bigBlind > 0)) return '';
+  const tenths = Math.round((amount / bigBlind) * 10) / 10;
+  return `${String(tenths).replace('.', ',')} BB`;
 }
 
 export function clampRaise(value: number, legal: LegalActions): number {

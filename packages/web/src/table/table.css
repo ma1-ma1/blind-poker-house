@@ -1420,10 +1420,32 @@
   background: var(--brass);
 }
 
+/* The amount in chips, and under it the same in big blinds. */
+.amount-box {
+  position: relative;
+  flex: none;
+  width: 84px;
+  height: 44px;
+}
+
+.amount-bb {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 3px;
+  color: var(--muted, #9aa1ad);
+  font-size: 11px;
+  line-height: 12px;
+  font-weight: 700;
+  text-align: center;
+  pointer-events: none;
+}
+
 .amount {
   flex: none;
   width: 84px;
   height: 44px;
+  padding: 0 0 12px;
   border: 1px solid var(--line);
   border-radius: 12px;
   background: #0e0f12;

@@ -186,10 +186,11 @@ describe('the actions', () => {
     expect(actionPanel(view({ hand: short }))).toMatchObject({ callAllIn: true, raise: null });
   });
 
-  it('presets: the minimum, half the pot, the pot and all in, within the limits, each once', () => {
-    // Pot 3 + call 2 = 5; the bet to match is 2: half pot to 2 + 2.5, pot to 7.
+  it('presets: the minimum, half, three quarters of the pot, the pot and all in, within the limits, each once', () => {
+    // Pot 3 + call 2 = 5; the bet to match is 2: half pot to 2 + 2.5 (the minimum), three quarters to 5, pot to 7.
     expect(betPresets(view())).toEqual([
       { label: 'Min', to: 4 },
+      { label: '¾ Pot', to: 5 },
       { label: 'Pot', to: 7 },
       { label: 'All-in', to: 200 },
     ]);
@@ -198,6 +199,7 @@ describe('the actions', () => {
     expect(betPresets(view({ hand: big }))).toEqual([
       { label: 'Min', to: 2 },
       { label: '½ Pot', to: 50 },
+      { label: '¾ Pot', to: 75 },
       { label: 'Pot', to: 100 },
       { label: 'All-in', to: 300 },
     ]);
@@ -207,6 +209,7 @@ describe('the actions', () => {
     short.seats = short.seats.map((s) => (s.seat === 1 ? { ...s, stack: 6 } : s));
     expect(betPresets(view({ hand: short }))).toEqual([
       { label: 'Min', to: 4 },
+      { label: '¾ Pot', to: 5 },
       { label: 'All-in', to: 6 },
     ]);
   });

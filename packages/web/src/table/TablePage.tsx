@@ -76,6 +76,7 @@ import {
   crowdedNames,
   type Box,
   raiseLabel,
+  inBigBlinds,
 } from './state';
 import type { KeyRing } from './protocol';
 import { playSound, unlockSound } from './sound';
@@ -1384,18 +1385,21 @@ function RaisePanel({ view, send, onBack }: { view: TableView; send: Send; onBac
         <button className="rb rb-icon" type="button" aria-label="Больше" onClick={() => (setAmount(Math.min(panel.raise!.max, to + step)), setTyped(null))}>
           +
         </button>
-        <input
-          className="amount"
-          inputMode="numeric"
-          value={typed ?? String(to)}
-          aria-label="Ставка, фишек"
-          onChange={(event) => {
-            setTyped(event.target.value);
-            const value = Number(event.target.value.replace(/\s/g, ''));
-            if (Number.isFinite(value) && value > 0) setAmount(value);
-          }}
-          onBlur={() => setTyped(null)}
-        />
+        <label className="amount-box">
+          <input
+            className="amount"
+            inputMode="numeric"
+            value={typed ?? String(to)}
+            aria-label="Ставка, фишек"
+            onChange={(event) => {
+              setTyped(event.target.value);
+              const value = Number(event.target.value.replace(/\s/g, ''));
+              if (Number.isFinite(value) && value > 0) setAmount(value);
+            }}
+            onBlur={() => setTyped(null)}
+          />
+          <span className="amount-bb">{inBigBlinds(to, view.config.bigBlind)}</span>
+        </label>
       </div>
       <div className="raise-row">
         <button className="act act-quiet act-back" type="button" onClick={onBack}>
