@@ -23,6 +23,8 @@ export interface Behaviour {
   approve?: boolean;
   /** How often to ask for the rabbit after a hand that ended before the river (stage D5). */
   rabbit?: number;
+  /** Turn the straddle switch on once the table allows it (stage D5). */
+  straddle?: boolean;
 }
 
 export function seeded(seed: number): () => number {
@@ -237,6 +239,14 @@ export class ProgramClient {
       if (!this.acted.has(id)) {
         this.acted.add(id);
         if (this.rand() < (this.behaviour.rabbit as number)) this.send({ type: 'rabbit' });
+      }
+    }
+    if (this.behaviour.straddle === true && view.config.straddle === true && view.you?.seat != null && view.you.straddle !== true && view.closed === null) {
+      const id = `straddle:${view.seq}`;
+      if (!this.acted.has('straddle')) {
+        this.acted.add('straddle');
+        this.acted.add(id);
+        this.send({ type: 'set-straddle', on: true });
       }
     }
     const me = view.you;

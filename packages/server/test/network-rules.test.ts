@@ -60,3 +60,61 @@ describe('rabbit hunting over the network', () => {
     expect((file.hands as Array<{ rabbit?: unknown }>).filter((hand) => hand.rabbit !== undefined).length).toBeGreaterThanOrEqual(5);
   }, 200_000);
 });
+
+describe('stage D5 over the network: rabbit hunting, the random bomb pot and the straddle together', () => {
+  it('200 hands of all games: the chips add up, nothing leaks before its time, every reveal checks out', async () => {
+    running = await startServer({ timing: FAST });
+    const { tableId, clients } = await openTable(running.base, { nick: 'Alice', pin: '1111', seat: 1, buyIn: 400 }, [
+      { nick: 'Bob', pin: '2222', seat: 2, buyIn: 400 },
+      { nick: 'Cat', pin: '3333', seat: 3, buyIn: 400 },
+      { nick: 'Dan', pin: '4444', seat: 4, buyIn: 400 },
+    ], { buyIn: 400, games: GAMES }, true);
+    const [alice, bob] = clients as [ProgramClient, ProgramClient, ProgramClient, ProgramClient];
+    alice.send({ type: 'set-config', changes: { straddle: true, bombPot: { enabled: true, bigBlinds: 3, chance: 30 } } });
+    for (const client of clients) client.behaviour = { ...client.behaviour, straddle: true, allIn: 0.08, rebuy: 400 };
+    alice.behaviour = { ...alice.behaviour, approve: true };
+    bob.behaviour = { ...bob.behaviour, rabbit: 0.7 };
+    for (const client of clients) client.poke();
+    await alice.waitFor((view) => view.handsPlayed >= 200 && view.hand?.phase === 'complete', 'two hundred hands', 300_000);
+    alice.send({ type: 'close-table' });
+    await bob.waitFor((view) => view.closed !== null, 'closed', 30_000);
+
+    const final = alice.view as NonNullable<typeof alice.view>;
+    expect(final.players.reduce((sum, p) => sum + p.stack, 0)).toBe(final.players.reduce((sum, p) => sum + p.buyIns, 0));
+    let straddles = 0;
+    let bombs = 0;
+    let rabbits = 0;
+    for (const client of clients) {
+      const seen = new Set<number>();
+      for (const view of views(client)) {
+        const hand = view.hand;
+        if (hand === null) continue;
+        const live = hand.phase !== 'complete';
+        if (live && view.closed === null) {
+          // V1: during the hand no card but mine and the board, no rabbit.
+          for (const seat of hand.seats) if (seat.seat !== view.you?.seat) expect(seat.cards).toBeNull();
+          expect(hand.rabbit ?? null).toBeNull();
+        }
+        if (client === alice && !seen.has(hand.handNo)) {
+          seen.add(hand.handNo);
+          if (hand.history.some((entry) => entry.type === 'straddle')) straddles += 1;
+          if (hand.bombPot !== null && !hand.variant.endsWith('-double')) bombs += 1;
+        }
+      }
+      // The host's program approves a rebuy for every view that shows it: the later answers find it gone.
+      expect(client.errors.filter((error) => error.code !== 'closed' && error.code !== 'no-request')).toEqual([]);
+    }
+    const file = await (await fetch(`${running.base}/api/tables/${tableId}/reveal`)).json();
+    const report = await verifyReveal(file);
+    expect(report.hands.length).toBeGreaterThanOrEqual(200);
+    expect(report.hands.filter((hand) => !hand.ok)).toEqual([]);
+    const hands = file.hands as Array<{ rabbit?: unknown; bomb?: { played: boolean }; variant: string }>;
+    rabbits = hands.filter((hand) => hand.rabbit !== undefined).length;
+    const drawn = hands.filter((hand) => hand.bomb !== undefined);
+    expect(drawn.length).toBeGreaterThan(100);
+    expect(drawn.filter((hand) => hand.bomb?.played).length).toBe(bombs);
+    expect(bombs).toBeGreaterThan(20);
+    expect(straddles).toBeGreaterThan(20);
+    expect(rabbits).toBeGreaterThan(10);
+  }, 400_000);
+});
