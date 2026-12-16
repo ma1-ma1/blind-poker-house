@@ -397,22 +397,29 @@ export class TableHub {
         // The host reset the pin: this one is the new pin.
         const { salt, pinHash } = await hashPin(pin);
         this.store.setPin(tableId, known.playerId, salt, pinHash);
-      } else if (!(await checkPin(pin, known.salt, known.pinHash))) {
-        // A lock that has run out starts the count again.
+      } else {
+        // The try is counted before the slow hash, not after it: pins sent all at once would otherwise each see the
+        // count as it stood before the others, and none of them would lock the nick. A lock that has run out starts
+        // the count again.
         const expired = failure !== undefined && failure.lockedUntil !== 0 && failure.lockedUntil <= this.now();
         const count = expired ? 1 : (failure?.count ?? 0) + 1;
         const lockedUntil = count >= PIN_TRIES ? this.now() + LOCK_MS : 0;
-        this.failures.set(lockKey, { count, lockedUntil });
-        if (lockedUntil > 0) {
-          runner.notify(
-            runner.state.hostId,
-            `Пять неверных пин-кодов подряд для ника «${nick}»: вход под ним закрыт на ${LOCK_MS / 60_000} минут.`,
-          );
-          throw new HubError(429, 'locked', 'вход под этим ником временно закрыт', { retryAfterSeconds: LOCK_MS / 1000 });
+        const mine = { count, lockedUntil };
+        this.failures.set(lockKey, mine);
+        if (!(await checkPin(pin, known.salt, known.pinHash))) {
+          if (lockedUntil > 0) {
+            runner.notify(
+              runner.state.hostId,
+              `Пять неверных пин-кодов подряд для ника «${nick}»: вход под ним закрыт на ${LOCK_MS / 60_000} минут.`,
+            );
+            throw new HubError(429, 'locked', 'вход под этим ником временно закрыт', { retryAfterSeconds: LOCK_MS / 1000 });
+          }
+          throw new HubError(401, 'wrong-pin', 'неверный пин-код');
         }
-        throw new HubError(401, 'wrong-pin', 'неверный пин-код');
+        // The right pin clears the count it was itself counted in, and no later one.
+        if (this.failures.get(lockKey) === mine) this.failures.delete(lockKey);
       }
-      this.failures.delete(lockKey);
+      if (known.pinHash === '') this.failures.delete(lockKey);
       const token = this.random(32).toString('base64url');
       this.store.setToken(tableId, known.playerId, sha256(token));
       // One device at a time: the old one is let go.

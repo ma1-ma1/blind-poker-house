@@ -112,6 +112,30 @@ describe('joining with a nick and a pin', () => {
     expect((await post(running.base, `/api/tables/${table.tableId}/join`, { nick: 'Cat', pin: '1234' })).status).toBe(200);
   });
 
+  it('pins sent all at once count like pins sent one by one: five are tried, the rest are not looked at', async () => {
+    running = await startServer();
+    const table = (await create(running.base, {})).json;
+    const host = new ProgramClient(running.base, table.tableId, 'Host', '4321');
+    host.token = table.token;
+    host.playerId = table.playerId;
+    await host.connect();
+    await new ProgramClient(running.base, table.tableId, 'Bob', '5555').join();
+    const join = (pin: string) => post(running?.base as string, `/api/tables/${table.tableId}/join`, { nick: 'Bob', pin });
+    // Ten wrong pins leave together; while the server is still hashing them, the right pin and more wrong ones follow.
+    const first = Array.from({ length: 10 }, (_, k) => join(String(1000 + k)));
+    await new Promise((resolve) => setTimeout(resolve, 30));
+    const right = join('5555');
+    const more = Array.from({ length: 20 }, (_, k) => join(String(2000 + k)));
+    const statuses = (await Promise.all([...first, ...more])).map((answer) => answer.status);
+    // A try counts when it comes in, not when its hash is done: five tries, and nothing after them is tried at all.
+    expect(statuses.filter((status) => status !== 429)).toHaveLength(4);
+    expect(statuses.filter((status) => status === 429)).toHaveLength(26);
+    expect((await right).status).toBe(429);
+    expect((await join('5555')).status).toBe(429);
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    expect(host.notices.filter((text) => text.includes('Bob'))).toHaveLength(1);
+  });
+
   it('keeps only a slow salted hash of the pin', async () => {
     const dir = mkdtempSync(join(tmpdir(), 'bph-auth-'));
     dirs.push(dir);
