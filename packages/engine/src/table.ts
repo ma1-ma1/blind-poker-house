@@ -40,6 +40,8 @@ import {
 import type { SeatAmount } from './pots.js';
 import {
   chooseGame,
+  BOMB_CHANCE_GAMES,
+  bombChanceApplies,
   bombPotAnte,
   DEFAULT_BOMB_POT,
   NEW_ROTATION,
@@ -543,6 +545,9 @@ export function validateConfig(config: TableConfig): void {
   }
   const chance = bombPot.chance ?? 0;
   if (!Number.isInteger(chance) || chance < 0 || chance > 100) throw new RangeError('the chance of a bomb pot is a whole percent, 0 to 100');
+  if (bombPot.chanceIn !== undefined && !BOMB_CHANCE_GAMES.includes(bombPot.chanceIn)) {
+    throw new RangeError(`the chance of a bomb pot plays in ${BOMB_CHANCE_GAMES.join(', ')}`);
+  }
   if (typeof config.runItTwice !== 'boolean') throw new RangeError('run it twice is on or off');
   const { timeBank } = config;
   if (typeof timeBank !== 'object' || timeBank === null || !isAmount(timeBank.price) || !isChips(timeBank.ms) || timeBank.ms > MAX_WAIT_MS) {
@@ -1506,7 +1511,7 @@ function applyDealt(next: TableState, at: number): void {
   // The random bomb pot: a draw from the same keys and secret, under its own label; the table learns it with the deal.
   const chance = config.bombPot.chance ?? 0;
   let drawn: HandRecord['bomb'] = null;
-  if (bomb === null && chance > 0) {
+  if (bomb === null && chance > 0 && bombChanceApplies(attempt.variant, config.bombPot)) {
     const played = bombDraw(input) < chance;
     drawn = { chance, played };
     if (played) bomb = config.bombPot.bigBlinds * config.bigBlind;

@@ -130,7 +130,8 @@ export interface TableConfigView {
   pauseMs: number;
   schedule: { mode: 'sequence' | 'dealers-choice'; games: readonly string[]; change: { every: 'hand' } | { every: 'round' } | { every: 'hands'; count: number } };
   /** chance: the random bomb pot in percent (stage D5); older servers did not send it. */
-  bombPot: { enabled: boolean; bigBlinds: number; chance?: number };
+  /** chanceIn: where the chance plays (all games, Omaha, the two-board games); older servers did not send it — all. */
+  bombPot: { enabled: boolean; bigBlinds: number; chance?: number; chanceIn?: BombChanceGames };
   runItTwice: boolean;
   choiceMs: number;
   discardMs: number;
@@ -249,3 +250,6 @@ export type LogEntryView =
       rabbit?: { seat: number; boards: string[][] } | null;
     }
   | { kind: 'note'; at: number; event: string; nick: string | null; detail: Record<string, unknown> };
+
+/** Where the random bomb pot plays. */
+export type BombChanceGames = 'all' | 'omaha' | 'two-boards';

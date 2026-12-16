@@ -7,7 +7,7 @@
 import { bestFive, categoryWord, handTag, handWords } from './hands.js';
 import type { KeyMark } from './protocol.js';
 import type { KeyRing } from './protocol.js';
-import type { HandResultView, HandView, HistoryEntry, LegalActions, LogEntryView, TableConfigView, TableSettingsView, TableView } from './types.js';
+import type { BombChanceGames, HandResultView, HandView, HistoryEntry, LegalActions, LogEntryView, TableConfigView, TableSettingsView, TableView } from './types.js';
 
 // ---------------------------------------------------------------------------
 // Cards
@@ -114,6 +114,13 @@ const GAME_TITLES: Record<string, string> = {
 };
 
 export const gameTitle = (variant: string): string => GAME_TITLES[variant] ?? variant;
+
+/** Whether the random bomb pot is drawn in a game: as the engine's bombChanceApplies (web does not import engine). */
+export function bombChanceApplies(variant: string, scope: BombChanceGames | undefined): boolean {
+  if (scope === 'two-boards') return variant.endsWith('-double');
+  if (scope === 'omaha') return variant.startsWith('omaha');
+  return true;
+}
 
 /** The line under a game on the front door: how many cards, and the second board. */
 const GAME_NOTES: Record<string, string> = {
@@ -598,8 +605,9 @@ export interface SettingsForm {
   timePrice: number;
   bombPot: boolean;
   bombBigBlinds: number;
-  /** The random bomb pot, in percent (stage D5). */
+  /** The random bomb pot, in percent (stage D5), and where it plays. */
   bombChance: number;
+  bombChanceIn: BombChanceGames;
   games: string[];
   mode: 'sequence' | 'dealers-choice';
   runItTwice: boolean;
@@ -621,6 +629,7 @@ export function settingsForm(config: TableConfigView): SettingsForm {
     bombPot: config.bombPot.enabled,
     bombBigBlinds: config.bombPot.bigBlinds,
     bombChance: config.bombPot.chance ?? 0,
+    bombChanceIn: config.bombPot.chanceIn ?? 'all',
     games: [...config.schedule.games],
     mode: config.schedule.mode,
     runItTwice: config.runItTwice,
@@ -641,8 +650,20 @@ export function settingsChanges(form: SettingsForm, config: TableConfigView): Ta
     changes.timeBank = { ms: form.timeSeconds * 1000, price: form.timePrice };
   }
   const chance = config.bombPot.chance ?? 0;
-  if (form.bombPot !== config.bombPot.enabled || form.bombBigBlinds !== config.bombPot.bigBlinds || form.bombChance !== chance) {
-    changes.bombPot = { enabled: form.bombPot, bigBlinds: form.bombBigBlinds, ...(form.bombChance !== 0 || chance !== 0 ? { chance: form.bombChance } : {}) };
+  const chanceIn = config.bombPot.chanceIn ?? 'all';
+  if (
+    form.bombPot !== config.bombPot.enabled ||
+    form.bombBigBlinds !== config.bombPot.bigBlinds ||
+    form.bombChance !== chance ||
+    form.bombChanceIn !== chanceIn
+  ) {
+    changes.bombPot = {
+      enabled: form.bombPot,
+      bigBlinds: form.bombBigBlinds,
+      ...(form.bombChance !== 0 || chance !== 0 ? { chance: form.bombChance } : {}),
+      // Where it plays is sent once it is not every game, or was not before.
+      ...(form.bombChanceIn !== 'all' || config.bombPot.chanceIn !== undefined ? { chanceIn: form.bombChanceIn } : {}),
+    };
   }
   const sameGames = form.games.length === config.schedule.games.length && form.games.every((game, k) => game === config.schedule.games[k]);
   if (!sameGames || form.mode !== config.schedule.mode) {
@@ -1017,8 +1038,9 @@ export function headerTitle(view: TableView): HeaderTitle {
 
 function nextGame(view: TableView): string | null {
   const { schedule, bombPot } = view.config;
-  // A bomb pot is promised only when it is certain: 4-2 and 5-2 always, or a chance of 100 (stage D5).
-  const certain = (variant: string): boolean => (bombPot.enabled && variant.endsWith('-double')) || (bombPot.chance ?? 0) >= 100;
+  // A bomb pot is promised only when it is certain: 4-2 and 5-2 always, or a chance of 100 where it plays (stage D5).
+  const certain = (variant: string): boolean =>
+    (bombPot.enabled && variant.endsWith('-double')) || ((bombPot.chance ?? 0) >= 100 && bombChanceApplies(variant, bombPot.chanceIn));
   const name = (variant: string): string => `дальше ${gameTitle(variant)}${certain(variant) ? ' · Bomb Pot' : ''}`;
   const hand = view.hand;
   if (view.closed !== null || view.choosing !== null) return null;

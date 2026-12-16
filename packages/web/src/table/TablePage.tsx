@@ -104,7 +104,7 @@ import {
 } from './state';
 import type { KeyRing } from './protocol';
 import { playSound, unlockSound } from './sound';
-import { REACTIONS, type ClientMessage, type TableView } from './types';
+import { REACTIONS, type BombChanceGames, type ClientMessage, type TableView } from './types';
 import '@fontsource/manrope/latin-500.css';
 import '@fontsource/manrope/cyrillic-500.css';
 import '@fontsource/manrope/latin-700.css';
@@ -2357,6 +2357,13 @@ function ChatPanel({ view, send, draft, onDraft }: { view: TableView; send: Send
   );
 }
 
+/** Where the random bomb pot plays: every game, Omaha (4, 5, 4-2, 5-2), the two-board games alone. */
+const BOMB_CHANCE_CHOICES: Array<[BombChanceGames, string]> = [
+  ['all', 'Все игры'],
+  ['omaha', 'Омаха'],
+  ['two-boards', '2 борда'],
+];
+
 function HostSettings({ view, send }: { view: TableView; send: (message: ClientMessage) => void }) {
   // What is set now, with what waits for the next hand.
   const base = { ...view.config, ...view.configNext };
@@ -2411,6 +2418,24 @@ function HostSettings({ view, send }: { view: TableView; send: (message: ClientM
           <input inputMode="numeric" value={form.bombChance} onChange={number('bombChance')} />
         </label>
       </div>
+      {form.bombChance > 0 && (
+        <>
+          <div className="opt-title">Случайный бомб-пот — в каких играх</div>
+          <div className="opt-row opt-3">
+            {BOMB_CHANCE_CHOICES.map(([scope, words]) => (
+              <button
+                key={scope}
+                type="button"
+                className={`seg ${form.bombChanceIn === scope ? 'opt-on' : ''}`}
+                aria-pressed={form.bombChanceIn === scope}
+                onClick={() => setForm({ ...form, bombChanceIn: scope })}
+              >
+                {words}
+              </button>
+            ))}
+          </div>
+        </>
+      )}
       <fieldset className="games">
         <legend>Игры</legend>
         {ALL_GAMES.map((game) => (

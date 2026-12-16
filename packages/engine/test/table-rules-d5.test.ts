@@ -275,7 +275,7 @@ describe('the random bomb pot: the draw', () => {
 });
 
 describe('the random bomb pot at the table', () => {
-  const bombTable = (games: VariantId[], bombPot: { enabled: boolean; bigBlinds: number; chance?: number }) => {
+  const bombTable = (games: VariantId[], bombPot: { enabled: boolean; bigBlinds: number; chance?: number; chanceIn?: 'all' | 'omaha' | 'two-boards' }) => {
     const table = new Harness({ ...CONFIG, schedule: { mode: 'sequence', games, change: { every: 'hand' } }, bombPot });
     table.seat('host', 1);
     table.seat('bob', 2);
@@ -376,6 +376,40 @@ describe('the random bomb pot at the table', () => {
     expect([offDouble.state.hand?.state.setup.bombPot, offDouble.state.hands.at(-1)?.bomb]).toEqual([6, { chance: 100, played: true }]);
     // Two boards stay two boards.
     expect(offDouble.state.hand?.state.boards).toHaveLength(2);
+  });
+
+  it('the host chooses where the chance plays: every game, Omaha (4, 5, 4-2, 5-2) or the two-board games alone', () => {
+    const drawn = (variant: VariantId, chanceIn: 'all' | 'omaha' | 'two-boards' | undefined) => {
+      const table = bombTable([variant], { enabled: false, bigBlinds: 3, chance: 100, ...(chanceIn === undefined ? {} : { chanceIn }) });
+      table.deal();
+      return table.state.hands.at(-1)?.bomb !== null;
+    };
+    const games: VariantId[] = ['texas', 'super-texas', 'pineapple', 'omaha-4', 'omaha-5', 'omaha-4-double', 'omaha-5-double'];
+    // Older tables and new ones by default: every game.
+    expect(games.map((game) => drawn(game, undefined))).toEqual([true, true, true, true, true, true, true]);
+    expect(games.map((game) => drawn(game, 'all'))).toEqual([true, true, true, true, true, true, true]);
+    expect(games.map((game) => drawn(game, 'omaha'))).toEqual([false, false, false, true, true, true, true]);
+    expect(games.map((game) => drawn(game, 'two-boards'))).toEqual([false, false, false, false, false, true, true]);
+    // Outside it the hand is as without the chance: blinds, no draw, nothing in the file.
+    const texas = bombTable(['texas'], { enabled: true, bigBlinds: 3, chance: 100, chanceIn: 'omaha' });
+    texas.deal();
+    expect([texas.state.hand?.state.setup.bombPot, texas.state.hands.at(-1)?.bomb]).toEqual([undefined, null]);
+    expect(revealFile(texas.state).hands.every((hand) => hand.bomb === undefined)).toBe(true);
+  });
+
+  it('only those three; old journals read as every game', () => {
+    const table = bombTable(['texas'], { enabled: true, bigBlinds: 3 });
+    for (const chanceIn of ['boards', 'texas', 1, null]) {
+      expect(table.attempt({ type: 'set-config', playerId: 'host', changes: { bombPot: { enabled: true, bigBlinds: 3, chance: 20, chanceIn } as never } })).toMatchObject({
+        ok: false,
+        error: { code: 'bad-config' },
+      });
+    }
+    table.run({ type: 'set-config', playerId: 'host', changes: { bombPot: { enabled: true, bigBlinds: 3, chance: 20, chanceIn: 'two-boards' } } });
+    expect(table.state.config.bombPot).toEqual({ enabled: true, bigBlinds: 3, chance: 20, chanceIn: 'two-boards' });
+    for (const name of ['stage3-journal.json', 'stage5b-journal.json', 'stage-d4-journal.json']) {
+      expect(replayTable(fixture(name).events).config.bombPot.chanceIn).toBeUndefined();
+    }
   });
 });
 

@@ -162,9 +162,23 @@ export interface BombPotSettings {
    * percent, in the same game. Older tables leave it out: 0.
    */
   readonly chance?: number;
+  /** Where the chance plays: every game, Omaha (4, 5, 4-2, 5-2) or the two-board games alone. Older tables: every game. */
+  readonly chanceIn?: BombChanceGames;
 }
 
+export type BombChanceGames = 'all' | 'omaha' | 'two-boards';
+
+export const BOMB_CHANCE_GAMES: readonly BombChanceGames[] = ['all', 'omaha', 'two-boards'];
+
 export const DEFAULT_BOMB_POT: BombPotSettings = { enabled: true, bigBlinds: 3 };
+
+/** Whether the random bomb pot is drawn for a hand of this game. */
+export function bombChanceApplies(variant: VariantId, settings: BombPotSettings): boolean {
+  const scope = settings.chanceIn ?? 'all';
+  if (scope === 'two-boards') return VARIANTS[variant].boards === 2;
+  if (scope === 'omaha') return variant.startsWith('omaha');
+  return true;
+}
 
 /** The bomb in chips for a hand of this game, or null when it is not a bomb pot. */
 export function bombPotAnte(variant: VariantId, bigBlind: number, settings: BombPotSettings = DEFAULT_BOMB_POT): number | null {

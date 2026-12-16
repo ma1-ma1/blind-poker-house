@@ -1,6 +1,6 @@
 /** Stage D5 on the screen: rabbit hunting (later the random bomb pot and the straddle). */
 import { describe, expect, it } from 'vitest';
-import { canRabbit, headerTitle, lastActions, logText, rabbitRows, rabbitWords, replaySteps, settingsChanges, settingsForm, straddleSwitch } from '../src/table/state.js';
+import { bombChanceApplies, canRabbit, headerTitle, lastActions, logText, rabbitRows, rabbitWords, replaySteps, settingsChanges, settingsForm, straddleSwitch } from '../src/table/state.js';
 import type { LogEntryView } from '../src/table/types.js';
 import { done, hand, view } from './fixtures.js';
 
@@ -86,6 +86,26 @@ describe('the random bomb pot on the screen', () => {
     expect(settingsChanges({ ...form, bombBigBlinds: 4 }, config)).toEqual({ bombPot: { enabled: true, bigBlinds: 4 } });
   });
 
+  it('the host chooses where the chance plays: every game, Omaha, the two-board games; sent only when it is not every game', () => {
+    const config = { ...view().config, bombPot: { enabled: false, bigBlinds: 3, chance: 20 } };
+    const form = settingsForm(config);
+    expect(form.bombChanceIn).toBe('all');
+    expect(settingsChanges({ ...form, bombChanceIn: 'omaha' }, config)).toEqual({ bombPot: { enabled: false, bigBlinds: 3, chance: 20, chanceIn: 'omaha' } });
+    const two = { ...config, bombPot: { ...config.bombPot, chanceIn: 'two-boards' as const } };
+    expect(settingsForm(two).bombChanceIn).toBe('two-boards');
+    expect(settingsChanges(settingsForm(two), two)).toEqual({});
+    expect(settingsChanges({ ...settingsForm(two), bombChanceIn: 'all' }, two)).toEqual({ bombPot: { enabled: false, bigBlinds: 3, chance: 20, chanceIn: 'all' } });
+    // Another change keeps the place where it plays.
+    expect(settingsChanges({ ...settingsForm(two), bombChance: 30 }, two)).toEqual({ bombPot: { enabled: false, bigBlinds: 3, chance: 30, chanceIn: 'two-boards' } });
+  });
+
+  it('where it plays: Omaha is 4, 5, 4-2 and 5-2; the two boards are 4-2 and 5-2', () => {
+    const games = ['texas', 'super-texas', 'pineapple', 'omaha-4', 'omaha-5', 'omaha-4-double', 'omaha-5-double'];
+    expect(games.map((game) => bombChanceApplies(game, undefined))).toEqual([true, true, true, true, true, true, true]);
+    expect(games.map((game) => bombChanceApplies(game, 'omaha'))).toEqual([false, false, false, true, true, true, true]);
+    expect(games.map((game) => bombChanceApplies(game, 'two-boards'))).toEqual([false, false, false, false, false, true, true]);
+  });
+
   it('"дальше …" promises a bomb pot only when it is certain', () => {
     const next = (bombPot: { enabled: boolean; bigBlinds: number; chance?: number }, games = ['texas', 'omaha-4']) =>
       headerTitle(view({ config: { ...view().config, bombPot, schedule: { mode: 'sequence', games, change: { every: 'hand' } } } })).next;
@@ -93,6 +113,9 @@ describe('the random bomb pot on the screen', () => {
     expect(next({ enabled: true, bigBlinds: 3, chance: 100 })).toBe('дальше Omaha 4 · Bomb Pot');
     expect(next({ enabled: true, bigBlinds: 3, chance: 30 }, ['texas', 'omaha-4-double'])).toBe('дальше 4-2 · Bomb Pot');
     expect(next({ enabled: false, bigBlinds: 3, chance: 30 }, ['texas', 'omaha-4-double'])).toBe('дальше 4-2');
+    // 100 % only where the chance plays.
+    expect(next({ enabled: true, bigBlinds: 3, chance: 100, chanceIn: 'two-boards' } as never)).toBe('дальше Omaha 4');
+    expect(next({ enabled: true, bigBlinds: 3, chance: 100, chanceIn: 'omaha' } as never)).toBe('дальше Omaha 4 · Bomb Pot');
   });
 
   it('a random bomb pot in a one-board game: the icon in the header, the antes in the replayer', () => {
