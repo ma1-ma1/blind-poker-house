@@ -19,13 +19,26 @@
   align-items: center;
   justify-content: center;
   aspect-ratio: 2.15;
-  border: 8px solid var(--rail);
+  border: 9px solid #141519;
   border-radius: 999px;
-  background: var(--felt);
+  background: var(--cloth), var(--felt);
   box-shadow:
-    inset 0 0 60px rgba(0, 0, 0, 0.38),
+    inset 0 0 0 1px rgba(255, 255, 255, 0.07),
+    inset 0 2px 14px rgba(0, 0, 0, 0.45),
+    inset 0 0 60px rgba(0, 0, 0, 0.3),
+    0 0 0 1px rgba(255, 255, 255, 0.05),
     0 14px 30px rgba(0, 0, 0, 0.55);
   overflow: hidden;
+}
+
+/* The betting line, as on the table. */
+.door-felt::before {
+  content: '';
+  position: absolute;
+  inset: 9%;
+  border: 1.5px solid rgba(255, 255, 255, 0.11);
+  border-radius: 999px;
+  pointer-events: none;
 }
 
 .door-imprint {
