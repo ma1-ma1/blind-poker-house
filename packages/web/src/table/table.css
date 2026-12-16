@@ -3868,3 +3868,8 @@ html.table-page body {
   align-self: center;
   padding: 0 16px;
 }
+
+/* Stage D5: the straddle's chips with their name. */
+.bet-straddle {
+  white-space: nowrap;
+}

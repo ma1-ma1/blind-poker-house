@@ -1207,7 +1207,10 @@ function Seat({
         </div>
       )}
       {runout?.percent != null && <span className={`eq ${runout.leader ? 'eq-lead' : ''}`}>{runout.percent}%</span>}
-      {model.bet > 0 && <span className="bet">{chips(model.bet)}</span>}
+      {model.bet > 0 && (
+        // The straddle's 2 BB say what they are until he acts (stage D5).
+        <span className={`bet ${action === 'Straddle' ? 'bet-straddle' : ''}`}>{action === 'Straddle' ? `Straddle ${chips(model.bet)}` : chips(model.bet)}</span>
+      )}
       {say !== null && <span className="say">{say}</span>}
       {won && complete && <span className="gain">+{chips(mark?.gain ?? 0)}</span>}
       {model.button && (
