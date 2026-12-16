@@ -882,6 +882,38 @@ function noteWords(event: string, nick: string, detail: Record<string, unknown>)
 }
 
 /** One log entry in words. */
+/** A page of the log: one hand, the notes that came before it, and on the last page the notes after it. */
+export interface LogPage {
+  hand: LogEntryView | null;
+  before: LogEntryView[];
+  after: LogEntryView[];
+}
+
+/** The log by hands, oldest first, as PokerNow pages through its hand history. */
+export function logPages(log: LogEntryView[]): LogPage[] {
+  const pages: LogPage[] = [];
+  let notes: LogEntryView[] = [];
+  for (const entry of log) {
+    if (entry.kind === 'hand') {
+      pages.push({ hand: entry, before: notes, after: [] });
+      notes = [];
+    } else {
+      notes.push(entry);
+    }
+  }
+  const last = pages.at(-1);
+  if (last !== undefined) last.after = notes;
+  else if (notes.length > 0) pages.push({ hand: null, before: notes, after: [] });
+  return pages;
+}
+
+/** Which page to show once the log has grown: who read the last hand moves on to the new one, others stay. */
+export function logPageAfterUpdate(at: number | null, pagesBefore: number, pagesNow: number): number {
+  const last = Math.max(0, pagesNow - 1);
+  if (at === null || at >= pagesBefore - 1) return last;
+  return Math.min(at, last);
+}
+
 export function logText(entry: LogEntryView): { title: string | null; lines: string[] } {
   if (entry.kind === 'note') return { title: null, lines: [noteWords(entry.event, entry.nick ?? '', entry.detail)] };
   const nick = (seat: number): string => entry.players.find((p) => p.seat === seat)?.nick ?? `место ${seat}`;

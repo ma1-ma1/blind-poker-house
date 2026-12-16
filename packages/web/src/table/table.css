@@ -2230,21 +2230,72 @@ html.table-page body {
   gap: 8px;
 }
 
-.log {
+/* The log, one hand at a time: arrows either side of the hand's title, as PokerNow pages its hand history. */
+.log-nav {
   display: grid;
-  gap: 12px;
-  margin: 0;
-  padding: 0;
-  list-style: none;
+  grid-template-columns: 48px minmax(0, 1fr) 48px;
+  align-items: center;
+  gap: 8px;
 }
 
-.log h4 {
-  margin: 0 0 4px;
-  font-size: 14px;
+.log-arrow {
+  width: 48px;
+  height: 48px;
+  border: 0;
+  border-radius: 14px;
+  background: var(--btn);
+  color: var(--white);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.log-arrow svg {
+  width: 22px;
+  height: 22px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2.4;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.room .log-arrow:disabled {
+  opacity: 0.3;
+}
+
+.log-where {
+  display: grid;
+  justify-items: center;
+  gap: 2px;
+  min-width: 0;
+  text-align: center;
+}
+
+.log-where b {
+  max-width: 100%;
+  font-size: 15px;
+  line-height: 20px;
   font-weight: 800;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
-.log p {
+.log-where small {
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.log-page {
+  display: grid;
+  gap: 10px;
+  margin-top: 12px;
+  touch-action: pan-y;
+}
+
+.log-page p {
   margin: 0;
   font-size: 13px;
   line-height: 19px;
@@ -2252,9 +2303,23 @@ html.table-page body {
   overflow-wrap: anywhere;
 }
 
+.log-notes {
+  display: grid;
+  gap: 2px;
+  padding: 0 4px;
+}
+
+.log-page .log-note {
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 17px;
+}
+
 .log-hand {
-  padding: 10px 12px;
-  border-radius: 12px;
+  display: grid;
+  gap: 2px;
+  padding: 12px 14px;
+  border-radius: 14px;
   background: #15171b;
 }
 
@@ -3675,16 +3740,10 @@ html.table-page body {
   font-weight: 800;
 }
 
-.log-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-}
-
 .log-replay {
-  flex: none;
+  justify-self: start;
   min-height: 44px;
+  margin-top: 8px;
 }
 
 @media (min-width: 900px) and (min-height: 560px) {

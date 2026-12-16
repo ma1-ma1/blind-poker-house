@@ -37,6 +37,8 @@ import {
   keyNotice,
   lastActions,
   liveReactions,
+  logPageAfterUpdate,
+  logPages,
   logText,
   myHandTags,
   nextHandSeconds,
@@ -104,7 +106,7 @@ import {
 } from './state';
 import type { KeyRing } from './protocol';
 import { playSound, unlockSound } from './sound';
-import { REACTIONS, type BombChanceGames, type ClientMessage, type TableView } from './types';
+import { REACTIONS, type BombChanceGames, type ClientMessage, type LogEntryView, type TableView } from './types';
 import '@fontsource/manrope/latin-500.css';
 import '@fontsource/manrope/cyrillic-500.css';
 import '@fontsource/manrope/latin-700.css';
@@ -2656,68 +2658,123 @@ function LogBlock({
   log: ClientState['log'];
   onReplay: (handNo: number) => void;
 }) {
-  const [open, setOpen] = useState(true);
   // The log comes on request: asked once when the panel opens.
   useEffect(() => {
     send({ type: 'get-log' });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
-  const entries = (log ?? []).map(logText);
+  // One hand at a time, with arrows, as PokerNow pages through its hand history; the last hand first.
+  const pages = useMemo(() => logPages(log ?? []), [log]);
+  const [at, setAt] = useState<number | null>(null);
+  const seen = useRef(0);
+  useEffect(() => {
+    setAt((current) => logPageAfterUpdate(current, seen.current, pages.length));
+    seen.current = pages.length;
+  }, [pages.length]);
+  const index = Math.max(0, Math.min(at ?? pages.length - 1, pages.length - 1));
+  const go = (to: number) => setAt(Math.max(0, Math.min(pages.length - 1, to)));
+  // On a laptop the arrow keys page too, unless a field has the keyboard.
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      if (event.target instanceof HTMLElement && event.target.closest('input, textarea, select')) return;
+      if (event.key === 'ArrowLeft') setAt((current) => Math.max(0, (current ?? pages.length - 1) - 1));
+      if (event.key === 'ArrowRight') setAt((current) => Math.min(pages.length - 1, (current ?? pages.length - 1) + 1));
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [pages.length]);
+  // On a phone a swipe pages: left for the next hand, right for the one before.
+  const touch = useRef<number | null>(null);
+  const page = pages[index];
+  const hand = page?.hand ?? null;
+  const text = hand === null ? null : logText(hand);
   const download = () => {
-    const text = entries.map((entry) => [entry.title, ...entry.lines].filter((line) => line !== null).join('\n')).join('\n\n');
-    const url = URL.createObjectURL(new Blob([text], { type: 'text/plain;charset=utf-8' }));
+    const all = (log ?? []).map(logText);
+    const body = all.map((entry) => [entry.title, ...entry.lines].filter((line) => line !== null).join('\n')).join('\n\n');
+    const url = URL.createObjectURL(new Blob([body], { type: 'text/plain;charset=utf-8' }));
     const link = document.createElement('a');
     link.href = url;
     link.download = `bph-${view.tableId}-log.txt`;
     link.click();
     URL.revokeObjectURL(url);
   };
+  const notes = (entries: LogEntryView[]) =>
+    entries.map((entry, k) => (
+      <p key={k} className="log-note">
+        {logText(entry).lines.join(' ')}
+      </p>
+    ));
   return (
-    <div className="menu-block">
-      <h3>Лог раздач</h3>
+    <div className="menu-block log-block">
       <p className="hands-done">{handsLine(view)}</p>
+      {log === null && <p className="menu-note">Загружаем лог…</p>}
+      {log !== null && pages.length === 0 && <p className="menu-note">Раздач ещё не было.</p>}
+      {page !== undefined && (
+        <>
+          <div className="log-nav">
+            <button className="log-arrow" type="button" aria-label="Предыдущая раздача" disabled={index === 0} onClick={() => go(index - 1)}>
+              <svg viewBox="0 0 24 24" aria-hidden="true">
+                <path d="M15 5 8 12l7 7" />
+              </svg>
+            </button>
+            <div className="log-where" aria-live="polite">
+              <b>{text?.title ?? 'До первой раздачи'}</b>
+              <small>
+                {index + 1} из {pages.length}
+              </small>
+            </div>
+            <button
+              className="log-arrow"
+              type="button"
+              aria-label="Следующая раздача"
+              disabled={index === pages.length - 1}
+              onClick={() => go(index + 1)}
+            >
+              <svg viewBox="0 0 24 24" aria-hidden="true">
+                <path d="m9 5 7 7-7 7" />
+              </svg>
+            </button>
+          </div>
+          <div
+            className="log-page"
+            onTouchStart={(event) => {
+              touch.current = event.touches[0]?.clientX ?? null;
+            }}
+            onTouchEnd={(event) => {
+              const from = touch.current;
+              const to = event.changedTouches[0]?.clientX;
+              touch.current = null;
+              if (from === null || to === undefined || Math.abs(to - from) < 60) return;
+              go(to < from ? index + 1 : index - 1);
+            }}
+          >
+            {page.before.length > 0 && <div className="log-notes">{notes(page.before)}</div>}
+            {hand !== null && text !== null && (
+              <div className="log-hand">
+                {text.lines.map((line, j) => (
+                  <p key={j}>{line}</p>
+                ))}
+                {hand.kind === 'hand' && (
+                  <button className="btn btn-quiet log-replay" type="button" onClick={() => onReplay(hand.handNo)}>
+                    Реплей этой раздачи
+                  </button>
+                )}
+              </div>
+            )}
+            {page.after.length > 0 && <div className="log-notes">{notes(page.after)}</div>}
+          </div>
+        </>
+      )}
       <div className="panel-row">
-        <button
-          className="btn btn-quiet"
-          type="button"
-          onClick={() => {
-            send({ type: 'get-log' });
-            setOpen(true);
-          }}
-        >
-          {open ? 'Обновить лог' : 'Показать лог'}
+        <button className="btn btn-quiet" type="button" onClick={() => send({ type: 'get-log' })}>
+          Обновить лог
         </button>
-        {open && log !== null && log.length > 0 && (
+        {log !== null && log.length > 0 && (
           <button className="btn btn-quiet" type="button" onClick={download}>
-            Скачать лог
+            Скачать весь лог
           </button>
         )}
       </div>
-      {open && log !== null && (
-        <ol className="log">
-          {entries.length === 0 && <li className="menu-note">Раздач ещё не было.</li>}
-          {[...entries].reverse().map((entry, k) => {
-            const raw = (log ?? [])[entries.length - 1 - k];
-            return (
-            <li key={k} className={entry.title === null ? 'log-note' : 'log-hand'}>
-              {entry.title !== null && (
-                <div className="log-head">
-                  <h4>{entry.title}</h4>
-                  {raw?.kind === 'hand' && (
-                    <button className="btn btn-quiet log-replay" type="button" onClick={() => onReplay(raw.handNo)}>
-                      Реплей
-                    </button>
-                  )}
-                </div>
-              )}
-              {entry.lines.map((line, j) => (
-                <p key={j}>{line}</p>
-              ))}
-            </li>
-            );
-          })}
-        </ol>
-      )}
       <p className="menu-note">До закрытия стола в логе ваши карты и те, что открыты на вскрытии или показаны; после закрытия — все карты.</p>
     </div>
   );
