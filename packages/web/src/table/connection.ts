@@ -5,7 +5,7 @@
  * and comes back after a dropped connection.
  */
 
-import { commitFor, handKeyMark, protocolStep, type KeyMark, type KeyRing } from './protocol.js';
+import { commitFor, dealtEntry, handKeyMark, protocolStep, revealedEntry, type KeyEntry, type KeyMark, type KeyRing } from './protocol.js';
 import { keysKey, type Session } from './state.js';
 import type { ClientMessage, LogEntryView, ServerMessage, TableView } from './types.js';
 
@@ -124,6 +124,9 @@ export class TableConnection {
       return this.update({ reactions: [...this.state.reactions, { seat: message.seat, emoji: message.emoji, at: performance.now() }].slice(-12) });
     }
     const view = message.view;
+    // The hand dealt from an attempt of mine: kept, so that a file without that hand is noticed at the end.
+    const dealt = dealtEntry(view, this.keys);
+    if (dealt !== null) this.keep(dealt.id, dealt.entry);
     const marks = { ...this.state.marks };
     const mark = handKeyMark(view, this.keys);
     if (mark !== null && view.hand !== null) marks[view.hand.handNo] = mark;
@@ -139,19 +142,26 @@ export class TableConnection {
       if (this.committing.has(id)) return;
       this.committing.add(id);
       const { entry, message } = await commitFor(step);
-      this.keys = { ...this.keys, [id]: entry };
       // The key is kept before its commitment leaves: a reload cannot lose it.
-      try {
-        localStorage.setItem(keysKey(this.tableId), JSON.stringify(this.keys));
-      } catch {
-        // Private mode without storage: the key lives as long as the page.
-      }
+      this.keep(id, entry);
       this.send(message);
       return;
     }
     const id = `${step.message.handNo}:${step.message.attemptNo}`;
     if (this.revealed.has(id)) return;
     this.revealed.add(id);
+    // The set the key is revealed into is kept before the key leaves: the file at the end is held to it.
+    const mine = this.keys[id];
+    if (mine !== undefined) this.keep(id, revealedEntry(mine, step.set));
     this.send(step.message);
+  }
+
+  private keep(id: string, entry: KeyEntry): void {
+    this.keys = { ...this.keys, [id]: entry };
+    try {
+      localStorage.setItem(keysKey(this.tableId), JSON.stringify(this.keys));
+    } catch {
+      // Private mode without storage: the keys live as long as the page.
+    }
   }
 }

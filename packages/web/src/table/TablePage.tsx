@@ -38,6 +38,7 @@ import {
   logText,
   myHandTags,
   nextHandSeconds,
+  keysVerdict,
   ownKeysCheck,
   parsePrefs,
   parseSession,
@@ -2686,7 +2687,7 @@ function LogBlock({
 }
 
 
-type CheckResult = { state: 'checking' } | { state: 'done'; headline: string; lines: string[]; keys: string } | { state: 'failed'; text: string };
+type CheckResult = { state: 'checking' } | { state: 'done'; headline: string; lines: string[]; keys: { ok: boolean; lines: string[] } } | { state: 'failed'; text: string };
 
 function ClosedPanel({ view, ownKeys }: { view: TableView; ownKeys: () => KeyRing }) {
   const rows = tableChart(view);
@@ -2704,13 +2705,8 @@ function ClosedPanel({ view, ownKeys }: { view: TableView; ownKeys: () => KeyRin
         // The verifier comes with the check only: the table page does not carry it.
         const { checkText } = await import('../verify/screen.js');
         const screen = await checkText(body);
-        const mine = ownKeysCheck(JSON.parse(body), ownKeys());
-        const keys =
-          mine.mismatched.length > 0
-            ? `Ваш ключ не совпал с опубликованным в раздачах: ${mine.mismatched.join(', ')}`
-            : mine.matched > 0
-              ? `Ваши ключи совпали с опубликованными: ${mine.matched}`
-              : 'Ключей этого устройства в файле нет';
+        // The file against itself is the verifier's; the file against what the server announced before the keys is ours.
+        const keys = keysVerdict(ownKeysCheck(JSON.parse(body), ownKeys()));
         if (!live) return;
         setCheck(
           screen.kind === 'error'
@@ -2758,7 +2754,11 @@ function ClosedPanel({ view, ownKeys }: { view: TableView; ownKeys: () => KeyRin
                 {line}
               </p>
             ))}
-            <p className="menu-note">{check.keys}</p>
+            {check.keys.lines.map((line) => (
+              <p className={check.keys.ok ? 'menu-note' : 'check-bad'} key={line}>
+                {line}
+              </p>
+            ))}
           </>
         )}
         <div className="panel-row">

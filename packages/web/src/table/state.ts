@@ -660,27 +660,96 @@ export function summaryText(view: TableView, date: string): string {
   ].join('\n');
 }
 
-/** My keys from this browser against the published ones: matched, the hands where one differs, and those not in the file. */
-export function ownKeysCheck(file: unknown, ring: KeyRing): { matched: number; mismatched: number[]; missing: number } {
+/** What the check of my keys against the published file found. */
+export interface KeysCheck {
+  /** Keys of mine published as I sent them. */
+  matched: number;
+  /** Hands where the published key of my seat is not mine. */
+  mismatched: number[];
+  /** Keys of mine that are not in the file and need not be: a commitment that came late, an attempt voided after the last hand. */
+  missing: number;
+  /** Hands where the server commitment or the set of commitments in the file is not what was announced before my key left. */
+  changed: number[];
+  /** Hands with an attempt my key took part in that the file leaves out. */
+  hidden: number[];
+}
+
+interface PublishedAttempt {
+  serverCommitment?: unknown;
+  commitments?: unknown;
+  keys?: Record<string, string>;
+}
+
+const sameSeats = (mine: Readonly<Record<string, string>>, published: unknown): boolean => {
+  if (typeof published !== 'object' || published === null) return false;
+  const seats = Object.keys(mine);
+  return seats.length === Object.keys(published).length && seats.every((seat) => mine[seat] === (published as Record<string, unknown>)[seat]);
+};
+
+/**
+ * My keys from this browser against the published file. The verifier checks the file against itself; only a player's
+ * own device can check it against what the server announced before the keys were in. Every attempt of mine is found
+ * in the file by the server commitment I was shown before I committed: there my key must be the one I sent, and the
+ * set of commitments the one I revealed into. A file where the commitment or the set is another one, or where an
+ * attempt I revealed my key into is left out, is a file of a server that could pick the deck.
+ */
+export function ownKeysCheck(file: unknown, ring: KeyRing): KeysCheck {
   const hands = new Map<number, Record<string, unknown>>();
   const list = typeof file === 'object' && file !== null ? (file as { hands?: unknown }).hands : undefined;
   if (Array.isArray(list)) {
     for (const hand of list) if (typeof hand === 'object' && hand !== null) hands.set(Number((hand as { handNo?: unknown }).handNo), hand as Record<string, unknown>);
   }
+  const last = Math.max(0, ...[...hands.keys()].filter((handNo) => Number.isFinite(handNo)));
   let matched = 0;
   let missing = 0;
   const mismatched = new Set<number>();
+  const changed = new Set<number>();
+  const hidden = new Set<number>();
   for (const entry of Object.values(ring)) {
-    const hand = hands.get(entry.handNo);
-    const voided = Array.isArray(hand?.voided) ? (hand.voided as Array<{ keys?: Record<string, string> }>) : [];
+    const hand = hands.get(entry.handNo) as PublishedAttempt | undefined;
+    const voided = Array.isArray((hand as { voided?: unknown } | undefined)?.voided) ? ((hand as { voided: PublishedAttempt[] }).voided ?? []) : [];
     // Attempts 1..n-1 were voided, in order; the last one was dealt.
-    const keys = entry.attemptNo <= voided.length ? voided[entry.attemptNo - 1]?.keys : (hand?.keys as Record<string, string> | undefined);
-    const published = keys?.[String(entry.seat)];
+    const attempts = hand === undefined ? [] : [...voided, hand];
+    const byNumber = hand === undefined ? undefined : entry.attemptNo <= voided.length ? voided[entry.attemptNo - 1] : hand;
+    const found = entry.serverCommitment === '' ? byNumber : attempts.find((attempt) => attempt?.serverCommitment === entry.serverCommitment);
+    const seat = String(entry.seat);
+    if (found === undefined) {
+      // My key is there under another server commitment: the commitment was changed after the keys were in.
+      if (attempts.some((attempt) => attempt?.keys?.[seat] === entry.key)) changed.add(entry.handNo);
+      // A hand I saw dealt, or an attempt I revealed my key into before a hand the file has, must be in the file.
+      else if (entry.dealt === true || (entry.revealed === true && entry.handNo <= last)) hidden.add(entry.handNo);
+      else missing += 1;
+      continue;
+    }
+    const published = found.keys?.[seat];
     if (published === undefined) missing += 1;
     else if (published === entry.key) matched += 1;
     else mismatched.add(entry.handNo);
+    if (entry.set !== undefined && !sameSeats(entry.set, found.commitments)) changed.add(entry.handNo);
   }
-  return { matched, mismatched: [...mismatched].sort((a, b) => a - b), missing };
+  const sorted = (set: Set<number>): number[] => [...set].sort((a, b) => a - b);
+  return { matched, mismatched: sorted(mismatched), missing, changed: sorted(changed), hidden: sorted(hidden) };
+}
+
+/** The check of my keys in words: what is wrong first; ok is false when the file is not what the server announced. */
+export function keysVerdict(check: KeysCheck): { ok: boolean; lines: string[] } {
+  const handsOf = (list: readonly number[]): string => `${list.length === 1 ? 'раздача' : 'раздачи'} ${list.join(', ')}`;
+  const lines: string[] = [];
+  if (check.changed.length > 0) {
+    lines.push(`Обязательство сервера или набор обязательств в файле не те, что были объявлены до раскрытия вашего ключа: ${handsOf(check.changed)}. Колоду этих раздач сервер мог выбрать.`);
+  }
+  if (check.hidden.length > 0) {
+    lines.push(`В файле нет попытки сдачи, в которой участвовал ваш ключ: ${handsOf(check.hidden)}. Так сервер мог выбирать между колодами.`);
+  }
+  if (check.mismatched.length > 0) lines.push(`Ваш ключ не совпал с опубликованным в раздачах: ${check.mismatched.join(', ')}`);
+  if (lines.length > 0) return { ok: false, lines };
+  if (check.matched > 0) {
+    return {
+      ok: true,
+      lines: [`Ваши ключи совпали с опубликованными: ${check.matched}. Обязательства сервера и наборы обязательств — те же, что были объявлены до раскрытия ключей.`],
+    };
+  }
+  return { ok: true, lines: ['Ключей этого устройства в файле нет'] };
 }
 
 const STREETS: Record<string, string> = { preflop: 'Префлоп', flop: 'Флоп', turn: 'Тёрн', river: 'Ривер' };

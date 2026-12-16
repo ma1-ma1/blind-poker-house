@@ -3,10 +3,12 @@ import { describe, expect, it } from 'vitest';
 import {
   attemptKey,
   commitFor,
+  dealtEntry,
   handKeyMark,
   keyMark,
   newKey,
   protocolStep,
+  revealedEntry,
   sha256Hex,
   type KeyRing,
 } from '../src/table/protocol.js';
@@ -115,11 +117,44 @@ describe('the protocol steps', () => {
     expect(protocolStep(view(3, fixed), keys)).toEqual({
       kind: 'reveal',
       message: { type: 'reveal', handNo: 4, attemptNo: 2, key: '1'.repeat(64) },
+      set: fixed.commitments,
     });
     expect(protocolStep(view(3, { ...fixed, revealed: [3] }), keys)).toBeNull();
     expect(protocolStep(view(3, { ...fixed, commitments: { 5: 'b'.repeat(64) } }), keys)).toBeNull();
     expect(protocolStep(view(3, { ...fixed, commitments: { 3: 'f'.repeat(64) } }), keys)).toBeNull();
     expect(protocolStep(view(3, fixed), {})).toBeNull();
     expect(protocolStep(view(3, null), keys)).toBeNull();
+  });
+});
+
+describe('what the client keeps to hold the server to its word', () => {
+  const entry = { handNo: 4, attemptNo: 2, seat: 3, key: '1'.repeat(64), commitment: 'a'.repeat(64), serverCommitment: 'c'.repeat(64) };
+  const set = { 3: 'a'.repeat(64), 5: 'b'.repeat(64) };
+
+  it('the set it revealed its key into, before the key leaves', () => {
+    const kept = revealedEntry(entry, set);
+    expect(kept).toEqual({ ...entry, set, revealed: true });
+    // A copy: what the server sends later cannot change what was kept.
+    expect(kept.set).not.toBe(set);
+  });
+
+  it('that the attempt was dealt, once the hand with its server commitment is on the table', () => {
+    const keys: KeyRing = { [attemptKey(4, 1)]: { ...entry, attemptNo: 1, serverCommitment: 'd'.repeat(64) }, [attemptKey(4, 2)]: revealedEntry(entry, set) };
+    expect(dealtEntry(view(3, null, { commitments: set }), keys)).toEqual({ id: attemptKey(4, 2), entry: { ...entry, set, revealed: true, dealt: true } });
+    // Marked already, another hand, or no hand: nothing to keep.
+    expect(dealtEntry(view(3, null, { commitments: set }), { [attemptKey(4, 2)]: { ...entry, dealt: true } })).toBeNull();
+    expect(dealtEntry(view(3, null, { commitments: set, handNo: 5 }), keys)).toBeNull();
+    expect(dealtEntry(view(3, null), keys)).toBeNull();
+  });
+
+  it('D10 goes red when the hand was dealt from another set than the one the key was revealed into', () => {
+    const keys: KeyRing = { [attemptKey(4, 2)]: revealedEntry(entry, set) };
+    expect(handKeyMark(view(3, null, { commitments: set }), keys)).toBe('included');
+    // Another player's commitment was changed after the keys were in: my own is still there.
+    expect(handKeyMark(view(3, null, { commitments: { ...set, 5: 'e'.repeat(64) } }), keys)).toBe('replaced');
+    expect(handKeyMark(view(3, null, { commitments: { ...set, 7: 'e'.repeat(64) } }), keys)).toBe('replaced');
+    expect(handKeyMark(view(3, null, { commitments: { 3: 'a'.repeat(64) } }), keys)).toBe('replaced');
+    // The server commitment of the hand is not the one announced before the keys: the key of this attempt is not found.
+    expect(handKeyMark(view(3, null, { commitments: set, serverCommitment: 'f'.repeat(64) }), keys)).toBe('replaced');
   });
 });

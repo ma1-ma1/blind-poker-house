@@ -4,10 +4,14 @@
  * For every attempt to deal that he is in, the client makes a fresh 32-byte
  * key with the browser's cryptographic generator, sends its SHA-256 first and
  * the key itself only once the set of commitments is fixed, and only if its
- * own commitment is in that set. It keeps every key with the server's
- * commitment of that hand, so that at the end of the game it can check what
- * the table publishes. For every hand it marks whether its key went into the
- * deck: the guarantee holds for the hands where it did.
+ * own commitment is in that set. It keeps every key with what the server
+ * announced before the key left — the server's commitment of that attempt and
+ * the fixed set the key was revealed into — and whether it saw the attempt
+ * dealt, so that at the end of the game it can hold the published file to
+ * that: a server secret or another player's key picked after the keys were
+ * in, or an attempt left out of the file, would otherwise pass every check.
+ * For every hand it marks whether its key went into the deck: the guarantee
+ * holds for the hands where it did.
  *
  * Everything here but the key generation is a pure function of its arguments.
  */
@@ -24,6 +28,12 @@ export interface KeyEntry {
   commitment: string;
   /** C_s of the attempt, as announced before the key was sent. */
   serverCommitment: string;
+  /** The fixed set of commitments the key was revealed into: seat to c_i. Kept before the key leaves. */
+  set?: Record<string, string>;
+  /** The key was sent. */
+  revealed?: boolean;
+  /** The hand dealt from this attempt was seen on the table. */
+  dealt?: boolean;
 }
 
 /** Keys by attempt: `${handNo}:${attemptNo}`. */
@@ -80,7 +90,7 @@ function mySeatIn(view: TableView, attempt: AttemptView): number | null {
  */
 export type ProtocolStep =
   | { kind: 'commit'; handNo: number; attemptNo: number; seat: number; serverCommitment: string }
-  | { kind: 'reveal'; message: Extract<ClientMessage, { type: 'reveal' }> }
+  | { kind: 'reveal'; message: Extract<ClientMessage, { type: 'reveal' }>; set: Record<string, string> }
   | null;
 
 export function protocolStep(view: TableView, keys: Readonly<KeyRing>): ProtocolStep {
@@ -96,7 +106,28 @@ export function protocolStep(view: TableView, keys: Readonly<KeyRing>): Protocol
   if (mine === undefined || attempt.revealed.includes(seat) || attempt.commitments === null) return null;
   // Never reveal into a set that does not carry my own commitment.
   if (keyMark(attempt.commitments, seat, mine.commitment) !== 'included') return null;
-  return { kind: 'reveal', message: { type: 'reveal', handNo: attempt.handNo, attemptNo: attempt.attemptNo, key: mine.key } };
+  return { kind: 'reveal', message: { type: 'reveal', handNo: attempt.handNo, attemptNo: attempt.attemptNo, key: mine.key }, set: attempt.commitments };
+}
+
+/** Whether two sets of commitments are the same, seat by seat. */
+export function sameSet(a: Readonly<Record<string, string>>, b: Readonly<Record<string, string>>): boolean {
+  const seats = Object.keys(a);
+  return seats.length === Object.keys(b).length && seats.every((seat) => a[seat] === b[seat]);
+}
+
+/** The entry to keep before a key leaves: with the set it is revealed into. */
+export function revealedEntry(entry: KeyEntry, set: Readonly<Record<string, string>>): KeyEntry {
+  return { ...entry, set: { ...set }, revealed: true };
+}
+
+/** My key of the attempt the hand on the table was dealt from, to be kept as dealt; null when there is nothing new to keep. */
+export function dealtEntry(view: TableView, keys: Readonly<KeyRing>): { id: string; entry: KeyEntry } | null {
+  const hand = view.hand;
+  if (hand === null) return null;
+  for (const [id, entry] of Object.entries(keys)) {
+    if (entry.handNo === hand.handNo && entry.serverCommitment === hand.serverCommitment && entry.dealt !== true) return { id, entry: { ...entry, dealt: true } };
+  }
+  return null;
 }
 
 /** Makes the key for a commit step and the message that sends its commitment. */
@@ -117,5 +148,8 @@ export function handKeyMark(view: TableView, keys: Readonly<KeyRing>): KeyMark |
   if (hand === null || seat === null || !hand.seats.some((entry) => entry.seat === seat)) return null;
   // The key of the attempt that was dealt: the one whose server commitment the hand carries.
   const mine = Object.values(keys).find((entry) => entry.handNo === hand.handNo && entry.serverCommitment === hand.serverCommitment);
-  return keyMark(hand.commitments, seat, mine?.commitment);
+  const mark = keyMark(hand.commitments, seat, mine?.commitment);
+  // The hand is dealt from the set the key was revealed into, to the last commitment: a set changed afterwards is another deck.
+  if (mark === 'included' && mine?.set !== undefined && !sameSet(mine.set, hand.commitments)) return 'replaced';
+  return mark;
 }

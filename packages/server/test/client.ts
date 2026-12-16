@@ -4,7 +4,7 @@
  * frame it received so that tests can look at exactly what was sent to it.
  */
 
-import { commitFor, handKeyMark, protocolStep, type KeyMark, type KeyRing } from '../../web/src/table/protocol.js';
+import { commitFor, dealtEntry, handKeyMark, protocolStep, revealedEntry, type KeyMark, type KeyRing } from '../../web/src/table/protocol.js';
 import type { ClientMessage, PlayerAction, ServerMessage, TableView } from '../../web/src/table/types.js';
 
 export interface Behaviour {
@@ -169,6 +169,8 @@ export class ProgramClient {
     if (message.type === 'notice') this.notices.push(message.text);
     if (message.type === 'view') {
       this.view = message.view;
+      const dealt = dealtEntry(message.view, this.keys);
+      if (dealt !== null) this.keys[dealt.id] = dealt.entry;
       const mark = handKeyMark(message.view, this.keys);
       if (mark !== null && message.view.hand !== null) this.marks.set(message.view.hand.handNo, mark);
       void this.react(message.view);
@@ -196,6 +198,8 @@ export class ProgramClient {
       const id = `${step.message.handNo}:${step.message.attemptNo}`;
       if (!this.revealed.has(id)) {
         this.revealed.add(id);
+        const mine = this.keys[id];
+        if (mine !== undefined) this.keys[id] = revealedEntry(mine, step.set);
         this.send(step.message);
       }
     }
