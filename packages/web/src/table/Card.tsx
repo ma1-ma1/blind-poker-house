@@ -1,9 +1,9 @@
 import { cardFace } from './state';
 
 /**
- * One playing card: white, the rank above a big suit (Jumbo), or the rank and
- * the suit in opposite corners (the second look, a player's setting). The look
- * and the colours come from classes on the room, so changing them is one place.
+ * One playing card: white, the rank and the suit in opposite corners ("Крупно по углам", the default since stage D3),
+ * or the rank above a big suit (Jumbo, a player's setting). The look and the colours come from classes on the room,
+ * so changing them is one place.
  */
 export type CardSize = 'board' | 'board2' | 'hand' | 'fan' | 'mini' | 'pick' | 'big';
 

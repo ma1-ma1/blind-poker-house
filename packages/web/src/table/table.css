@@ -780,6 +780,8 @@
 .seat-me {
   --plate-w: var(--me-w);
   --plate-h: var(--me-h);
+  /* My cards lie over a neighbour's plate where five of them reach it, not under it. */
+  z-index: 3;
 }
 
 .seat-me .plate {

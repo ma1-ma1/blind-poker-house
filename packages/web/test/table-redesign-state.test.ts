@@ -11,6 +11,7 @@ import {
   myHandTags,
   nextHandSeconds,
   parsePrefs,
+  prefsText,
   plateLine,
   resultRows,
   seatModels,
@@ -267,7 +268,7 @@ describe('where the seats sit', () => {
 
 describe('the player settings', () => {
   it('defaults, the known values, nothing else', () => {
-    expect(parsePrefs(null)).toEqual({ felt: 'emerald', deck: 'two', face: 'jumbo', sound: 'all', rit: 'ask' });
+    expect(parsePrefs(null)).toEqual({ felt: 'emerald', deck: 'two', face: 'corners', sound: 'all', rit: 'ask' });
     expect(parsePrefs('{')).toEqual(parsePrefs(null));
     expect(parsePrefs(JSON.stringify({ felt: 'midnight', deck: 'four', face: 'corners', sound: 'important', rit: 'never' }))).toEqual({
       felt: 'midnight',
@@ -279,6 +280,16 @@ describe('the player settings', () => {
     expect(parsePrefs(JSON.stringify({ felt: 'graphite', sound: 'quiet', rit: 'always' }))).toMatchObject({ felt: 'graphite', sound: 'quiet', rit: 'always' });
     expect(parsePrefs(JSON.stringify({ felt: 'pink', deck: 3, sound: 'loud', rit: 'yes', face: 'big' }))).toEqual(parsePrefs(null));
     expect(parsePrefs(JSON.stringify({ sound: 'off' })).sound).toBe('off');
+  });
+
+  it('"Крупно по углам" is the default card; Jumbo is kept only when chosen since it stopped being the default', () => {
+    // Stored before stage D3, when Jumbo was the default and was saved with any other choice.
+    expect(parsePrefs(JSON.stringify({ felt: 'midnight', face: 'jumbo' }))).toMatchObject({ felt: 'midnight', face: 'corners' });
+    const chosen = { felt: 'emerald', deck: 'four', face: 'jumbo', sound: 'quiet', rit: 'never' } as const;
+    expect(JSON.parse(prefsText(chosen))).toEqual({ ...chosen, v: 2 });
+    expect(parsePrefs(prefsText(chosen))).toEqual(chosen);
+    expect(parsePrefs(prefsText({ ...chosen, face: 'corners' })).face).toBe('corners');
+    expect(parsePrefs(JSON.stringify({ face: 'jumbo', v: 1 })).face).toBe('corners');
   });
 
   it('Run it twice by itself: only when asked, and as the setting says', () => {

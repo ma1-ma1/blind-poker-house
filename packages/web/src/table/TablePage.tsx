@@ -77,6 +77,7 @@ import {
   type Box,
   raiseLabel,
   inBigBlinds,
+  prefsText,
 } from './state';
 import type { KeyRing } from './protocol';
 import { playSound, unlockSound } from './sound';
@@ -371,7 +372,7 @@ function TableScreen({ tableId, session, onSignedOut }: { tableId: string; sessi
   const setPref = (next: Prefs) => {
     setPrefs(next);
     try {
-      localStorage.setItem(prefsKey, JSON.stringify(next));
+      localStorage.setItem(prefsKey, prefsText(next));
     } catch {
       // Storage may be off: the choice lasts until the page reloads.
     }
@@ -1874,11 +1875,11 @@ function Options({ prefs, onPrefs }: { prefs: Prefs; onPrefs: (prefs: Prefs) => 
       </div>
       <div className="opt-title">Карты</div>
       <div className="opt-row opt-2">
-        <button type="button" className={`seg ${prefs.face === 'jumbo' ? 'opt-on' : ''}`} aria-pressed={prefs.face === 'jumbo'} onClick={() => onPrefs({ ...prefs, face: 'jumbo' })}>
-          Jumbo
-        </button>
         <button type="button" className={`seg ${prefs.face === 'corners' ? 'opt-on' : ''}`} aria-pressed={prefs.face === 'corners'} onClick={() => onPrefs({ ...prefs, face: 'corners' })}>
           Крупно по углам
+        </button>
+        <button type="button" className={`seg ${prefs.face === 'jumbo' ? 'opt-on' : ''}`} aria-pressed={prefs.face === 'jumbo'} onClick={() => onPrefs({ ...prefs, face: 'jumbo' })}>
+          Jumbo
         </button>
       </div>
       <div className="opt-sample">

@@ -1093,16 +1093,26 @@ export interface Prefs {
   rit: RitPref;
 }
 
-export const DEFAULT_PREFS: Prefs = { felt: 'emerald', deck: 'two', face: 'jumbo', sound: 'all', rit: 'ask' };
+export const DEFAULT_PREFS: Prefs = { felt: 'emerald', deck: 'two', face: 'corners', sound: 'all', rit: 'ask' };
 export const prefsKey = 'bph:prefs';
+
+/**
+ * Settings written since "Крупно по углам" became the default (stage D3) carry v: 2. Before that Jumbo was the
+ * default and was stored with every other choice, so an old Jumbo is not taken for a choice: it becomes the new default.
+ */
+const PREFS_VERSION = 2;
+
+export function prefsText(prefs: Prefs): string {
+  return JSON.stringify({ ...prefs, v: PREFS_VERSION });
+}
 
 export function parsePrefs(text: string | null): Prefs {
   try {
-    const value = (text === null ? {} : JSON.parse(text)) as Partial<Prefs>;
+    const value = (text === null ? {} : JSON.parse(text)) as Partial<Prefs> & { v?: unknown };
     return {
       felt: value.felt === 'midnight' || value.felt === 'graphite' ? value.felt : 'emerald',
       deck: value.deck === 'four' ? 'four' : 'two',
-      face: value.face === 'corners' ? 'corners' : 'jumbo',
+      face: value.face === 'jumbo' && value.v === PREFS_VERSION ? 'jumbo' : 'corners',
       sound: value.sound === 'quiet' || value.sound === 'important' || value.sound === 'off' ? value.sound : 'all',
       rit: value.rit === 'always' || value.rit === 'never' ? value.rit : 'ask',
     };
