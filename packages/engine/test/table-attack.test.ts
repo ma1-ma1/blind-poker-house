@@ -482,7 +482,8 @@ describe('the table under attack', () => {
       const totals = new Map<string, number>();
       let hands = 0;
       for (let seed = first; seed < first + tables; seed += 1) {
-        const table = await attack(seed, steps, process.env.BPH_ATTACK_WILD === '1' && seed % 2 === 0);
+        // Every other table also gets the numbers no table should take.
+        const table = await attack(seed, steps, seed % 2 === 0);
         hands += table.state.hands.length;
         for (const [type, count] of table.counts) totals.set(type, (totals.get(type) ?? 0) + count);
       }

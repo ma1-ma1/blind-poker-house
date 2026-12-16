@@ -60,6 +60,13 @@ export const EMPTY_ATTEMPTS_TO_PAUSE = 3;
 /** Timeouts in a row before a player is put away. */
 export const TIMEOUTS_TO_AWAY = 2;
 export const NICK_MAX = 20;
+/**
+ * No buy-in, rebuy, blind, bomb or price is larger than this: far beyond any game, and near enough for every sum and
+ * every share of a pot to stay an exact whole number. Larger ones made the deal throw after the journal was written.
+ */
+export const MAX_CHIPS = 1_000_000_000;
+/** No wait the host sets is longer than a day: a timer cannot be set much further ahead. */
+export const MAX_WAIT_MS = 86_400_000;
 
 const HEX_32 = /^[0-9a-f]{64}$/;
 
@@ -389,7 +396,8 @@ export type TableEvent =
   | { type: 'acted'; at: number; action: HandAction; timeout?: boolean; auto?: boolean }
   | { type: 'choice-started'; at: number; chooser: number; options: VariantId[]; fallback: VariantId }
   | { type: 'game-chosen'; at: number; game: VariantId; auto?: boolean }
-  | { type: 'config-changed'; at: number; by: string; changes: TableSettings }
+  /** deferred: changed during the key exchange, so it waits for the end of the hand being dealt (journals before stage 9 have no such mark). */
+  | { type: 'config-changed'; at: number; by: string; changes: TableSettings; deferred?: boolean }
   | { type: 'time-bought'; at: number; seat: number; price: number; ms: number }
   | { type: 'rebuy-requested'; at: number; playerId: string; amount: number }
   | { type: 'rebought'; at: number; playerId: string; amount: number; by: string | null }
@@ -508,13 +516,15 @@ function must<T>(value: T | null | undefined, what: string): T {
 }
 
 const isChips = (value: unknown): value is number => Number.isSafeInteger(value) && (value as number) > 0;
+/** Chips a player or a host may name: whole, positive and within MAX_CHIPS. */
+const isAmount = (value: unknown): value is number => isChips(value) && value <= MAX_CHIPS;
 
 export function validateConfig(config: TableConfig): void {
   if (!TABLE_ID_PATTERN.test(config.tableId)) throw new RangeError(`bad table id: ${config.tableId}`);
-  if (!isChips(config.smallBlind) || !isChips(config.bigBlind) || config.smallBlind > config.bigBlind) {
-    throw new RangeError('blinds must be whole chips with 1 <= small <= big');
+  if (!isAmount(config.smallBlind) || !isAmount(config.bigBlind) || config.smallBlind > config.bigBlind) {
+    throw new RangeError(`blinds must be whole chips with 1 <= small <= big <= ${MAX_CHIPS}`);
   }
-  if (!isChips(config.buyIn)) throw new RangeError('the buy-in must be a positive whole number of chips');
+  if (!isAmount(config.buyIn)) throw new RangeError(`the buy-in must be a whole number of chips, 1 to ${MAX_CHIPS}`);
   if (!Number.isInteger(config.seats) || config.seats < 2 || config.seats > MAX_SEATS) {
     throw new RangeError(`a table has 2 to ${MAX_SEATS} seats`);
   }
@@ -527,16 +537,20 @@ export function validateConfig(config: TableConfig): void {
   if (every !== 'hand' && every !== 'round' && !(every === 'hands' && isChips((schedule.change as { count?: unknown }).count))) {
     throw new RangeError('the game changes every hand, every round or every N hands');
   }
-  if (typeof bombPot.enabled !== 'boolean' || !isChips(bombPot.bigBlinds)) throw new RangeError('a bomb is a whole number of big blinds');
+  if (typeof bombPot.enabled !== 'boolean' || !isChips(bombPot.bigBlinds) || !isAmount(bombPot.bigBlinds * config.bigBlind)) {
+    throw new RangeError(`a bomb is a whole number of big blinds, and at most ${MAX_CHIPS} chips`);
+  }
   const chance = bombPot.chance ?? 0;
   if (!Number.isInteger(chance) || chance < 0 || chance > 100) throw new RangeError('the chance of a bomb pot is a whole percent, 0 to 100');
   if (typeof config.runItTwice !== 'boolean') throw new RangeError('run it twice is on or off');
   const { timeBank } = config;
-  if (typeof timeBank !== 'object' || timeBank === null || !isChips(timeBank.price) || !isChips(timeBank.ms)) {
-    throw new RangeError('more time is a whole number of ms for a whole number of chips');
+  if (typeof timeBank !== 'object' || timeBank === null || !isAmount(timeBank.price) || !isChips(timeBank.ms) || timeBank.ms > MAX_WAIT_MS) {
+    throw new RangeError('more time is a whole number of ms, a day at most, for a whole number of chips');
   }
   for (const key of ['keyWindowMs', 'turnMs', 'pauseMs', 'choiceMs', 'discardMs', 'runItTwiceMs', 'rebuyMs', 'idleMs', 'runoutStepMs', 'rabbitMs'] as const) {
     if (!Number.isSafeInteger(config[key]) || config[key] < 0) throw new RangeError(`${key} must be a whole number of ms`);
+    // The idle time is the server's, not the host's: the server keeps its timer within what a timer can take.
+    if (key !== 'idleMs' && config[key] > MAX_WAIT_MS) throw new RangeError(`${key} is a day at most`);
   }
   if (typeof config.pauseByHand !== 'boolean') throw new RangeError('the pause by hand is on or off');
   if (typeof config.rabbit !== 'boolean') throw new RangeError('rabbit hunting is on or off');
@@ -802,7 +816,7 @@ function decideRequestSeat(
   if (playerAt(state, seat) !== undefined) return fail('seat-taken', `seat ${seat} is taken`);
   // Back after leaving the seat: the same stack, any free seat, no host needed.
   if (player.left) return ok({ type: 'seat-returned', at: now, playerId: player.playerId, seat });
-  if (!isChips(buyIn)) return fail('bad-amount', 'a buy-in is a positive whole number of chips');
+  if (!isAmount(buyIn)) return fail('bad-amount', `a buy-in is a whole number of chips, 1 to ${MAX_CHIPS}`);
   const events: TableEvent[] = [{ type: 'seat-requested', at: now, playerId: player.playerId, seat, buyIn }];
   // The host needs nobody's approval but his own.
   if (player.playerId === state.actingHostId) events.push({ type: 'seat-approved', at: now, playerId: player.playerId });
@@ -909,7 +923,9 @@ function decideSetConfig(state: TableState, command: Extract<TableCommand, { typ
   } catch (error) {
     return fail('bad-config', error instanceof Error ? error.message : 'not a valid table');
   }
-  return ok({ type: 'config-changed', at: now, by: command.playerId, changes: structuredClone(changes) });
+  // During the key exchange the hand is as good as dealt: what it is played with was promised when the attempt started.
+  const deferred = state.attempt !== null ? { deferred: true } : {};
+  return ok({ type: 'config-changed', at: now, by: command.playerId, changes: structuredClone(changes), ...deferred });
 }
 
 function decideBuyTime(state: TableState, playerId: string, now: number): DecideResult {
@@ -929,7 +945,7 @@ function decideRebuy(state: TableState, command: Extract<TableCommand, { type: '
   const player = playerOf(state, command.playerId);
   if (player === undefined) return fail('unknown-player', 'no such player at this table');
   if (player.seat === null) return fail('not-seated', 'take a seat first');
-  if (!isChips(command.amount)) return fail('bad-amount', 'chips are a positive whole number');
+  if (!isAmount(command.amount)) return fail('bad-amount', `chips are a whole number, 1 to ${MAX_CHIPS}`);
   if (player.rebuyRequest !== null) return fail('already-asked', 'the host has your request already');
   // In a hand: only once folded. The chips come when the hand is over.
   const hand = state.hand;
@@ -1311,7 +1327,7 @@ export function apply(state: TableState, event: TableEvent): TableState {
       break;
     case 'config-changed':
       // The hand in play keeps its blinds and its clock.
-      if (handInPlay(next)) next.pendingConfig = { ...next.pendingConfig, ...structuredClone(event.changes) };
+      if (handInPlay(next) || event.deferred === true) next.pendingConfig = { ...next.pendingConfig, ...structuredClone(event.changes) };
       else next.config = { ...next.config, ...structuredClone(event.changes) };
       break;
     case 'time-bought': {
@@ -1451,6 +1467,11 @@ function applyVoided(next: TableState, event: Extract<TableEvent, { type: 'attem
     if (next.emptyAttempts >= EMPTY_ATTEMPTS_TO_PAUSE) next.paused = true;
   } else if (event.reason !== 'restart') {
     next.emptyAttempts = 0;
+  }
+  // What the host changed during the key exchange waited for this hand; there is no hand, so it applies now.
+  if (next.pendingConfig !== null) {
+    next.config = { ...next.config, ...next.pendingConfig };
+    next.pendingConfig = null;
   }
   // The next attempt deals the same game.
   next.nextGame = { game: attempt.variant, rotation: attempt.rotation };
