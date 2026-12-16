@@ -478,7 +478,13 @@ function TableScreen({ tableId, session, onSignedOut }: { tableId: string; sessi
   const toggle = (next: Sheet) => setSheet((open) => (open === next ? 'none' : next));
 
   return (
-    <div className={`room felt-${prefs.felt} deck-${prefs.deck} face-${prefs.face}`} data-zone={zone}>
+    <div
+      className={`room felt-${prefs.felt} deck-${prefs.deck} face-${prefs.face}`}
+      data-zone={zone}
+      // The server's own hand and phase beside what the screen shows: the queue may show an older one (stage D3).
+      data-server-hand={state?.view?.hand?.handNo ?? 0}
+      data-server-phase={state?.view?.hand?.phase ?? 'none'}
+    >
       <SuitShapes />
       <Header
         view={view}
