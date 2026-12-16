@@ -1,3 +1,4 @@
+import type { CSSProperties } from 'react';
 import { cardFace } from './state';
 
 /**
@@ -7,11 +8,11 @@ import { cardFace } from './state';
  */
 export type CardSize = 'board' | 'board2' | 'hand' | 'fan' | 'mini' | 'pick' | 'big';
 
-export function Card({ card, size, className }: { card: string; size: CardSize; className?: string }) {
+export function Card({ card, size, className, style }: { card: string; size: CardSize; className?: string; style?: CSSProperties }) {
   const face = cardFace(card);
   const classes = ['card', `card-${size}`, `suit-${face.suitName}`, className].filter(Boolean).join(' ');
   return (
-    <span className={classes} role="img" aria-label={face.label} data-card={card}>
+    <span className={classes} role="img" aria-label={face.label} data-card={card} style={style}>
       <span className="card-rank">{face.rank}</span>
       <svg className="card-suit" viewBox="0 0 24 24" aria-hidden="true">
         <use href={`#suit-${face.suitName}`} />
@@ -20,8 +21,8 @@ export function Card({ card, size, className }: { card: string; size: CardSize; 
   );
 }
 
-export function CardBack({ className }: { className?: string }) {
-  return <span className={['back', className].filter(Boolean).join(' ')} aria-hidden="true" />;
+export function CardBack({ className, style }: { className?: string; style?: CSSProperties }) {
+  return <span className={['back', className].filter(Boolean).join(' ')} aria-hidden="true" style={style} />;
 }
 
 /** The four suit shapes, once per page; cards refer to them. */

@@ -81,6 +81,13 @@ import {
   canLeaveSeat,
   handsLine,
   platePills,
+  PACE,
+  dealDelay,
+  isMyMove,
+  paceSteps,
+  squeeze,
+  type PaceKind,
+  type PaceStep,
 } from './state';
 import type { KeyRing } from './protocol';
 import { playSound, unlockSound } from './sound';
@@ -221,6 +228,56 @@ function loadPrefs(): Prefs {
   }
 }
 
+/**
+ * The pace of the table (stage D3): the views from the server go through a queue of steps (paceSteps), each held its
+ * least length; the queue never lags more than PACE.maxLag and lets my own buttons come within PACE.myTurn (squeeze).
+ */
+function usePaced(target: TableView | null): { view: TableView | null; kind: PaceKind } {
+  const [shown, setShown] = useState<{ view: TableView | null; kind: PaceKind }>({ view: target, kind: 'now' });
+  const queue = useRef<PaceStep[]>([]);
+  const tail = useRef<TableView | null>(target);
+  const timer = useRef<number | null>(null);
+  const due = useRef(0);
+  const play = useRef<() => void>(() => undefined);
+  play.current = () => {
+    timer.current = null;
+    const step = queue.current.shift();
+    if (step === undefined) return;
+    setShown({ view: step.view, kind: step.kind });
+    if (step.ms > 0 || queue.current.length > 0) {
+      due.current = performance.now() + step.ms;
+      timer.current = window.setTimeout(() => play.current(), step.ms);
+    }
+  };
+  useEffect(() => {
+    if (target === null) {
+      queue.current = [];
+      tail.current = null;
+      if (timer.current !== null) window.clearTimeout(timer.current);
+      timer.current = null;
+      setShown({ view: null, kind: 'now' });
+      return;
+    }
+    if (target === tail.current) return;
+    const left = timer.current === null ? 0 : Math.max(0, due.current - performance.now());
+    const piled = queue.current.length > 0 || left > 0;
+    queue.current.push(...paceSteps(tail.current, target));
+    tail.current = target;
+    const fit = squeeze([left, ...queue.current.map((step) => step.ms)], isMyMove(target), piled);
+    queue.current.forEach((step, k) => (step.ms = fit[k + 1] ?? step.ms));
+    if (timer.current !== null && (fit[0] ?? left) < left) {
+      window.clearTimeout(timer.current);
+      timer.current = window.setTimeout(() => play.current(), fit[0]);
+      due.current = performance.now() + (fit[0] ?? 0);
+    }
+    if (timer.current === null) play.current();
+  }, [target]);
+  useEffect(() => () => {
+    if (timer.current !== null) window.clearTimeout(timer.current);
+  }, []);
+  return shown;
+}
+
 function TableScreen({ tableId, session, onSignedOut }: { tableId: string; session: Session; onSignedOut: () => void }) {
   // Safari: the table page neither scrolls, nor pulls like rubber, nor zooms on a quick second tap (table.css).
   useEffect(() => {
@@ -244,7 +301,9 @@ function TableScreen({ tableId, session, onSignedOut }: { tableId: string; sessi
   const [awayBy, setAwayBy] = useState<'turns' | 'key' | null>(null);
   const connection = useRef<TableConnection | null>(null);
 
-  const view = state?.view ?? null;
+  // What the screen draws: the server's views at the pace of the table (stage D3).
+  const paced = usePaced(state?.view ?? null);
+  const view = paced.view;
   // When the hand ended, by this screen's clock: the countdown to the next one, and the show of an all-in run-out.
   if (view?.hand?.phase === 'complete' && ended.current?.handNo !== view.hand.handNo) ended.current = { handNo: view.hand.handNo, at: now };
   const sinceEnd = ended.current !== null && ended.current.handNo === view?.hand?.handNo ? now - ended.current.at : 0;
@@ -443,6 +502,7 @@ function TableScreen({ tableId, session, onSignedOut }: { tableId: string; sessi
       {view !== null && state !== null && (
         <>
           <Felt
+            pace={paced.kind}
             view={view}
             elapsed={elapsed}
             reactions={liveReactions(state.reactions, now)}
@@ -803,6 +863,7 @@ function Felt({
   picked,
   onPick,
   runout,
+  pace,
 }: {
   view: TableView;
   elapsed: number;
@@ -813,6 +874,7 @@ function Felt({
   picked: string | null;
   onPick: (card: string) => void;
   runout: { step: RunoutStep; seats: Record<number, RunoutSeat> } | null;
+  pace: PaceKind;
 }) {
   const seats = seatModels(view);
   const phone = tableSpots(seats.length, 'phone');
@@ -826,6 +888,20 @@ function Felt({
   const rows = hand === null ? [] : runout !== null ? runout.step.rows : boardRows(hand);
   const pot = hand === null ? 0 : potAmount(hand);
   const ref = useRef<HTMLElement>(null);
+  // Board cards new since the last drawing turn over one after another; both boards together (stage D3).
+  const drawn = useRef<{ handNo: number; counts: number[] } | null>(null);
+  const firstNew = rows.map((row, r) => (drawn.current !== null && drawn.current.handNo === hand?.handNo ? (drawn.current.counts[r] ?? 0) : 0));
+  useEffect(() => {
+    drawn.current = { handNo: hand?.handNo ?? 0, counts: rows.map((row) => row.cards.length) };
+  });
+  // A seat that has just folded: its cards go to the middle and fade (PACE.fold), then they are gone.
+  const folds = useRef<{ handNo: number; at: Map<number, number> }>({ handNo: 0, at: new Map() });
+  const clockNow = performance.now();
+  if (folds.current.handNo !== (hand?.handNo ?? 0)) {
+    // Folds the screen finds already made (a reload, a new hand) are old: nothing slides.
+    folds.current = { handNo: hand?.handNo ?? 0, at: new Map((hand?.seats ?? []).filter((seat) => seat.folded).map((seat) => [seat.seat, -Infinity])) };
+  }
+  for (const seat of hand?.seats ?? []) if (seat.folded && !folds.current.at.has(seat.seat)) folds.current.at.set(seat.seat, clockNow);
   // Hand names on a crowded table give way, measured after every render and on every resize.
   useLayoutEffect(() => {
     const table = ref.current;
@@ -836,7 +912,14 @@ function Felt({
     return () => observer.disconnect();
   });
   return (
-    <section ref={ref} className={`table rows-${Math.max(1, rows.length)}`} aria-label="Стол" data-hand={hand?.handNo ?? 0} data-phase={hand?.phase ?? 'none'}>
+    <section
+      ref={ref}
+      className={`table rows-${Math.max(1, rows.length)} pace-${pace}`}
+      aria-label="Стол"
+      data-hand={hand?.handNo ?? 0}
+      data-phase={hand?.phase ?? 'none'}
+      data-pace={pace}
+    >
       <div className="rail">
         <div className="felt">
           <div className="imprint" aria-hidden="true">
@@ -850,13 +933,24 @@ function Felt({
           <span className="pot-word">POT</span>
           {chips(pot)}
         </div>
+        {pace === 'bomb' && (
+          <div className="bomb-word" aria-live="polite">
+            BOMB POT
+          </div>
+        )}
         <div className="boards">
           {rows.map((row, r) => (
             <div className="board" key={r} aria-label={row.label === null ? 'Борд' : `Борд ${row.label}`}>
               {row.label !== null && <span className={`ix ix-${row.label}`}>{row.label}</span>}
               {[0, 1, 2, 3, 4].map((k) =>
                 row.cards[k] !== undefined ? (
-                  <Card key={k} card={row.cards[k] as string} size={rows.length > 1 ? 'board2' : 'board'} />
+                  <Card
+                    key={`${hand?.handNo}-${k}-${row.cards[k]}`}
+                    card={row.cards[k] as string}
+                    size={rows.length > 1 ? 'board2' : 'board'}
+                    className="card-flip"
+                    style={{ animationDelay: `${Math.max(0, k - (firstNew[r] ?? 0)) * PACE.flipStep}ms` }}
+                  />
                 ) : (
                   <span
                     key={k}
@@ -887,6 +981,11 @@ function Felt({
           picking={picking}
           picked={picked}
           onPick={onPick}
+          pace={pace}
+          foldingOut={(() => {
+            const at = folds.current.at.get(seat.seat);
+            return at !== undefined && clockNow - at < PACE.fold;
+          })()}
         />
       ))}
     </section>
@@ -935,12 +1034,16 @@ function Seat({
   picking,
   picked,
   onPick,
+  pace,
+  foldingOut,
 }: {
   view: TableView;
   model: SeatModel;
   phone: Spot;
   laptop: Spot;
   side: Spot;
+  pace: PaceKind;
+  foldingOut: boolean;
   action: string | undefined;
   mark: SeatShowdown | undefined;
   share: number | null;
@@ -960,6 +1063,13 @@ function Seat({
     '--ly': `${laptop.y}%`,
     '--sx': `${side.x}%`,
     '--sy': `${side.y}%`,
+    // The same, without a unit: where the chips and cards of this seat go to the middle (stage D3).
+    '--pxn': phone.x,
+    '--pyn': phone.y,
+    '--lxn': laptop.x,
+    '--lyn': laptop.y,
+    '--sxn': side.x,
+    '--syn': side.y,
   } as CSSProperties;
   const place = `seat side-${phone.side} lside-${laptop.side} sside-${side.side} ${phone.x < 50 ? 'ph-l' : 'ph-r'} spot-${phone.name} sspot-${side.name}`;
   if (model.empty) {
@@ -1000,12 +1110,17 @@ function Seat({
           ))}
         </div>
       )}
-      {!model.me && model.cards === null && model.backs > 0 && (
-        <div className={`backs backs-${model.backs}`}>
-          {Array.from({ length: model.backs }, (_, k) => (
-            <CardBack key={k} />
+      {!model.me && model.cards === null && (model.backs > 0 || foldingOut) && (
+        <div key={hand?.handNo} className={`backs backs-${Math.max(model.backs, 2)} ${model.backs === 0 ? 'backs-fold' : ''}`}>
+          {Array.from({ length: model.backs > 0 ? model.backs : 2 }, (_, k) => (
+            <CardBack key={k} style={hand === null ? undefined : { animationDelay: `${dealDelay(hand, model.seat, k)}ms` }} />
           ))}
         </div>
+      )}
+      {pace === 'bomb' && hand?.bombPot != null && model.inHand && (
+        <span className="bet bet-ante" style={{ animationDelay: `${(hand.seats.findIndex((one) => one.seat === model.seat) ?? 0) * PACE.bombAnte}ms` }}>
+          {chips(hand.bombPot)}
+        </span>
       )}
       <div className={plateClass}>
         <b>
@@ -1092,6 +1207,7 @@ function MyCards({
             card={card}
             size={cards.length > 3 ? 'fan' : 'hand'}
             className={[lift(card), thrownCard === card && 'card-thrown', chosen && 'card-picked', cards.length > 3 && 'card-left'].filter(Boolean).join(' ')}
+            style={view.hand === null ? undefined : { animationDelay: `${dealDelay(view.hand, model.seat, cards.indexOf(card))}ms` }}
           />
         );
         return picking ? (

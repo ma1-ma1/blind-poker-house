@@ -1458,3 +1458,195 @@ export function runoutStatus(view: TableView, step: number): { text: string; rig
   const right = hand?.secondRun != null ? 'Run twice' : hand?.runItTwice != null ? 'Run once' : null;
   return { text: at?.next != null ? `All-in · выходит ${at.next}` : 'All-in · вскрытие', right };
 }
+
+// ---------------------------------------------------------------------------
+// Stage D3: the pace of the table
+// ---------------------------------------------------------------------------
+
+/**
+ * Every length of the table's rhythm in one place, in ms, as measured at PokerNow on 16.12.2026. The screen does not
+ * draw a new state from the server at once: the difference is laid out into steps, each held at least this long.
+ */
+export const PACE = {
+  /** The label and the amount at the seat, before the next turn shows. */
+  action: 800,
+  /** The plate of the next player lights up (CSS). */
+  turn: 400,
+  /** A folded hand slides to the middle and fades; my own cards dim. */
+  fold: 500,
+  foldMine: 300,
+  /** The bets go into the pot. */
+  collect: 350,
+  /** A board card turns over; the next one starts this much later. */
+  flip: 150,
+  flipStep: 150,
+  /** A new hand: the button moves; a card to each seat in turn, the whole deal no longer than dealMax. */
+  button: 500,
+  deal: 80,
+  dealMax: 1200,
+  /** A showdown: a pause, then the hands open one after another; the winning five go up. */
+  showdownPause: 800,
+  reveal: 300,
+  rise: 500,
+  /** The winner's plate glows. */
+  glow: 2000,
+  /** Before the hands and the percents of an all-in run-out. */
+  runoutPause: 900,
+  /** A bomb pot: the words on the felt, the antes one by one, then the words fade and the flop comes. */
+  bombLabel: 2000,
+  bombFade: 800,
+  bombAnte: 300,
+  /** The screen is never further than this behind the server: past it every pause shrinks to `squeezed`. */
+  maxLag: 1500,
+  squeezed: 200,
+  /** My own buttons come no later than this after the server gave me the turn. */
+  myTurn: 800,
+  /** A new hand in another game: its name in brass. */
+  gameFlash: 1500,
+} as const;
+
+export type PaceKind = 'now' | 'action' | 'collect' | 'board' | 'reveal' | 'deal' | 'bomb';
+
+export interface PaceStep {
+  view: TableView;
+  /** Held at least this long before the next step. */
+  ms: number;
+  kind: PaceKind;
+}
+
+const PLAYED = new Set(['fold', 'check', 'call', 'bet', 'raise']);
+
+/** A view with nobody to act: no plate lit, no clock, no buttons, while a step is shown. */
+function still(view: TableView, hand: HandView | null = view.hand): TableView {
+  return { ...view, hand: hand === null ? null : { ...hand, toAct: null, legal: null, turnDeadline: null } };
+}
+
+/** The hand as it was, with the new actions put in: the bets and stacks they make, nothing else. */
+function withEntries(hand: HandView, entries: HandView['history']): HandView {
+  if (entries.length === 0) return hand;
+  const seats = hand.seats.map((seat) => ({ ...seat }));
+  let pot = hand.pot;
+  for (const entry of entries) {
+    const seat = seats.find((one) => one.seat === entry.seat);
+    if (seat === undefined) continue;
+    if (entry.type === 'fold') seat.folded = true;
+    if (entry.amount > 0) {
+      seat.stack -= entry.amount;
+      seat.committed += entry.amount;
+      seat.bet = entry.to;
+      pot += entry.amount;
+    }
+    if (entry.allIn) seat.allIn = true;
+  }
+  return { ...hand, seats, pot, history: [...hand.history, ...entries] };
+}
+
+const cardsOut = (hand: HandView): number => hand.boards.reduce((sum, board) => sum + board.length, 0) + (hand.secondRun?.length ?? 0);
+
+/** The new places on the board: both boards turn over together, card by card. */
+function flipMs(before: HandView | null, after: HandView): number {
+  const was = before === null ? 0 : Math.max(0, ...before.boards.map((board) => board.length));
+  const now = Math.max(0, ...after.boards.map((board) => board.length));
+  const fresh = Math.max(0, now - was);
+  return fresh === 0 ? 0 : PACE.flip + PACE.flipStep * (fresh - 1);
+}
+
+/** How long the deal of a new hand is shown: a card at a time round the table, never longer than dealMax. */
+export function dealMs(hand: HandView): number {
+  const cards = hand.seats.reduce((sum, seat) => sum + (seat.cards?.length ?? holeCount(hand.variant)), 0);
+  return Math.max(PACE.button, Math.min(PACE.dealMax, cards * PACE.deal));
+}
+
+const holeCount = (variant: string): number =>
+  variant === 'pineapple' ? 3 : variant.startsWith('omaha-5') ? 5 : variant.startsWith('omaha-4') ? 4 : 2;
+
+/** The delay of one card in the deal: rounds of one card to each seat, from the left of the button. */
+export function dealDelay(hand: HandView, seat: number, card: number): number {
+  // From the left of the button round to the button.
+  const after = (seat: number) => (((seat - hand.button - 1) % 99) + 99) % 99;
+  const order = [...hand.seats].map((one) => one.seat).sort((a, b) => after(a) - after(b));
+  const at = order.indexOf(seat);
+  if (at < 0) return 0;
+  const total = hand.seats.reduce((sum, one) => sum + (one.cards?.length ?? holeCount(hand.variant)), 0);
+  const step = total === 0 ? 0 : Math.min(PACE.deal, PACE.dealMax / total);
+  return Math.round((card * order.length + at) * step);
+}
+
+/**
+ * From what the screen shows to what the server sent: the steps between, each with its least length. Every view in a
+ * step is made of the two views only, so a step never shows anything the server has not sent. The last step is the
+ * server's view itself.
+ */
+export function paceSteps(shown: TableView | null, next: TableView): PaceStep[] {
+  const final: PaceStep = { view: next, ms: 0, kind: 'now' };
+  const after = next.hand;
+  const before = shown?.hand ?? null;
+  if (shown === null || after === null) return [final];
+  if (before === null || before.handNo !== after.handNo) {
+    if (after.phase === 'complete') return [final];
+    // A new hand: the button moves and the cards go round; a bomb pot shows its words and antes first.
+    if (after.bombPot !== null) {
+      const empty = { ...after, boards: after.boards.map(() => []) };
+      return [
+        { view: still(next, empty), ms: PACE.bombLabel + PACE.bombFade, kind: 'bomb' },
+        { view: still(next), ms: flipMs(empty, after), kind: 'board' },
+        final,
+      ];
+    }
+    return [{ view: still(next), ms: dealMs(after), kind: 'deal' }, final];
+  }
+  const added = after.history.slice(before.history.length);
+  const grew = cardsOut(after) > cardsOut(before);
+  const done = after.phase === 'complete' && before.phase !== 'complete';
+  if (!done && !grew) {
+    return added.some((entry) => PLAYED.has(entry.type)) ? [{ view: still(shown, withEntries(before, added)), ms: PACE.action, kind: 'action' }, final] : [final];
+  }
+  const steps: PaceStep[] = [];
+  const acted = withEntries(before, added);
+  if (added.some((entry) => PLAYED.has(entry.type))) steps.push({ view: still(shown, acted), ms: PACE.action, kind: 'action' });
+  if (acted.seats.some((seat) => seat.bet > 0)) steps.push({ view: still(shown, acted), ms: PACE.collect, kind: 'collect' });
+  const collected: HandView = { ...acted, seats: acted.seats.map((seat) => ({ ...seat, bet: 0 })) };
+  if (!done) {
+    steps.push({ view: still(next), ms: flipMs(before, after), kind: 'board' });
+    steps.push(final);
+    return steps;
+  }
+  if (runoutPlan(after) !== null) {
+    // An all-in: a pause, then the show of stage D2 runs from the server's view, street by street.
+    steps.push({ view: still(shown, collected), ms: PACE.runoutPause, kind: 'collect' });
+    steps.push(final);
+    return steps;
+  }
+  if (after.result !== null && !after.result.wonByFold) {
+    // A showdown: a pause, then the hands open one by one; the winners go up with the server's view.
+    const board = { ...collected, boards: after.boards, secondRun: after.secondRun };
+    steps.push({ view: still(shown, board), ms: PACE.showdownPause, kind: 'collect' });
+    const opened = after.seats.filter((seat) => seat.cards !== null && before.seats.find((one) => one.seat === seat.seat)?.cards == null);
+    for (let k = 1; k < opened.length; k++) {
+      const open = new Set(opened.slice(0, k).map((seat) => seat.seat));
+      const seats = board.seats.map((seat) => (open.has(seat.seat) ? { ...seat, cards: after.seats.find((one) => one.seat === seat.seat)?.cards ?? seat.cards } : seat));
+      steps.push({ view: still(shown, { ...board, seats }), ms: PACE.reveal, kind: 'reveal' });
+    }
+  }
+  steps.push(final);
+  return steps;
+}
+
+/**
+ * The steps still to show, made shorter when the screen falls behind: when views pile up (a new one comes while the
+ * steps of the last are still showing) and the steps add up past maxLag, every pause is cut to `squeezed`. One view's
+ * own steps are not cut. When the newest view gives me a turn, everything before my buttons fits in myTurn.
+ */
+export function squeeze(lengths: readonly number[], myTurn: boolean, piled = true): number[] {
+  let out = [...lengths];
+  const total = (list: number[]) => list.reduce((sum, ms) => sum + ms, 0);
+  if (piled && total(out) > PACE.maxLag) out = out.map((ms) => Math.min(ms, PACE.squeezed));
+  if (myTurn && total(out) > PACE.myTurn) {
+    const scale = PACE.myTurn / total(out);
+    out = out.map((ms) => Math.floor(ms * scale));
+  }
+  return out;
+}
+
+/** My own move is on the screen: the steps before it must not keep my buttons waiting. */
+export const isMyMove = (view: TableView): boolean => ['turn', 'discard', 'rit', 'choice'].includes(bottomZone(view));
