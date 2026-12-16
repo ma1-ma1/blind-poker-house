@@ -72,6 +72,30 @@
   cursor: pointer;
 }
 
+/*
+ * Safari on the iPhone. It zooms the page into any field under 16 px and does not zoom back; a quick second tap on a
+ * button zooms too; and the page pulls down like rubber. The table page (html.table-page) stays put.
+ */
+.room input:not(.amount),
+.room select,
+.room textarea,
+.door input,
+.door select,
+.door textarea {
+  font-size: 16px;
+}
+
+html.table-page {
+  touch-action: manipulation;
+}
+
+html.table-page,
+html.table-page body {
+  height: 100%;
+  overflow: hidden;
+  overscroll-behavior: none;
+}
+
 .room button:disabled,
 .door button:disabled {
   cursor: default;

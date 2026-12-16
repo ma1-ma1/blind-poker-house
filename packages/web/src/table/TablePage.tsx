@@ -219,6 +219,11 @@ function loadPrefs(): Prefs {
 }
 
 function TableScreen({ tableId, session, onSignedOut }: { tableId: string; session: Session; onSignedOut: () => void }) {
+  // Safari: the table page neither scrolls, nor pulls like rubber, nor zooms on a quick second tap (table.css).
+  useEffect(() => {
+    document.documentElement.classList.add('table-page');
+    return () => document.documentElement.classList.remove('table-page');
+  }, []);
   const [state, setState] = useState<ClientState | null>(null);
   const [now, setNow] = useState(() => performance.now());
   const [sheet, setSheet] = useState<Sheet>('none');
