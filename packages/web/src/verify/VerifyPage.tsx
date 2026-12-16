@@ -239,6 +239,9 @@ function Details({ details }: { details: HandDetails }) {
         <Row key={board.title} row={board} />
       ))}
       {details.secondRun !== null && <Row row={details.secondRun} />}
+      {details.rabbit.map((row) => (
+        <Row key={row.title} row={row} />
+      ))}
 
       {details.voided.length > 0 && (
         <>

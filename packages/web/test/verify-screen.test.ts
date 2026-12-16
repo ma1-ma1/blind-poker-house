@@ -490,3 +490,27 @@ describe('a file that says what was thrown (stage 7b)', () => {
     expect((bad.hands[index] as HandView).ok).toBe(false);
   });
 });
+
+describe('a file with rabbit hunting (stage D5)', () => {
+  it('shows the cards that would have come; cards off the deck are a discrepancy', async () => {
+    const file = example();
+    const first = hand(file, 1);
+    const full = [...(first.boards[0] as string[])];
+    // The hand ended on the flop; the turn and the river are its rabbit.
+    first.boards = [full.slice(0, 3)];
+    (first as RawHand & { rabbit?: string[][] }).rabbit = [full.slice(3)];
+    const good = report(await check(file));
+    expect(good.hands[0]?.ok).toBe(true);
+    expect(good.hands[0]?.details?.rabbit).toEqual([
+      { title: 'Rabbit', note: 'карты, которые вышли бы дальше; на раздачу не влияли', cards: full.slice(3).map((card) => expect.objectContaining({ text: card })) },
+    ]);
+    expect(good.hands[1]?.details?.rabbit).toEqual([]);
+    (first as RawHand & { rabbit?: string[][] }).rabbit = [[...full.slice(3)].reverse()];
+    const bad = report(await check(file));
+    expect(bad.hands[0]?.ok).toBe(false);
+    expect(bad.hands[0]?.reasons).toEqual([`Rabbit, борд: в файле ${[...full.slice(3)].reverse().join(' ')}, по колоде ${full.slice(3).join(' ')}`]);
+    // Two boards are two rows, each with its number.
+    (first as RawHand & { rabbit?: string[][] }).rabbit = [full.slice(3), full.slice(3)];
+    expect(report(await check(file)).hands[0]?.details?.rabbit.map((row) => row.title)).toEqual(['Rabbit, борд 1', 'Rabbit, борд 2']);
+  });
+});

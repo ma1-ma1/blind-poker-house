@@ -59,6 +59,8 @@ export interface HandDetails {
   seatsNote: string | null;
   boards: CardsView[];
   secondRun: CardsView | null;
+  /** Rabbit hunting (stage D5): the cards that would have come, by board; empty when nobody asked. */
+  rabbit: CardsView[];
   hashes: ValueRow[];
   voided: VoidedView[];
   /** The deck as the verifier recomputed it, null when it could not. */
@@ -266,6 +268,13 @@ function detailsOf(raw: Json, report: HandReport): HandDetails {
     };
   }
 
+  const rawRabbit = Array.isArray(raw.rabbit) ? raw.rabbit : [];
+  const rabbit = rawRabbit.map((board, index) => ({
+    title: rawRabbit.length > 1 ? `Rabbit, борд ${index + 1}` : 'Rabbit',
+    note: 'карты, которые вышли бы дальше; на раздачу не влияли',
+    cards: cardsOf(board),
+  }));
+
   return {
     facts,
     seats,
@@ -277,6 +286,7 @@ function detailsOf(raw: Json, report: HandReport): HandDetails {
           : 'У каждого все три сданные карты, включая сброшенную: какую карту игрок сбросил, файл не говорит.',
     boards,
     secondRun,
+    rabbit,
     hashes: [
       { label: 'Обязательство сервера', value: text(raw.serverCommitment) },
       { label: 'Секрет сервера', value: text(raw.serverSecret) },

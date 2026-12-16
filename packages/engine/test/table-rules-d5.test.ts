@@ -197,7 +197,24 @@ describe('rabbit hunting', () => {
     expect(rabbits).toBeGreaterThan(8);
     noRabbitBefore(table.events, ['host', 'bob', 'cat']);
     table.run({ type: 'close-table', playerId: 'host' });
-    const report = await verifyReveal(revealFile(table.state) as never);
+    const file = revealFile(table.state) as { hands: Array<Record<string, unknown>> };
+    const report = await verifyReveal(file as never);
     expect(report.ok).toBe(true);
+    // The verifier checks them against the deck: a swapped card, a board too many, a rabbit after a full board.
+    const withRabbit = file.hands.findIndex((hand) => Array.isArray(hand.rabbit) && (hand.rabbit as string[][])[0]?.length === 2);
+    expect(withRabbit).toBeGreaterThanOrEqual(0);
+    const broken = (index: number, rabbit: unknown) => ({ ...file, hands: file.hands.map((hand, k) => (k === index ? { ...hand, rabbit } : hand)) });
+    const codes = async (bad: unknown, index: number) => (await verifyReveal(bad as never)).hands[index]?.problems.map((p) => p.code);
+    const cards = (file.hands[withRabbit]?.rabbit as string[][])[0] as string[];
+    expect(await codes(broken(withRabbit, [[...cards].reverse()]), withRabbit)).toEqual(['rabbit-mismatch']);
+    expect((await verifyReveal(broken(withRabbit, [cards, cards]) as never)).hands[withRabbit]?.problems).toEqual([
+      { code: 'rabbit-mismatch', message: 'Rabbit: бордов 2, в этой игре их 1' },
+    ]);
+    expect(await codes(broken(withRabbit, 'turn and river'), withRabbit)).toEqual(['bad-format']);
+    expect(await codes(broken(withRabbit, [['As', 'Ks', 'Qs']]), withRabbit)).toContain('rabbit-mismatch');
+    const outToRiver = { ...file, hands: file.hands.map((hand, k) => (k === withRabbit ? { ...hand, boards: [[...(hand.boards as string[][])[0] as string[], ...cards]], rabbit: [[]] } : hand)) };
+    expect(await codes(outToRiver, withRabbit)).toEqual(['rabbit-mismatch']);
+    // A file without the field passes as before (all the old files of the earlier tests).
+    expect((await verifyReveal({ ...file, hands: file.hands.map(({ rabbit: _r, ...hand }) => hand) } as never)).ok).toBe(true);
   });
 });

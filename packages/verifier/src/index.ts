@@ -52,6 +52,8 @@ export interface RevealHand {
   secondRun?: { from: AllInStreet; cards: string[] };
   /** Pineapple: the card each seat threw. Files written before stage 7b leave it out. */
   discarded?: BySeat<string>;
+  /** Rabbit hunting (stage D5): the board cards that would have come after the hand, by board. */
+  rabbit?: string[][];
   /** Attempts cancelled before the deal: a committed key was not revealed, or no commitment came. */
   voided?: VoidedAttempt[];
 }
@@ -85,6 +87,7 @@ export type ProblemCode =
   | 'board-mismatch'
   | 'second-run-mismatch'
   | 'discard-mismatch'
+  | 'rabbit-mismatch'
   | 'voided-without-cause';
 
 export interface Problem {
@@ -311,6 +314,7 @@ interface Hand extends Attempt {
   boards: string[][];
   secondRun: { from: AllInStreet; cards: string[] } | null;
   discarded: Map<number, string> | null;
+  rabbit: string[][] | null;
   voided: Attempt[];
 }
 
@@ -374,6 +378,12 @@ function readHand(raw: Json, errors: string[]): Hand | null {
     if (discarded === null) errors.push('discarded: нужен объект «место → карта»');
   }
 
+  let rabbit: Hand['rabbit'] = null;
+  if (raw.rabbit !== undefined) {
+    rabbit = Array.isArray(raw.rabbit) && raw.rabbit.every((board) => cardList(board) !== null) ? (raw.rabbit as string[][]) : null;
+    if (rabbit === null) errors.push('rabbit: нужен список бордов, каждый — список карт');
+  }
+
   const voided: Attempt[] = [];
   if (raw.voided !== undefined) {
     if (!Array.isArray(raw.voided) || !raw.voided.every(isObject)) {
@@ -397,6 +407,7 @@ function readHand(raw: Json, errors: string[]): Hand | null {
     boards: boards as string[][],
     secondRun,
     discarded,
+    rabbit,
     voided,
   };
 }
@@ -620,6 +631,25 @@ export async function verifyHand(tableId: string, rawHand: unknown): Promise<Han
       const dealt = hand.hole.get(seat);
       if (dealt === undefined) fail('discard-mismatch', `место ${seat}: сброс есть, а карт у места нет`);
       else if (!dealt.includes(card)) fail('discard-mismatch', `место ${seat}: сброшена ${show([card])}, а такой карты у места не было`);
+    }
+  }
+
+  // 10. Rabbit hunting: on every board, the places after the cards that came out, to the river.
+  if (hand.rabbit !== null) {
+    if (hand.rabbit.length !== game.boards) {
+      fail('rabbit-mismatch', `Rabbit: бордов ${hand.rabbit.length}, в этой игре их ${game.boards}`);
+    } else if (hand.secondRun !== null) {
+      fail('rabbit-mismatch', 'Rabbit после второго прогона не бывает: борд выложен до конца');
+    } else {
+      hand.rabbit.forEach((cards, board) => {
+        const label = game.boards > 1 ? `борд ${board + 1}` : 'борд';
+        const out = hand.boards[board]?.length ?? 0;
+        const expected = Array.from({ length: 5 - out }, (_, k) => boardCard(board, out + k));
+        if (cards.join(' ') !== expected.join(' ')) {
+          fail('rabbit-mismatch', `Rabbit, ${label}: в файле ${show(cards)}, по колоде ${show(expected)}`);
+        }
+      });
+      if (hand.rabbit.every((cards) => cards.length === 0)) fail('rabbit-mismatch', 'Rabbit без карт: борд был выложен до конца');
     }
   }
 
