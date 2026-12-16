@@ -3712,12 +3712,18 @@ html.table-page body {
     min-height: 44px;
   }
 
+  /* The upper seats' hands peek above their plates: the replay table leaves them a band under the panel's head. */
+  .replay-felt .table {
+    top: 22px;
+  }
+
   /* In the game my cards live in the right column; the replayer has none, so they lie on its table, beside my plate:
      above it they would cover the boards of so low a table. */
   .table-replay .mine {
     display: flex;
-    left: calc(var(--me-w) / 2 + 6px);
-    bottom: calc(var(--me-h) / -2);
+    /* Zoom scales the hand's own offsets too: divided by it, the hand starts beside the plate, not under it. */
+    left: calc((var(--me-w) / 2 + 6px) / 0.8);
+    bottom: calc(var(--me-h) / -2 / 0.8);
     transform: none;
     zoom: 0.8;
   }
