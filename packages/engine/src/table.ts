@@ -286,6 +286,11 @@ export interface TableHand {
   shown: Record<string, Card[]>;
   /** Rabbit hunting after the hand: who asked and the cards that would have come, by board. */
   rabbit: { seat: number; boards: Card[][] } | null;
+  /**
+   * Who was dealt the cards of each seat: seat to player. A seat may change hands before the next deal; the cards of
+   * this hand stay with the player they were dealt to, in every view and for every command about them.
+   */
+  owners: Record<string, string>;
 }
 
 export interface TableState {
@@ -824,6 +829,12 @@ function dealtIn(state: TableState, seat: number): boolean {
   return handInPlay(state) && (state.hand?.state.order.includes(seat) ?? false);
 }
 
+/** The seat this player was dealt in at, in this hand, or null: by the deal, not by who sits where now. */
+function dealtSeat(hand: TableHand, playerId: string): number | null {
+  const seat = Object.keys(hand.owners).find((key) => hand.owners[key] === playerId);
+  return seat === undefined ? null : Number(seat);
+}
+
 function decideChat(state: TableState, command: Extract<TableCommand, { type: 'chat' }>, now: number): DecideResult {
   const player = playerOf(state, command.playerId);
   if (player === undefined) return fail('unknown-player', 'no such player at this table');
@@ -844,7 +855,7 @@ function decideShowCards(state: TableState, command: Extract<TableCommand, { typ
   if (hand === null || hand.state.phase !== 'complete' || state.attempt !== null || state.choosing !== null) {
     return fail('wrong-phase', 'cards are shown after the hand, before the next one');
   }
-  const seat = playerOf(state, command.playerId)?.seat ?? null;
+  const seat = dealtSeat(hand, command.playerId);
   const dealt = seat === null ? undefined : hand.state.seats.find((entry) => entry.seat === seat);
   if (dealt === undefined) return fail('not-in-hand', 'you were not dealt in this hand');
   if (!Array.isArray(command.cards) || command.cards.length === 0) return fail('bad-command', 'show at least one card');
@@ -875,8 +886,8 @@ function decideRabbit(state: TableState, command: Extract<TableCommand, { type: 
   if (hand === null || hand.state.phase !== 'complete' || state.attempt !== null || state.choosing !== null) {
     return fail('wrong-phase', 'rabbit hunting is after the hand, before the next one');
   }
-  const seat = playerOf(state, command.playerId)?.seat ?? null;
-  if (seat === null || !hand.state.seats.some((entry) => entry.seat === seat)) return fail('not-in-hand', 'you were not dealt in this hand');
+  const seat = dealtSeat(hand, command.playerId);
+  if (seat === null) return fail('not-in-hand', 'you were not dealt in this hand');
   if (hand.rabbit !== null) return fail('already-sent', 'the rabbit of this hand is out');
   const hs = hand.state;
   if (hs.boards.every((board) => board.length >= 5)) return fail('wrong-phase', 'the board is out to the river');
@@ -903,7 +914,7 @@ function decideSetConfig(state: TableState, command: Extract<TableCommand, { typ
 
 function decideBuyTime(state: TableState, playerId: string, now: number): DecideResult {
   const hand = state.hand;
-  const seat = playerOf(state, playerId)?.seat ?? null;
+  const seat = hand === null ? null : dealtSeat(hand, playerId);
   if (hand === null || !handInPlay(state) || seat === null || hand.state.phase !== 'betting' || hand.state.toAct !== seat) {
     return fail('not-your-turn', 'time is bought on your own turn');
   }
@@ -1098,8 +1109,8 @@ function decideAct(state: TableState, command: Extract<TableCommand, { type: 'ac
   // One refusal ends run it twice at once: an answer that crossed it on the way has nothing left to answer.
   if (command.action?.type === 'run-it-twice' && (hand === null || hand.state.phase !== 'run-it-twice')) return ok();
   if (hand === null || hand.state.phase === 'complete') return fail('not-in-hand', 'no hand is being played');
-  const seat = playerOf(state, command.playerId)?.seat ?? null;
-  if (seat === null || !hand.state.order.includes(seat)) return fail('not-in-hand', 'you are not in this hand');
+  const seat = dealtSeat(hand, command.playerId);
+  if (seat === null) return fail('not-in-hand', 'you are not in this hand');
   const { action } = command;
   if (typeof action !== 'object' || action === null) return fail('bad-command', 'an action is fold, check, call or raise');
   let handAction: HandAction;
@@ -1495,7 +1506,8 @@ function applyDealt(next: TableState, at: number): void {
   next.emptyAttempts = 0;
   next.rotation = attempt.rotation;
   next.nextGame = null;
-  next.hand = { handNo: attempt.handNo, setup, actions: [], state: handState, turnDeadline: null, timeBought: null, shown: {}, rabbit: null };
+  const owners = Object.fromEntries(attempt.seats.map((seat) => [String(seat), must(playerAt(next, seat), `player at seat ${seat}`).playerId]));
+  next.hand = { handNo: attempt.handNo, setup, actions: [], state: handState, turnDeadline: null, timeBought: null, shown: {}, rabbit: null, owners };
   next.hands.push({
     handNo: attempt.handNo,
     button: attempt.button,
@@ -1775,7 +1787,7 @@ export function viewFor(state: TableState, playerId: string, connected: Readonly
             commitments: attempt.phase === 'reveal' ? { ...attempt.commitments } : null,
             revealed: seatsOf(attempt.keys),
           },
-    hand: state.hand === null ? null : handView(state, state.hand, you?.seat ?? null),
+    hand: state.hand === null ? null : handView(state, state.hand, playerId),
     handsPlayed: state.hands.length,
     choosing: state.choosing === null ? null : { ...state.choosing, options: [...state.choosing.options] },
     noGame:
@@ -1793,7 +1805,7 @@ export function viewFor(state: TableState, playerId: string, connected: Readonly
   };
 }
 
-function handView(state: TableState, hand: TableHand, mySeat: number | null): HandView {
+function handView(state: TableState, hand: TableHand, viewer: string): HandView {
   const hs = hand.state;
   const record = must(
     state.hands.find((entry) => entry.handNo === hand.handNo),
@@ -1811,8 +1823,9 @@ function handView(state: TableState, hand: TableHand, mySeat: number | null): Ha
     serverCommitment: record.serverCommitment,
     commitments: { ...record.commitments },
     seats: hs.seats.map((seat) => {
-      const owner = playerAt(state, seat.seat);
-      const mine = seat.seat === mySeat;
+      // The player who was dealt these cards: the seat may be somebody else's by now, or nobody's.
+      const owner = playerOf(state, hand.owners[String(seat.seat)] ?? '');
+      const mine = owner !== undefined && owner.playerId === viewer;
       // After the table closed (V3), every card of the hand; before, own cards and what was shown.
       const open = state.closed !== null;
       const byButton = hand.shown[String(seat.seat)] ?? null;
@@ -1844,7 +1857,7 @@ function handView(state: TableState, hand: TableHand, mySeat: number | null): Ha
     turnDeadline: hand.turnDeadline,
     // The chips paid for time are in the pot too.
     pot: hs.seats.reduce((sum, seat) => sum + seat.committed, 0) + hs.dead,
-    legal: legal !== null && legal.seat === mySeat ? legal : null,
+    legal: legal !== null && hand.owners[String(legal.seat)] === viewer ? legal : null,
     history: hs.history.map((entry) => ({ ...entry })),
     bombPot: hs.setup.bombPot ?? null,
     pending: [...hs.pending],
