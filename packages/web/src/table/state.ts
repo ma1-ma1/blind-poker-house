@@ -575,6 +575,8 @@ export interface SettingsForm {
   games: string[];
   mode: 'sequence' | 'dealers-choice';
   runItTwice: boolean;
+  /** Rabbit hunting (stage D5). */
+  rabbit: boolean;
 }
 
 export function settingsForm(config: TableConfigView): SettingsForm {
@@ -591,6 +593,7 @@ export function settingsForm(config: TableConfigView): SettingsForm {
     games: [...config.schedule.games],
     mode: config.schedule.mode,
     runItTwice: config.runItTwice,
+    rabbit: config.rabbit === true,
   };
 }
 
@@ -613,6 +616,7 @@ export function settingsChanges(form: SettingsForm, config: TableConfigView): Ta
     changes.schedule = { mode: form.mode, games: [...form.games], change: config.schedule.change };
   }
   if (form.runItTwice !== config.runItTwice) changes.runItTwice = form.runItTwice;
+  if (form.rabbit !== (config.rabbit === true)) changes.rabbit = form.rabbit;
   return changes;
 }
 
@@ -764,6 +768,7 @@ export function logText(entry: LogEntryView): { title: string | null; lines: str
     );
   }
   if (entry.dead > 0) lines.push(`За время в банк: ${entry.dead}`);
+  if (entry.rabbit != null) lines.push(`Rabbit (${nick(entry.rabbit.seat)}): ${rabbitWords(entry.boards, entry.rabbit.boards)}`);
   lines.push(`Обязательство сервера: ${entry.serverCommitment}`);
   return { title: `Раздача ${entry.handNo}: ${gameTitle(entry.variant)}`, lines };
 }
@@ -1851,6 +1856,8 @@ export function replaySteps(entry: LogHandView, base: TableView): ReplayStep[] {
   };
   const winners = [...new Set(entry.pots.flatMap((pot) => pot.winners))].map(nick).join(', ');
   out.push({ view: tableOf(end), label: wonByFold ? `Банк забирает ${winners}` : `Вскрытие · ${winners}` });
+  // Rabbit hunting after the hand (stage D5): its own last step.
+  if (entry.rabbit != null) out.push({ view: tableOf({ ...end, rabbit: entry.rabbit }), label: `Rabbit (${nick(entry.rabbit.seat)})` });
   return out;
 }
 
@@ -1903,4 +1910,42 @@ export function compactSeats(view: TableView): TableView {
             },
     },
   };
+}
+
+// ---------------------------------------------------------------------------
+// Stage D5: rabbit hunting
+// ---------------------------------------------------------------------------
+
+/** After a hand that ended before the river: may I have the cards that would have come shown? Once a hand, to all. */
+export function canRabbit(view: TableView): boolean {
+  const hand = view.hand;
+  const seat = view.you?.seat ?? null;
+  if (view.config.rabbit !== true || view.closed !== null || hand === null || hand.phase !== 'complete') return false;
+  if (view.attempt !== null || view.choosing !== null || seat === null || (hand.rabbit ?? null) !== null || hand.secondRun !== null) return false;
+  return hand.seats.some((entry) => entry.seat === seat) && hand.boards.some((board) => board.length < 5);
+}
+
+/** The rabbit cards to lay in the empty places of each board row, or none. */
+export function rabbitRows(hand: HandView): string[][] {
+  const rabbit = hand.rabbit ?? null;
+  if (rabbit === null || hand.secondRun !== null) return hand.boards.map(() => []);
+  return hand.boards.map((_, k) => rabbit.boards[k] ?? []);
+}
+
+const STREET_AT = ['флоп', 'флоп', 'флоп', 'тёрн', 'ривер'];
+
+/** "тёрн 7♣, ривер K♦"; from no board, "флоп A♠ K♦ 2♣, тёрн 7♣, ривер K♦"; two boards one after the other. */
+export function rabbitWords(boards: readonly (readonly string[])[], rabbit: readonly (readonly string[])[]): string {
+  const one = (out: number, cards: readonly string[]): string => {
+    const parts: string[] = [];
+    cards.forEach((card, k) => {
+      const street = STREET_AT[out + k] as string;
+      const last = parts.at(-1);
+      if (street === 'флоп' && last?.startsWith('флоп')) parts[parts.length - 1] = `${last} ${cardWord(card)}`;
+      else parts.push(`${street} ${cardWord(card)}`);
+    });
+    return parts.join(', ');
+  };
+  if (rabbit.length === 1) return one(boards[0]?.length ?? 0, rabbit[0] ?? []);
+  return rabbit.map((cards, k) => `борд ${k + 1} — ${one(boards[k]?.length ?? 0, cards)}`).join('; ');
 }

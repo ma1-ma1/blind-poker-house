@@ -53,6 +53,8 @@ export interface Timing {
   runoutStepMs: number;
   /** New tables pause by how a hand ended: 3 s, 6 s, 7.5 s on two boards (stage D3). */
   pauseByHand: boolean;
+  /** After a rabbit the next hand waits at least this long (stage D5). */
+  rabbitMs: number;
 }
 
 /**
@@ -71,6 +73,7 @@ export const DEFAULT_TIMING: Timing = {
   idleMs: 30 * 60_000,
   runoutStepMs: 4000,
   pauseByHand: true,
+  rabbitMs: 2500,
 };
 
 export const PIN_TRIES = 5;
@@ -352,6 +355,8 @@ export class TableHub {
       ...tableTiming,
       schedule: { mode: body.mode === 'dealers-choice' ? 'dealers-choice' : 'sequence', games, change: { every: 'hand' } },
       runItTwice: body.runItTwice !== false,
+      // Rabbit hunting: new tables have it on (stage D5).
+      rabbit: body.rabbit !== false,
     };
     let events;
     try {

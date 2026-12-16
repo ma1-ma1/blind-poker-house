@@ -77,6 +77,8 @@ export interface HandView {
   secondRun: string[] | null;
   dead: number;
   timeBought: number | null;
+  /** Rabbit hunting after the hand: who asked and the cards that would have come, by board (stage D5). */
+  rabbit?: { seat: number; boards: string[][] } | null;
   result: HandResultView | null;
 }
 
@@ -135,6 +137,8 @@ export interface TableConfigView {
   idleMs: number;
   /** One step of the show of an all-in run-out; older servers did not send it. */
   runoutStepMs?: number;
+  /** Rabbit hunting (stage D5); older servers did not send it. */
+  rabbit?: boolean;
 }
 
 export interface TableView {
@@ -192,6 +196,7 @@ export type ClientMessage =
   | { type: 'take-host' }
   | { type: 'vote-host'; playerId: string }
   | { type: 'show-cards'; cards: string[] }
+  | { type: 'rabbit' }
   | { type: 'close-table' }
   | { type: 'get-log' }
   | { type: 'chat'; text: string }
@@ -202,7 +207,7 @@ export const REACTIONS = ['👍', '👏', '😂', '😮', '😢', '🔥'] as con
 
 /** What the host may change during the game. */
 export type TableSettingsView = Partial<
-  Pick<TableConfigView, 'smallBlind' | 'bigBlind' | 'buyIn' | 'turnMs' | 'pauseMs' | 'timeBank' | 'bombPot' | 'schedule' | 'runItTwice'>
+  Pick<TableConfigView, 'smallBlind' | 'bigBlind' | 'buyIn' | 'turnMs' | 'pauseMs' | 'timeBank' | 'bombPot' | 'schedule' | 'runItTwice' | 'rabbit'>
 >;
 
 /** Messages from the server. */
@@ -232,5 +237,7 @@ export type LogEntryView =
       net: Array<{ seat: number; amount: number }>;
       dead: number;
       serverCommitment: string;
+      /** Rabbit hunting after the hand (stage D5); older servers did not send it. */
+      rabbit?: { seat: number; boards: string[][] } | null;
     }
   | { kind: 'note'; at: number; event: string; nick: string | null; detail: Record<string, unknown> };

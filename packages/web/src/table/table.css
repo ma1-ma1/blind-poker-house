@@ -3834,3 +3834,37 @@ html.table-page body {
     zoom: 0.8;
   }
 }
+
+/* ---------------------------------------------------------------------------
+   Stage D5: rabbit hunting — the cards that would have come, dimmed, in a dashed frame.
+   --------------------------------------------------------------------------- */
+.board .card-rabbit {
+  opacity: 0.55;
+  outline: 2px dashed rgba(255, 255, 255, 0.7);
+  outline-offset: -3px;
+}
+
+.acts-show .act-rabbit {
+  flex: none;
+  margin-left: 8px;
+  padding: 0 14px;
+}
+
+.result-line {
+  display: flex;
+  align-items: stretch;
+  gap: 8px;
+  flex: 1;
+  min-height: 0;
+}
+
+.result-line .results {
+  flex: 1;
+  min-width: 0;
+}
+
+.result-line .act-rabbit {
+  flex: none;
+  align-self: center;
+  padding: 0 16px;
+}

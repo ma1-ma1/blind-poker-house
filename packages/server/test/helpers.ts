@@ -34,7 +34,7 @@ export async function openTable(
   base: string,
   host: Seat,
   others: Seat[],
-  table: { smallBlind?: number; bigBlind?: number; buyIn?: number; existing?: { tableId: string; token: string; playerId: string } } = {},
+  table: { smallBlind?: number; bigBlind?: number; buyIn?: number; games?: string[]; existing?: { tableId: string; token: string; playerId: string } } = {},
   start = true,
 ): Promise<{ tableId: string; clients: ProgramClient[] }> {
   const created = table.existing !== undefined ? { status: 201, json: table.existing } : await post(base, '/api/tables', {
@@ -44,6 +44,7 @@ export async function openTable(
     smallBlind: table.smallBlind ?? 1,
     bigBlind: table.bigBlind ?? 2,
     buyIn: table.buyIn ?? host.buyIn,
+    ...(table.games === undefined ? {} : { games: table.games }),
   });
   if (created.status !== 201) throw new Error(`could not create a table: ${JSON.stringify(created.json)}`);
   const tableId = created.json.tableId as string;

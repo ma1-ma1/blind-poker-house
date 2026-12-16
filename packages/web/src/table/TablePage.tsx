@@ -22,7 +22,9 @@ import {
   discardPanel,
   errorText,
   gameTitle,
+  canRabbit,
   compactSeats,
+  rabbitRows,
   replayHands,
   replayHoldMs,
   replaySteps,
@@ -917,6 +919,8 @@ function Felt({
   const share = turnShare(view, elapsed);
   const urgent = isUrgent(turnSecondsLeft(view, elapsed));
   const rows = hand === null ? [] : runout !== null ? runout.step.rows : boardRows(hand);
+  // Rabbit hunting: the cards that would have come lie in the empty places, dimmed (stage D5).
+  const rabbit = hand === null || runout !== null ? [] : rabbitRows(hand);
   const pot = hand === null ? 0 : potAmount(hand);
   const ref = useRef<HTMLElement>(null);
   // Board cards new since the last drawing turn over one after another; both boards together (stage D3).
@@ -981,6 +985,14 @@ function Felt({
                     size={rows.length > 1 ? 'board2' : 'board'}
                     className="card-flip"
                     style={{ animationDelay: `${Math.max(0, k - (firstNew[r] ?? 0)) * PACE.flipStep}ms` }}
+                  />
+                ) : rabbit[r]?.[k - row.cards.length] !== undefined ? (
+                  <Card
+                    key={`rabbit-${hand?.handNo}-${k}`}
+                    card={rabbit[r]?.[k - row.cards.length] as string}
+                    size={rows.length > 1 ? 'board2' : 'board'}
+                    className="card-flip card-rabbit"
+                    style={{ animationDelay: `${(k - row.cards.length) * PACE.flipStep}ms` }}
                   />
                 ) : (
                   <span
@@ -1385,7 +1397,7 @@ function Zone({
     return (
       <footer className="zone" aria-label="Итог раздачи">
         {sideCards}
-        <ResultBox view={view} sinceEnd={sinceEnd} />
+        <ResultBox view={view} sinceEnd={sinceEnd} send={send} />
         {bottom}
       </footer>
     );
@@ -1823,16 +1835,27 @@ function ShowPanel({ view, send, sinceEnd }: { view: TableView; send: Send; sinc
         <button className="act act-call" type="button" onClick={() => send({ type: 'show-cards', cards: some ? picked : panel.cards })}>
           {some ? `Show ${picked.length} card${picked.length > 1 ? 's' : ''}` : 'Show cards'}
         </button>
+        {canRabbit(view) && <RabbitButton send={send} />}
       </div>
     </>
   );
 }
 
-function ResultBox({ view, sinceEnd }: { view: TableView; sinceEnd: number }) {
+/** Rabbit hunting: the cards that would have come, for the whole table (stage D5). */
+function RabbitButton({ send }: { send: Send }) {
+  return (
+    <button className="act act-quiet act-rabbit" type="button" onClick={() => send({ type: 'rabbit' })}>
+      Rabbit
+    </button>
+  );
+}
+
+function ResultBox({ view, sinceEnd, send }: { view: TableView; sinceEnd: number; send: Send }) {
   const rows = resultRows(view);
   const line = nextLine(view, sinceEnd);
   return (
     <>
+      <div className={`result-line ${canRabbit(view) ? 'result-rabbit' : ''}`}>
       <div className="results">
         {rows.map((row, k) => (
           <div className="result" key={k}>
@@ -1848,6 +1871,8 @@ function ResultBox({ view, sinceEnd }: { view: TableView; sinceEnd: number }) {
             <span className="result-sum">+{chips(row.amount)}</span>
           </div>
         ))}
+      </div>
+      {canRabbit(view) && <RabbitButton send={send} />}
       </div>
       <div className="next-line">
         {line.text}
@@ -2368,6 +2393,10 @@ function HostSettings({ view, send }: { view: TableView; send: (message: ClientM
         <label className="check">
           <input type="checkbox" checked={form.runItTwice} onChange={(event) => setForm({ ...form, runItTwice: event.target.checked })} />
           Run it twice
+        </label>
+        <label className="check">
+          <input type="checkbox" checked={form.rabbit} onChange={(event) => setForm({ ...form, rabbit: event.target.checked })} />
+          Rabbit hunting
         </label>
       </div>
       {view.configNext !== null && <p className="menu-note">Изменения вступят в силу со следующей раздачи.</p>}

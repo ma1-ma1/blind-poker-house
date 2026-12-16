@@ -21,6 +21,8 @@ export interface Behaviour {
   rebuy?: number;
   /** As the host: approve every request for chips. */
   approve?: boolean;
+  /** How often to ask for the rabbit after a hand that ended before the river (stage D5). */
+  rabbit?: number;
 }
 
 export function seeded(seed: number): () => number {
@@ -217,6 +219,24 @@ export class ProgramClient {
         } else if (hand.phase === 'run-it-twice') {
           this.send({ type: 'act', action: { type: 'run-it-twice', agree: this.rand() < 0.7 } });
         }
+      }
+    }
+    if (
+      hand !== null &&
+      seat !== null &&
+      hand.phase === 'complete' &&
+      view.attempt === null &&
+      view.closed === null &&
+      view.config.rabbit === true &&
+      (hand.rabbit ?? null) === null &&
+      hand.boards.some((board) => board.length < 5) &&
+      hand.seats.some((entry) => entry.seat === seat) &&
+      (this.behaviour.rabbit ?? 0) > 0
+    ) {
+      const id = `rabbit:${hand.handNo}`;
+      if (!this.acted.has(id)) {
+        this.acted.add(id);
+        if (this.rand() < (this.behaviour.rabbit as number)) this.send({ type: 'rabbit' });
       }
     }
     const me = view.you;
