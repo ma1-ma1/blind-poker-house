@@ -67,7 +67,7 @@ describe('the end of the game', () => {
 
   it('the result as text for the bot: everyone who bought in, the sum is zero', () => {
     expect(summaryText(view({ closed: { at: 1, reason: 'host' } }), '15.12.2026')).toBe(
-      ['Blind Poker House, стол abc123, 15.12.2026', 'Аня: закуп 200, стек 350, +150', 'Боб: закуп 300, стек 0, −300', 'Кэт: закуп 200, стек 150, −50', 'Сумма итогов: −200'].join('\n'),
+      ['Blind Poker House, стол abc123, 15.12.2026', 'Сыграно раздач: 7', 'Аня: закуп 200, стек 350, +150', 'Боб: закуп 300, стек 0, −300', 'Кэт: закуп 200, стек 150, −50', 'Сумма итогов: −200'].join('\n'),
     );
   });
 

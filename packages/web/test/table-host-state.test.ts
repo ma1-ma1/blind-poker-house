@@ -55,10 +55,10 @@ function view(over: Partial<TableView> = {}, you = 'ann'): TableView {
 describe('the table chart', () => {
   it('everyone who bought chips: buy-ins, stack, result; who left and with what', () => {
     expect(tableChart(view())).toEqual([
-      { playerId: 'ann', nick: 'Аня', buyIns: 200, stack: 350, result: 150, note: null, me: true },
-      { playerId: 'dan', nick: 'Дэн', buyIns: 100, stack: 100, result: 0, note: 'отошёл', me: false },
-      { playerId: 'bob', nick: 'Боб', buyIns: 300, stack: 0, result: -300, note: null, me: false },
-      { playerId: 'cat', nick: 'Кэт', buyIns: 200, stack: 150, result: -50, note: 'вышел с 150', me: false },
+      { playerId: 'ann', nick: 'Аня', buyIns: 200, stack: 350, result: 150, note: null, me: true, wins: 0, rebuys: 0 },
+      { playerId: 'dan', nick: 'Дэн', buyIns: 100, stack: 100, result: 0, note: 'отошёл', me: false, wins: 0, rebuys: 0 },
+      { playerId: 'bob', nick: 'Боб', buyIns: 300, stack: 0, result: -300, note: null, me: false, wins: 0, rebuys: 0 },
+      { playerId: 'cat', nick: 'Кэт', buyIns: 200, stack: 150, result: -50, note: 'вышел с 150', me: false, wins: 0, rebuys: 0 },
     ]);
     // Nobody who never bought in.
     expect(tableChart(view({ players: [...PLAYERS, player({ playerId: 'eve', nick: 'Ева', stack: 0, buyIns: 0 })] }))).toHaveLength(4);

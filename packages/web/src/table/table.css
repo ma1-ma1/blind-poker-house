@@ -2010,6 +2010,22 @@ html.table-page body {
   color: var(--brass);
 }
 
+/* Six columns on a narrow phone (stage D3 added hands won and rebuys). */
+@media (max-width: 420px) {
+  .chart th,
+  .chart td {
+    padding: 0 3px;
+  }
+
+  .chart thead th {
+    letter-spacing: 0;
+  }
+
+  .chart th:first-child {
+    max-width: 6.5rem;
+  }
+}
+
 .chart-note {
   margin-left: 6px;
   padding: 2px 7px;
@@ -2281,6 +2297,53 @@ html.table-page body {
 
   .only-phone {
     display: none !important;
+  }
+
+  /* The plate's pills, at its top right corner, half above the edge: hands won, rebuys (stage D3). Over the backs,
+     under the cards shown at the end of a hand. */
+  .pills.only-laptop {
+    position: absolute;
+    z-index: 3;
+    top: calc(var(--plate-h) / -2 - 10px);
+    right: calc(var(--plate-w) / -2 + 8px);
+    display: flex !important;
+    gap: 4px;
+    pointer-events: auto;
+  }
+
+  .pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 3px;
+    height: 20px;
+    padding: 0 7px;
+    border-radius: 10px;
+    color: #131417;
+    font-size: 11px;
+    line-height: 20px;
+    font-weight: 800;
+  }
+
+  .pill-win {
+    background: #5fd38d;
+  }
+
+  .pill-rebuy {
+    background: #ff8787;
+  }
+
+  .pill-ic {
+    width: 13px;
+    height: 13px;
+    fill: currentColor;
+  }
+
+  .seat-free .pills {
+    display: none !important;
+  }
+
+  .seat:has(.shown) .pills {
+    z-index: 0;
   }
 
   /* The column at the top left: the table menu, Leave seat, Away (stage D3). */
@@ -2574,7 +2637,7 @@ html.table-page body {
 
   .lside-bottom .bet,
   .lside-bottom .say {
-    top: calc(var(--plate-h) / -2 - 36px);
+    top: calc(var(--plate-h) / -2 - 42px);
     left: calc(var(--plate-w) / 2 - 20px);
     right: auto;
     transform: none;
@@ -3333,4 +3396,11 @@ html.table-page body {
   .seat-eq .plate {
     padding-right: 46px;
   }
+}
+
+.hands-done {
+  margin: 0 0 8px;
+  color: var(--muted);
+  font-size: 13px;
+  font-weight: 700;
 }

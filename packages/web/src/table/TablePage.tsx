@@ -79,6 +79,8 @@ import {
   inBigBlinds,
   prefsText,
   canLeaveSeat,
+  handsLine,
+  platePills,
 } from './state';
 import type { KeyRing } from './protocol';
 import { playSound, unlockSound } from './sound';
@@ -949,6 +951,7 @@ function Seat({
   const lit = mark?.lit ?? [];
   const lift = (card: string) => (!complete || !won ? '' : lit.includes(card) ? 'card-up' : 'card-dim');
   const say = model.bet === 0 && action !== undefined && action !== 'Fold' && !complete ? action : null;
+  const pills = platePills(view, model.seat);
   return (
     <div className={`${place} ${model.me ? 'seat-me' : ''} ${runout?.percent != null ? 'seat-eq' : ''}`} style={style} data-seat={model.seat}>
       {mine && <MyCards view={view} model={model} lift={lift} picking={picking} picked={picked} onPick={onPick} />}
@@ -978,6 +981,21 @@ function Seat({
           </span>
         )}
       </div>
+      {pills !== null && (
+        <span className="pills only-laptop">
+          {pills.rebuys !== null && (
+            <span className="pill pill-rebuy" title="Докупы" aria-label={`Докупов: ${pills.rebuys}`}>
+              {pills.rebuys}
+            </span>
+          )}
+          <span className="pill pill-win" title="Выигранные раздачи" aria-label={`Выиграно раздач: ${pills.wins}`}>
+            <svg className="pill-ic" viewBox="0 0 24 24" aria-hidden="true">
+              <path d="M6 3h12v5a6 6 0 0 1-12 0zM3 5h3v2.5A3 3 0 0 1 3 5zM18 5h3a3 3 0 0 1-3 2.5zM10.5 13.5h3V17h-3zM7 18h10v3H7z" />
+            </svg>
+            {pills.wins}
+          </span>
+        </span>
+      )}
       {tags.length > 0 && (
         <div className="tags">
           {tags.map((text, k) => {
@@ -1772,6 +1790,7 @@ function TableMenu({
   const seated = you !== null && you.seat !== null && view.closed === null;
   return (
     <div className="menu">
+      <p className="hands-done">{handsLine(view)}</p>
       {rows.length === 0 ? <p className="menu-note">Пока никто не сел.</p> : <Chart rows={rows} />}
 
       {seated && (
@@ -1986,6 +2005,8 @@ function Chart({ rows }: { rows: ReturnType<typeof tableChart> }) {
           <th scope="col">ЗАКУП</th>
           <th scope="col">СТЕК</th>
           <th scope="col">ИТОГ</th>
+          <th scope="col" title="Раздач, в которых игрок получил фишки из банка">ВЫИГРАЛ</th>
+          <th scope="col">ДОКУПЫ</th>
         </tr>
       </thead>
       <tbody>
@@ -1998,6 +2019,8 @@ function Chart({ rows }: { rows: ReturnType<typeof tableChart> }) {
             <td>{chips(row.buyIns)}</td>
             <td>{chips(row.stack)}</td>
             <td className={row.result > 0 ? 'up' : row.result < 0 ? 'down' : undefined}>{sign(row.result)}</td>
+            <td>{row.wins}</td>
+            <td>{row.rebuys}</td>
           </tr>
         ))}
         <tr className="chart-sum">
@@ -2005,6 +2028,8 @@ function Chart({ rows }: { rows: ReturnType<typeof tableChart> }) {
           <td>{chips(sum((row) => row.buyIns))}</td>
           <td>{chips(sum((row) => row.stack))}</td>
           <td>{chips(sum((row) => row.result))}</td>
+          <td />
+          <td>{sum((row) => row.rebuys)}</td>
         </tr>
       </tbody>
     </table>
@@ -2175,6 +2200,7 @@ function LogBlock({ view, send, log }: { view: TableView; send: (message: Client
   return (
     <div className="menu-block">
       <h3>Лог раздач</h3>
+      <p className="hands-done">{handsLine(view)}</p>
       <div className="panel-row">
         <button
           className="btn btn-quiet"

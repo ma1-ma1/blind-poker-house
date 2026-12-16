@@ -458,6 +458,9 @@ export interface ChartRow {
   result: number;
   note: string | null;
   me: boolean;
+  /** Hands won and rebuys (stage D3). */
+  wins: number;
+  rebuys: number;
 }
 
 /** Everyone who bought chips: seated by seat, then those who left. */
@@ -473,7 +476,25 @@ export function tableChart(view: TableView): ChartRow[] {
     result: player.stack - player.buyIns,
     note: player.left ? `вышел с ${player.stack}` : player.away ? 'отошёл' : null,
     me: player.playerId === view.you?.playerId,
+    wins: player.wins ?? 0,
+    rebuys: player.rebuys ?? 0,
   }));
+}
+
+/** Hands played to the end: numbers do not skip voided attempts, so it is the last hand's number, less one in play. */
+export function handsDone(view: TableView): number {
+  const inPlay = view.hand !== null && view.hand.phase !== 'complete';
+  return Math.max(0, view.handsPlayed - (inPlay ? 1 : 0));
+}
+
+export const handsLine = (view: TableView): string => `Сыграно раздач: ${handsDone(view)}`;
+
+/** The pills at a plate on the laptop: hands won, always, and rebuys when there were any. */
+export function platePills(view: TableView, seat: number): { wins: number; rebuys: number | null } | null {
+  const player = view.players.find((entry) => entry.seat === seat);
+  if (player === undefined) return null;
+  const rebuys = player.rebuys ?? 0;
+  return { wins: player.wins ?? 0, rebuys: rebuys > 0 ? rebuys : null };
 }
 
 export interface RebuyPanel {
@@ -618,6 +639,7 @@ export function summaryText(view: TableView, date: string): string {
   const total = rows.reduce((sum, row) => sum + row.result, 0);
   return [
     `Blind Poker House, стол ${view.tableId}, ${date}`,
+    handsLine(view),
     ...rows.map((row) => `${row.nick}: закуп ${row.buyIns}, стек ${row.stack}, ${minus(row.result)}`),
     `Сумма итогов: ${minus(total)}`,
   ].join('\n');

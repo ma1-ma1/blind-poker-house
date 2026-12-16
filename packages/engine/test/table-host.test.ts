@@ -385,7 +385,19 @@ describe('a long game with all of it', () => {
     let rebuys = 0;
     let times = 0;
     let lefts = 0;
+    // The counters at the plates (stage D3), worked out here from each hand's result and each rebuy.
+    const wins: Record<string, number> = {};
+    const rebuysOf: Record<string, number> = {};
+    const counted = new Set<number>();
+    const countWins = (): void => {
+      const hand = table.state.hand;
+      if (hand === null || hand.state.phase !== 'complete' || counted.has(hand.handNo)) return;
+      counted.add(hand.handNo);
+      const won = new Set(hand.state.result?.pots.flatMap((pot) => pot.shares.filter((share) => share.amount > 0).map((share) => share.seat)) ?? []);
+      for (const seat of won) wins[idAt(table, seat)] = (wins[idAt(table, seat)] ?? 0) + 1;
+    };
     while (table.state.hands.length < 120) {
+      countWins();
       if ((guard += 1) > 60_000) throw new Error('stuck');
       const hand = table.state.hand?.state;
       if (hand !== undefined && hand.phase !== 'complete') {
@@ -420,6 +432,7 @@ describe('a long game with all of it', () => {
         if (p.seat !== null && p.stack === 0 && p.rebuyRequest === null) {
           table.run({ type: 'rebuy', playerId: p.playerId, amount: rand() < 0.7 ? 60 : 90 });
           rebuys += 1;
+          rebuysOf[p.playerId] = (rebuysOf[p.playerId] ?? 0) + 1;
         }
         if (p.rebuyRequest !== null) table.run({ type: 'approve-rebuy', playerId: table.state.actingHostId, target: p.playerId });
       }
@@ -447,6 +460,14 @@ describe('a long game with all of it', () => {
     expect(rebuys).toBeGreaterThan(10);
     expect(times).toBeGreaterThan(10);
     expect(lefts).toBeGreaterThan(0);
+    countWins();
+    for (const p of table.state.players) {
+      expect(p.wins, p.playerId).toBe(wins[p.playerId] ?? 0);
+      expect(p.rebuys, p.playerId).toBe(rebuysOf[p.playerId] ?? 0);
+      expect(table.view('host').players.find((v) => v.playerId === p.playerId)).toMatchObject({ wins: p.wins, rebuys: p.rebuys });
+    }
+    // Every completed hand has a winner; with an uncalled bet alone nobody is counted twice.
+    expect(table.state.players.reduce((sum, p) => sum + p.wins, 0)).toBeGreaterThanOrEqual(counted.size);
     const replayed = replayTable(JSON.parse(JSON.stringify(table.events)) as TableEvent[]);
     expect(replayed).toEqual(table.state);
     const report = await verifyReveal(JSON.parse(JSON.stringify(revealFile(table.state))));

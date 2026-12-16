@@ -110,6 +110,9 @@ export interface PlayerView {
   rebuyRequest: number | null;
   rebuyUntil: number | null;
   lastBuyIn: number | null;
+  /** Hands won and rebuys at this table (stage D3); a server before it sends neither. */
+  wins?: number;
+  rebuys?: number;
 }
 
 export interface TableConfigView {

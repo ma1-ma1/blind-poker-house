@@ -150,6 +150,10 @@ export interface TablePlayer {
   rebuyUntil: number | null;
   /** Rebuy approved during a hand he folded: added when the hand ends. */
   pending: number;
+  /** Hands in which he got chips from a pot (an uncalled bet coming back is not a win). */
+  wins: number;
+  /** Rebuys at this table; the first buy-in is not one. */
+  rebuys: number;
 }
 
 const newPlayer = (playerId: string, nick: string): TablePlayer => ({
@@ -166,6 +170,8 @@ const newPlayer = (playerId: string, nick: string): TablePlayer => ({
   rebuyRequest: null,
   rebuyUntil: null,
   pending: 0,
+  wins: 0,
+  rebuys: 0,
 });
 
 export type AttemptPhase = 'commit' | 'reveal';
@@ -1214,6 +1220,7 @@ export function apply(state: TableState, event: TableEvent): TableState {
       if (inHand) buyer.pending += event.amount;
       else buyer.stack += event.amount;
       buyer.buyIns += event.amount;
+      buyer.rebuys += 1;
       buyer.lastBuyIn = event.amount;
       buyer.rebuyRequest = null;
       buyer.rebuyUntil = null;
@@ -1404,6 +1411,12 @@ function afterHandStep(next: TableState, at: number, before: HandState['phase'] 
   }
   hand.turnDeadline = null;
   hand.timeBought = null;
+  // A won hand for everyone who got chips from a pot, once a hand.
+  const winners = new Set((hs.result?.pots ?? []).flatMap((pot) => pot.shares.filter((share) => share.amount > 0).map((share) => share.seat)));
+  for (const seat of winners) {
+    const owner = playerAt(next, seat);
+    if (owner !== undefined) owner.wins += 1;
+  }
   for (const seat of hand.state.seats) {
     const owner = playerAt(next, seat.seat);
     if (owner === undefined) continue;
@@ -1519,6 +1532,9 @@ export interface PlayerView {
   rebuyRequest: number | null;
   rebuyUntil: number | null;
   lastBuyIn: number | null;
+  /** Hands won (got chips from a pot) and rebuys at this table (stage D3). */
+  wins: number;
+  rebuys: number;
 }
 
 export interface TableView {
@@ -1573,6 +1589,8 @@ export function viewFor(state: TableState, playerId: string, connected: Readonly
     rebuyRequest: player.rebuyRequest,
     rebuyUntil: player.rebuyUntil,
     lastBuyIn: player.lastBuyIn,
+    wins: player.wins,
+    rebuys: player.rebuys,
   }));
   const votes: Record<string, number> = {};
   for (const candidate of Object.values(state.votes)) votes[candidate] = (votes[candidate] ?? 0) + 1;
