@@ -65,6 +65,22 @@ describe('a setting changed during the key exchange', () => {
 });
 
 describe('numbers no table can deal with', () => {
+  it('the limits are the ones decided on 16.12.2026: a million chips at a time, an hour of waiting', () => {
+    expect(MAX_CHIPS).toBe(1_000_000);
+    expect(MAX_WAIT_MS).toBe(3_600_000);
+  });
+
+  it('a journal written under the wider limits replays as before: the limits are for new commands only', () => {
+    const table = threeSeated();
+    const old: TableEvent[] = [
+      ...table.events,
+      { type: 'config-changed', at: table.now, by: 'host', changes: { buyIn: 50_000_000, turnMs: 7_200_000, timeBank: { ms: 7_200_000, price: 5_000_000 } } },
+    ];
+    const state = replayTable(old);
+    expect(state.config).toMatchObject({ buyIn: 50_000_000, turnMs: 7_200_000, timeBank: { ms: 7_200_000, price: 5_000_000 } });
+    expect(state.players.map((p) => p.stack)).toEqual(table.state.players.map((p) => p.stack));
+  });
+
   const refused = (table: Harness, changes: TableSettings): void => {
     expect(table.attempt({ type: 'set-config', playerId: 'host', changes }), JSON.stringify(changes)).toMatchObject({ ok: false, error: { code: 'bad-config' } });
   };

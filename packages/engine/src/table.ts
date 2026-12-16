@@ -61,12 +61,13 @@ export const EMPTY_ATTEMPTS_TO_PAUSE = 3;
 export const TIMEOUTS_TO_AWAY = 2;
 export const NICK_MAX = 20;
 /**
- * No buy-in, rebuy, blind, bomb or price is larger than this: far beyond any game, and near enough for every sum and
- * every share of a pot to stay an exact whole number. Larger ones made the deal throw after the journal was written.
+ * No buy-in, rebuy, blind, bomb or price is larger than this at a time (decided 16.12.2026: a million): beyond any
+ * game here, it stops a slip of a few zeros, and every sum and every share of a pot stays an exact whole number.
+ * Numbers without a limit made the deal throw after the journal was written.
  */
-export const MAX_CHIPS = 1_000_000_000;
-/** No wait the host sets is longer than a day: a timer cannot be set much further ahead. */
-export const MAX_WAIT_MS = 86_400_000;
+export const MAX_CHIPS = 1_000_000;
+/** No wait the host sets is longer than an hour (decided 16.12.2026): a slip must not hold the table for a day. */
+export const MAX_WAIT_MS = 3_600_000;
 
 const HEX_32 = /^[0-9a-f]{64}$/;
 
@@ -545,12 +546,12 @@ export function validateConfig(config: TableConfig): void {
   if (typeof config.runItTwice !== 'boolean') throw new RangeError('run it twice is on or off');
   const { timeBank } = config;
   if (typeof timeBank !== 'object' || timeBank === null || !isAmount(timeBank.price) || !isChips(timeBank.ms) || timeBank.ms > MAX_WAIT_MS) {
-    throw new RangeError('more time is a whole number of ms, a day at most, for a whole number of chips');
+    throw new RangeError('more time is a whole number of ms, an hour at most, for a whole number of chips');
   }
   for (const key of ['keyWindowMs', 'turnMs', 'pauseMs', 'choiceMs', 'discardMs', 'runItTwiceMs', 'rebuyMs', 'idleMs', 'runoutStepMs', 'rabbitMs'] as const) {
     if (!Number.isSafeInteger(config[key]) || config[key] < 0) throw new RangeError(`${key} must be a whole number of ms`);
     // The idle time is the server's, not the host's: the server keeps its timer within what a timer can take.
-    if (key !== 'idleMs' && config[key] > MAX_WAIT_MS) throw new RangeError(`${key} is a day at most`);
+    if (key !== 'idleMs' && config[key] > MAX_WAIT_MS) throw new RangeError(`${key} is an hour at most`);
   }
   if (typeof config.pauseByHand !== 'boolean') throw new RangeError('the pause by hand is on or off');
   if (typeof config.rabbit !== 'boolean') throw new RangeError('rabbit hunting is on or off');
