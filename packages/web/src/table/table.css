@@ -311,36 +311,6 @@ html.table-page body {
   background: var(--btn);
 }
 
-.games {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.25rem 1rem;
-  margin: 0;
-  padding: 0.5rem 0.75rem 0.75rem;
-  border: 1px solid var(--line);
-  border-radius: 12px;
-  color: var(--muted);
-}
-
-.check {
-  display: flex !important;
-  gap: 0.5rem;
-  align-items: center;
-  min-height: 44px;
-  color: var(--btn-text) !important;
-  font-weight: 700;
-}
-
-.check input {
-  width: 1.25rem !important;
-  min-height: 0 !important;
-  accent-color: var(--brass);
-}
-
-.check-tall {
-  align-self: end;
-}
-
 /* ------------------------------------------------------------------ room */
 
 .room {
@@ -2333,24 +2303,34 @@ html.table-page body {
   gap: 8px;
 }
 
-.settings-grid {
+/* The host's settings: the front door's sheet (door.css), in groups. */
+.settings.sheet-form {
+  gap: 1.5rem;
+}
+
+.settings.sheet-form h3 {
+  font-size: 20px;
+  letter-spacing: -0.01em;
+}
+
+/* Five groups: their names over the fields' own, white and larger. */
+.settings .door-group > legend {
+  margin-bottom: 0.625rem;
+  color: var(--white);
+  font-size: 16px;
+  font-weight: 800;
+}
+
+.settings-go {
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-template-columns: minmax(0, 1fr) minmax(0, 2fr);
   gap: 8px;
 }
 
-.settings-grid label,
-.settings-row label {
-  display: grid;
-  gap: 4px;
-  font-size: 12px;
-  font-weight: 700;
-  color: var(--muted);
-}
-
-.settings-row {
-  display: grid;
-  gap: 8px;
+.settings-go .btn {
+  min-height: 52px;
+  border-radius: 14px;
+  font-size: 16px;
 }
 
 /* The log, one hand at a time: arrows either side of the hand's title, as PokerNow pages its hand history. */

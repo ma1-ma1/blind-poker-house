@@ -638,6 +638,49 @@ export function settingsForm(config: TableConfigView): SettingsForm {
   };
 }
 
+/** The number fields of the host's settings. */
+export type SettingsNumber =
+  | 'smallBlind'
+  | 'bigBlind'
+  | 'buyIn'
+  | 'turnSeconds'
+  | 'pauseSeconds'
+  | 'timeSeconds'
+  | 'timePrice'
+  | 'bombBigBlinds'
+  | 'bombChance';
+
+/** What the host has typed into the number fields, where it is not yet the number in the form (an emptied field). */
+export type SettingsTexts = Partial<Record<SettingsNumber, string>>;
+
+/**
+ * A number typed into the host's settings: only its digits count («1 000», «30 с»). An emptied field stays empty, so the
+ * new number can be typed into it, and keeps the number it had until one is.
+ */
+export function typeSetting(form: SettingsForm, texts: SettingsTexts, key: SettingsNumber, typed: string): { form: SettingsForm; texts: SettingsTexts } {
+  const digits = typed.replace(/\D/g, '');
+  return { form: digits === '' ? form : { ...form, [key]: Number(digits) }, texts: { ...texts, [key]: digits } };
+}
+
+/** The settings can be saved with a game in them and no field left empty. */
+export function settingsSaveable(form: SettingsForm, texts: SettingsTexts): boolean {
+  return form.games.length > 0 && Object.values(texts).every((text) => text !== '');
+}
+
+/**
+ * What the sheet of the host's settings shows only when it means something: which game comes next, with more than one
+ * game; the bomb pot's fee, when a bomb pot can play (always in 4-2 and 5-2, or by chance); where the chance plays, with
+ * a chance; and the button the players will see to buy time.
+ */
+export function settingsParts(form: SettingsForm): { order: boolean; fee: boolean; chanceIn: boolean; timeButton: string } {
+  return {
+    order: form.games.length > 1,
+    fee: form.bombPot || form.bombChance > 0,
+    chanceIn: form.bombChance > 0,
+    timeButton: `+${form.timeSeconds} с за ${form.timePrice}`,
+  };
+}
+
 /** Only what the host changed, in the table's own terms. */
 export function settingsChanges(form: SettingsForm, config: TableConfigView): TableSettingsView {
   const changes: TableSettingsView = {};

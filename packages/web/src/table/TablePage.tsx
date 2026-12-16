@@ -23,6 +23,7 @@ import {
   clampRaise,
   discardPanel,
   errorText,
+  gameNote,
   gameTitle,
   canRabbit,
   compactSeats,
@@ -64,6 +65,8 @@ import {
   sessionKey,
   settingsChanges,
   settingsForm,
+  settingsParts,
+  settingsSaveable,
   showdownMarks,
   showPanel,
   statusLine,
@@ -73,6 +76,7 @@ import {
   timeBankButton,
   turnSecondsLeft,
   turnShare,
+  typeSetting,
   voteOptions,
   waitingForPlayers,
   type Prefs,
@@ -84,6 +88,8 @@ import {
   type SeatShowdown,
   type Session,
   type SettingsForm,
+  type SettingsNumber,
+  type SettingsTexts,
   type Spot,
   type ZoneKind,
   crowdedNames,
@@ -191,7 +197,7 @@ function LoginForm({ tableId, onSession }: { tableId: string; onSession: (sessio
           Блайнды {info.smallBlind}/{info.bigBlind}, закуп {info.buyIn}. За столом {info.players}.
         </p>
       )}
-      <form className="door-sheet" onSubmit={submit}>
+      <form className="door-sheet sheet-form" onSubmit={submit}>
         <div className="door-head">
           <h2>Стол {tableId}</h2>
           <p>Придумайте ник и пин-код. С ними же вы вернётесь с другого устройства.</p>
@@ -2374,121 +2380,203 @@ function HostSettings({ view, send }: { view: TableView; send: (message: ClientM
   // What is set now, with what waits for the next hand.
   const base = { ...view.config, ...view.configNext };
   const [form, setForm] = useState<SettingsForm>(() => settingsForm(base));
+  const [texts, setTexts] = useState<SettingsTexts>({});
   const changes = settingsChanges(form, base);
   const changed = Object.keys(changes).length > 0;
-  const number = (key: keyof SettingsForm) => (event: { target: { value: string } }) => setForm({ ...form, [key]: Number(event.target.value) });
+  const parts = settingsParts(form);
+  const field = (key: SettingsNumber) => ({
+    inputMode: 'numeric' as const,
+    value: texts[key] ?? String(form[key]),
+    onChange: (event: { target: { value: string } }) => {
+      const typed = typeSetting(form, texts, key, event.target.value);
+      setForm(typed.form);
+      setTexts(typed.texts);
+    },
+  });
+  const flag = (key: 'runItTwice' | 'rabbit' | 'straddle' | 'bombPot') => ({
+    type: 'checkbox' as const,
+    role: 'switch',
+    checked: form[key],
+    onChange: (event: { target: { checked: boolean } }) => setForm({ ...form, [key]: event.target.checked }),
+  });
+  const toggle = (game: string) =>
+    setForm({ ...form, games: ALL_GAMES.filter((one) => (one === game ? !form.games.includes(game) : form.games.includes(one))) });
+  const buyInBlinds = form.bigBlind > 0 ? inBigBlinds(form.buyIn, form.bigBlind) : '';
   return (
     <form
-      className="menu-block settings"
+      className="menu-block settings sheet-form"
       onSubmit={(event) => {
         event.preventDefault();
-        if (changed) send({ type: 'set-config', changes });
+        if (changed && settingsSaveable(form, texts)) send({ type: 'set-config', changes });
       }}
     >
       <h3>Настройки стола</h3>
-      <div className="settings-grid">
-        <label>
-          Малый блайнд
-          <input inputMode="numeric" value={form.smallBlind} onChange={number('smallBlind')} />
-        </label>
-        <label>
-          Большой блайнд
-          <input inputMode="numeric" value={form.bigBlind} onChange={number('bigBlind')} />
-        </label>
-        <label>
-          Закуп
-          <input inputMode="numeric" value={form.buyIn} onChange={number('buyIn')} />
-        </label>
-        <label>
-          Ход, секунд
-          <input inputMode="numeric" value={form.turnSeconds} onChange={number('turnSeconds')} />
-        </label>
-        <label>
-          Пауза, секунд
-          <input inputMode="numeric" value={form.pauseSeconds} onChange={number('pauseSeconds')} />
-        </label>
-        <label>
-          Доп. время, секунд
-          <input inputMode="numeric" value={form.timeSeconds} onChange={number('timeSeconds')} />
-        </label>
-        <label>
-          Цена доп. времени
-          <input inputMode="numeric" value={form.timePrice} onChange={number('timePrice')} />
-        </label>
-        <label>
-          Бомб-пот, больших блайндов
-          <input inputMode="numeric" value={form.bombBigBlinds} onChange={number('bombBigBlinds')} />
-        </label>
-        <label>
-          Случайный бомб-пот, %
-          <input inputMode="numeric" value={form.bombChance} onChange={number('bombChance')} />
-        </label>
-      </div>
-      {form.bombChance > 0 && (
-        <>
-          <div className="opt-title">Случайный бомб-пот — в каких играх</div>
-          <div className="opt-row opt-3">
-            {BOMB_CHANCE_CHOICES.map(([scope, words]) => (
-              <button
-                key={scope}
-                type="button"
-                className={`seg ${form.bombChanceIn === scope ? 'opt-on' : ''}`}
-                aria-pressed={form.bombChanceIn === scope}
-                onClick={() => setForm({ ...form, bombChanceIn: scope })}
-              >
-                {words}
-              </button>
-            ))}
+
+      <fieldset className="door-group">
+        <legend>Ставки</legend>
+        <div className="door-stakes">
+          <div className="door-field">
+            <span id="set-blinds">Блайнды</span>
+            <div className="door-blinds" role="group" aria-labelledby="set-blinds">
+              <input aria-label="Малый блайнд" {...field('smallBlind')} />
+              <span aria-hidden="true">/</span>
+              <input aria-label="Большой блайнд" {...field('bigBlind')} />
+            </div>
           </div>
-        </>
-      )}
-      <fieldset className="games">
-        <legend>Игры</legend>
-        {ALL_GAMES.map((game) => (
-          <label key={game} className="check">
-            <input
-              type="checkbox"
-              checked={form.games.includes(game)}
-              onChange={(event) =>
-                setForm({ ...form, games: ALL_GAMES.filter((one) => (one === game ? event.target.checked : form.games.includes(one))) })
-              }
-            />
-            {gameTitle(game)}
+          <label className="door-field">
+            <span>Закуп</span>
+            <div className="door-unit">
+              <input {...field('buyIn')} />
+              {buyInBlinds !== '' && <small>{buyInBlinds}</small>}
+            </div>
           </label>
-        ))}
+        </div>
       </fieldset>
-      <div className="settings-row">
-        <label>
-          Как выбирается игра
-          <select value={form.mode} onChange={(event) => setForm({ ...form, mode: event.target.value as SettingsForm['mode'] })}>
-            <option value="sequence">По очереди</option>
-            <option value="dealers-choice">Выбирает баттон</option>
-          </select>
+
+      <fieldset className="door-group">
+        <legend>Игры</legend>
+        <div className="door-chips">
+          {ALL_GAMES.map((game) => (
+            <button key={game} type="button" className="door-chip" aria-pressed={form.games.includes(game)} onClick={() => toggle(game)}>
+              <b>{gameTitle(game)}</b>
+              <small>{gameNote(game)}</small>
+            </button>
+          ))}
+        </div>
+        {parts.order && (
+          <div className="door-field door-order">
+            <span id="set-mode">Какая игра следующая</span>
+            <div className="door-seg" role="group" aria-labelledby="set-mode">
+              <button type="button" aria-pressed={form.mode === 'sequence'} onClick={() => setForm({ ...form, mode: 'sequence' })}>
+                По очереди
+              </button>
+              <button type="button" aria-pressed={form.mode === 'dealers-choice'} onClick={() => setForm({ ...form, mode: 'dealers-choice' })}>
+                Выбирает баттон
+              </button>
+            </div>
+          </div>
+        )}
+        {form.games.length === 0 && <p className="door-hint-line">Выберите хотя бы одну игру.</p>}
+      </fieldset>
+
+      <fieldset className="door-group">
+        <legend>Правила</legend>
+        <label className="door-switch">
+          <span>
+            <b>Run it twice</b>
+            <small>При олл-ине борд можно раздать дважды</small>
+          </span>
+          <input {...flag('runItTwice')} />
         </label>
-        <label className="check">
-          <input type="checkbox" checked={form.bombPot} onChange={(event) => setForm({ ...form, bombPot: event.target.checked })} />
-          4-2 и 5-2 всегда бомб-пот
+        <label className="door-switch">
+          <span>
+            <b>Rabbit hunting</b>
+            <small>После раздачи можно открыть карты, которые не вышли</small>
+          </span>
+          <input {...flag('rabbit')} />
         </label>
-        <label className="check">
-          <input type="checkbox" checked={form.runItTwice} onChange={(event) => setForm({ ...form, runItTwice: event.target.checked })} />
-          Run it twice
+        <label className="door-switch">
+          <span>
+            <b>Straddle</b>
+            <small>UTG ставит 2 BB вслепую. Каждый игрок включает его себе в меню: Мои действия</small>
+          </span>
+          <input {...flag('straddle')} />
         </label>
-        <label className="check">
-          <input type="checkbox" checked={form.rabbit} onChange={(event) => setForm({ ...form, rabbit: event.target.checked })} />
-          Rabbit hunting
+      </fieldset>
+
+      <fieldset className="door-group">
+        <legend>Бомб-пот</legend>
+        <label className="door-switch">
+          <span>
+            <b>4-2 и 5-2 всегда бомб-пот</b>
+            <small>Все вносят взнос, торги начинаются с флопа</small>
+          </span>
+          <input {...flag('bombPot')} />
         </label>
-        <label className="check">
-          <input type="checkbox" checked={form.straddle} onChange={(event) => setForm({ ...form, straddle: event.target.checked })} />
-          Straddle (UTG, 2 BB)
-        </label>
-      </div>
+        <div className="door-stakes">
+          <label className="door-field">
+            <span>Случайный бомб-пот</span>
+            <div className="door-unit">
+              <input {...field('bombChance')} />
+              <small>% раздач</small>
+            </div>
+          </label>
+          {parts.fee && (
+            <label className="door-field">
+              <span>Взнос</span>
+              <div className="door-unit">
+                <input {...field('bombBigBlinds')} />
+                <small>BB</small>
+              </div>
+            </label>
+          )}
+        </div>
+        {parts.chanceIn && (
+          <div className="door-field">
+            <span id="set-chance">Случайный — в каких играх</span>
+            <div className="door-seg door-seg-3" role="group" aria-labelledby="set-chance">
+              {BOMB_CHANCE_CHOICES.map(([scope, words]) => (
+                <button key={scope} type="button" aria-pressed={form.bombChanceIn === scope} onClick={() => setForm({ ...form, bombChanceIn: scope })}>
+                  {words}
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
+      </fieldset>
+
+      <fieldset className="door-group">
+        <legend>Время</legend>
+        <div className="door-stakes">
+          <label className="door-field">
+            <span>На ход</span>
+            <div className="door-unit">
+              <input {...field('turnSeconds')} />
+              <small>с</small>
+            </div>
+          </label>
+          <label className="door-field">
+            <span>Пауза после раздачи</span>
+            <div className="door-unit">
+              <input {...field('pauseSeconds')} />
+              <small>с</small>
+            </div>
+          </label>
+          <label className="door-field">
+            <span>Доп. время</span>
+            <div className="door-unit">
+              <input {...field('timeSeconds')} />
+              <small>с</small>
+            </div>
+          </label>
+          <label className="door-field">
+            <span>Цена доп. времени</span>
+            <div className="door-unit">
+              <input {...field('timePrice')} />
+              <small>фишек</small>
+            </div>
+          </label>
+        </div>
+        <p className="door-note-line">
+          Во время хода у игрока кнопка <b>{parts.timeButton}</b>
+        </p>
+      </fieldset>
+
       {view.configNext !== null && <p className="menu-note">Изменения вступят в силу со следующей раздачи.</p>}
-      <div className="panel-row">
-        <button className="btn btn-main" type="submit" disabled={!changed || form.games.length === 0}>
-          Сохранить
-        </button>
-        <button className="btn btn-quiet" type="button" disabled={!changed} onClick={() => setForm(settingsForm(base))}>
+      <div className="settings-go">
+        <button
+          className="btn btn-quiet"
+          type="button"
+          disabled={!changed && Object.keys(texts).length === 0}
+          onClick={() => {
+            setForm(settingsForm(base));
+            setTexts({});
+          }}
+        >
           Как было
+        </button>
+        <button className="btn btn-main" type="submit" disabled={!changed || !settingsSaveable(form, texts)}>
+          Сохранить
         </button>
       </div>
     </form>

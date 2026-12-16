@@ -72,7 +72,7 @@ export function HomePage() {
         </a>
       </section>
 
-      <form className="door-sheet" onSubmit={submit}>
+      <form className="door-sheet sheet-form" onSubmit={submit}>
         <div className="door-head">
           <h2>Открыть стол</h2>
           <p>Вы будете хостом: сажаете игроков и меняете настройки по ходу игры.</p>

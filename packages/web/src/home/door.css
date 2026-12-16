@@ -1,7 +1,7 @@
 /*
  * The front door — the home page and a table's door. A piece of the table itself (black rail, green felt, blind 110,
  * a board of cards v2) is the one loud thing; the form is the table's own sheet, quiet: the same fields, buttons and
- * brass as the menus at the table.
+ * brass as the menus at the table. The host's settings at the table are the same sheet (.sheet-form inside .room).
  */
 
 .door-home,
@@ -172,7 +172,7 @@
   gap: 0.75rem;
 }
 
-.door .door-field {
+:is(.door, .room) .door-field {
   display: grid;
   gap: 0.375rem;
   min-width: 0;
@@ -181,7 +181,7 @@
   font-weight: 700;
 }
 
-.door .door-sheet input:not([type='checkbox']) {
+:is(.door, .room) .sheet-form input:not([type='checkbox']) {
   width: 100%;
   min-width: 0;
   height: 52px;
@@ -196,7 +196,7 @@
   transition: border-color 0.15s;
 }
 
-.door .door-sheet input:not([type='checkbox']):focus {
+:is(.door, .room) .sheet-form input:not([type='checkbox']):focus {
   border-color: var(--brass);
   outline: 0;
 }
@@ -217,14 +217,14 @@
   border-color: var(--brass);
 }
 
-.door .door-sheet .door-blinds input {
+:is(.door, .room) .sheet-form .door-blinds input {
   height: 50px;
   border: 0;
   background: transparent;
   text-align: center;
 }
 
-.door .door-sheet .door-blinds input:focus-visible {
+:is(.door, .room) .sheet-form .door-blinds input:focus-visible {
   outline: 0;
 }
 
@@ -249,13 +249,13 @@
   pointer-events: none;
 }
 
-.door .door-sheet .door-unit input {
+:is(.door, .room) .sheet-form .door-unit input {
   padding-right: 4.25rem;
 }
 
 /* --------------------------------------------------------------- games */
 
-.door-games legend {
+.door-group > legend {
   margin-bottom: 0.375rem;
   padding: 0;
   color: var(--muted);
@@ -269,7 +269,7 @@
   gap: 0.5rem;
 }
 
-.door .door-chip {
+:is(.door, .room) .door-chip {
   position: relative;
   display: grid;
   align-content: center;
@@ -312,7 +312,7 @@
   border-radius: 50%;
 }
 
-.door .door-chip[aria-pressed='true'] {
+:is(.door, .room) .door-chip[aria-pressed='true'] {
   border-color: var(--brass);
   background: rgba(244, 197, 66, 0.1);
 }
@@ -338,7 +338,7 @@
   background: #0e0f12;
 }
 
-.door .door-seg button {
+:is(.door, .room) .door-seg button {
   min-height: 44px;
   border: 0;
   border-radius: 10px;
@@ -348,9 +348,26 @@
   font-weight: 700;
 }
 
-.door .door-seg button[aria-pressed='true'] {
+:is(.door, .room) .door-seg button[aria-pressed='true'] {
   background: var(--brass);
   color: var(--ink);
+  font-weight: 800;
+}
+
+/* Three choices in a row (where the random bomb pot plays, in the host's settings). */
+.door-seg-3 {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
+.door-note-line {
+  margin: 0;
+  color: var(--muted);
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.door-note-line b {
+  color: var(--btn-text);
   font-weight: 800;
 }
 
@@ -362,7 +379,7 @@
 
 /* -------------------------------------------------------------- switch */
 
-.door .door-switch {
+:is(.door, .room) .door-switch {
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -392,7 +409,7 @@
   font-weight: 600;
 }
 
-.door .door-switch input {
+:is(.door, .room) .door-switch input {
   appearance: none;
   position: relative;
   flex: none;
@@ -418,7 +435,7 @@
   transition: transform 0.18s;
 }
 
-.door .door-switch input:checked {
+:is(.door, .room) .door-switch input:checked {
   background: var(--brass);
 }
 
@@ -431,7 +448,7 @@
   outline-offset: 2px;
 }
 
-.door .door-go {
+:is(.door, .room) .door-go {
   width: 100%;
   min-height: 56px;
   border-radius: 16px;
