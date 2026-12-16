@@ -127,7 +127,8 @@ export interface TableConfigView {
   turnMs: number;
   pauseMs: number;
   schedule: { mode: 'sequence' | 'dealers-choice'; games: readonly string[]; change: { every: 'hand' } | { every: 'round' } | { every: 'hands'; count: number } };
-  bombPot: { enabled: boolean; bigBlinds: number };
+  /** chance: the random bomb pot in percent (stage D5); older servers did not send it. */
+  bombPot: { enabled: boolean; bigBlinds: number; chance?: number };
   runItTwice: boolean;
   choiceMs: number;
   discardMs: number;

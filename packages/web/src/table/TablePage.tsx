@@ -2362,6 +2362,10 @@ function HostSettings({ view, send }: { view: TableView; send: (message: ClientM
           Бомб-пот, больших блайндов
           <input inputMode="numeric" value={form.bombBigBlinds} onChange={number('bombBigBlinds')} />
         </label>
+        <label>
+          Случайный бомб-пот, %
+          <input inputMode="numeric" value={form.bombChance} onChange={number('bombChance')} />
+        </label>
       </div>
       <fieldset className="games">
         <legend>Игры</legend>
@@ -2388,7 +2392,7 @@ function HostSettings({ view, send }: { view: TableView; send: (message: ClientM
         </label>
         <label className="check">
           <input type="checkbox" checked={form.bombPot} onChange={(event) => setForm({ ...form, bombPot: event.target.checked })} />
-          Бомб-пот в 4-2 и 5-2
+          4-2 и 5-2 всегда бомб-пот
         </label>
         <label className="check">
           <input type="checkbox" checked={form.runItTwice} onChange={(event) => setForm({ ...form, runItTwice: event.target.checked })} />

@@ -1,6 +1,6 @@
 /** Stage D5 on the screen: rabbit hunting (later the random bomb pot and the straddle). */
 import { describe, expect, it } from 'vitest';
-import { canRabbit, logText, rabbitRows, rabbitWords, replaySteps, settingsChanges, settingsForm } from '../src/table/state.js';
+import { canRabbit, headerTitle, logText, rabbitRows, rabbitWords, replaySteps, settingsChanges, settingsForm } from '../src/table/state.js';
 import type { LogEntryView } from '../src/table/types.js';
 import { done, hand, view } from './fixtures.js';
 
@@ -69,5 +69,48 @@ describe('rabbit hunting on the screen', () => {
     expect(settingsChanges({ ...form, rabbit: false }, config)).toEqual({ rabbit: false });
     // An older server sends nothing: off.
     expect(settingsForm({ ...config, rabbit: undefined }).rabbit).toBe(false);
+  });
+});
+
+describe('the random bomb pot on the screen', () => {
+  it('the host sets the percent; only a change is sent, with the rest of the bomb pot', () => {
+    const config = view().config;
+    const form = settingsForm(config);
+    expect(form.bombChance).toBe(0);
+    expect(settingsChanges(form, config)).toEqual({});
+    expect(settingsChanges({ ...form, bombChance: 25 }, config)).toEqual({ bombPot: { enabled: true, bigBlinds: 3, chance: 25 } });
+    const on = { ...config, bombPot: { enabled: false, bigBlinds: 3, chance: 25 } };
+    expect(settingsForm(on).bombChance).toBe(25);
+    expect(settingsChanges({ ...settingsForm(on), bombChance: 0 }, on)).toEqual({ bombPot: { enabled: false, bigBlinds: 3, chance: 0 } });
+    // An older table: the bomb pot as it was, no chance field.
+    expect(settingsChanges({ ...form, bombBigBlinds: 4 }, config)).toEqual({ bombPot: { enabled: true, bigBlinds: 4 } });
+  });
+
+  it('"дальше …" promises a bomb pot only when it is certain', () => {
+    const next = (bombPot: { enabled: boolean; bigBlinds: number; chance?: number }, games = ['texas', 'omaha-4']) =>
+      headerTitle(view({ config: { ...view().config, bombPot, schedule: { mode: 'sequence', games, change: { every: 'hand' } } } })).next;
+    expect(next({ enabled: true, bigBlinds: 3, chance: 30 })).toBe('дальше Omaha 4');
+    expect(next({ enabled: true, bigBlinds: 3, chance: 100 })).toBe('дальше Omaha 4 · Bomb Pot');
+    expect(next({ enabled: true, bigBlinds: 3, chance: 30 }, ['texas', 'omaha-4-double'])).toBe('дальше 4-2 · Bomb Pot');
+    expect(next({ enabled: false, bigBlinds: 3, chance: 30 }, ['texas', 'omaha-4-double'])).toBe('дальше 4-2');
+  });
+
+  it('a random bomb pot in a one-board game: the icon in the header, the antes in the replayer', () => {
+    const bomb = view({ hand: hand({ bombPot: 6, boards: [['Kd', 'Kh', '7c']], street: 'flop' }) });
+    expect(headerTitle(bomb)).toMatchObject({ game: 'Texas', bomb: 6, double: false });
+    const entry: LogEntryView = {
+      kind: 'hand', handNo: 5, variant: 'texas', button: 1, at: 0,
+      players: [{ seat: 1, nick: 'Аня', stack: 200 }, { seat: 4, nick: 'Боб', stack: 200 }],
+      actions: [
+        { street: 'preflop', seat: 1, type: 'ante', amount: 6, to: 6, allIn: false },
+        { street: 'preflop', seat: 4, type: 'ante', amount: 6, to: 6, allIn: false },
+        { street: 'flop', seat: 1, type: 'bet', amount: 10, to: 10, allIn: false },
+        { street: 'flop', seat: 4, type: 'fold', amount: 0, to: 0, allIn: false },
+      ],
+      boards: [['Kd', 'Kh', '7c']], secondRun: null,
+      pots: [{ amount: 12, winners: [1], results: [[1]] }], hands: [], net: [], dead: 0, serverCommitment: 'f'.repeat(64),
+    };
+    expect(logText(entry).title).toBe('Раздача 5: Texas · Bomb Pot');
+    expect(replaySteps(entry as never, view())[0]?.label).toBe('Bomb Pot 6');
   });
 });

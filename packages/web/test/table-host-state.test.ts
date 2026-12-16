@@ -115,7 +115,7 @@ describe('the host', () => {
     const form = settingsForm(view().config);
     expect(form).toEqual({
       smallBlind: 1, bigBlind: 2, buyIn: 200, turnSeconds: 25, pauseSeconds: 6, timeSeconds: 20, timePrice: 10,
-      bombPot: true, bombBigBlinds: 3, games: ['texas', 'omaha-4'], mode: 'sequence', runItTwice: true, rabbit: false,
+      bombPot: true, bombBigBlinds: 3, games: ['texas', 'omaha-4'], mode: 'sequence', runItTwice: true, rabbit: false, bombChance: 0,
     });
     expect(settingsChanges(form, view().config)).toEqual({});
     expect(settingsChanges({ ...form, smallBlind: 2, bigBlind: 4, turnSeconds: 30, timePrice: 20, games: ['omaha-4'] }, view().config)).toEqual({

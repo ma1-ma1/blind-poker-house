@@ -572,6 +572,8 @@ export interface SettingsForm {
   timePrice: number;
   bombPot: boolean;
   bombBigBlinds: number;
+  /** The random bomb pot, in percent (stage D5). */
+  bombChance: number;
   games: string[];
   mode: 'sequence' | 'dealers-choice';
   runItTwice: boolean;
@@ -590,6 +592,7 @@ export function settingsForm(config: TableConfigView): SettingsForm {
     timePrice: config.timeBank.price,
     bombPot: config.bombPot.enabled,
     bombBigBlinds: config.bombPot.bigBlinds,
+    bombChance: config.bombPot.chance ?? 0,
     games: [...config.schedule.games],
     mode: config.schedule.mode,
     runItTwice: config.runItTwice,
@@ -608,8 +611,9 @@ export function settingsChanges(form: SettingsForm, config: TableConfigView): Ta
   if (form.timeSeconds * 1000 !== config.timeBank.ms || form.timePrice !== config.timeBank.price) {
     changes.timeBank = { ms: form.timeSeconds * 1000, price: form.timePrice };
   }
-  if (form.bombPot !== config.bombPot.enabled || form.bombBigBlinds !== config.bombPot.bigBlinds) {
-    changes.bombPot = { enabled: form.bombPot, bigBlinds: form.bombBigBlinds };
+  const chance = config.bombPot.chance ?? 0;
+  if (form.bombPot !== config.bombPot.enabled || form.bombBigBlinds !== config.bombPot.bigBlinds || form.bombChance !== chance) {
+    changes.bombPot = { enabled: form.bombPot, bigBlinds: form.bombBigBlinds, ...(form.bombChance !== 0 || chance !== 0 ? { chance: form.bombChance } : {}) };
   }
   const sameGames = form.games.length === config.schedule.games.length && form.games.every((game, k) => game === config.schedule.games[k]);
   if (!sameGames || form.mode !== config.schedule.mode) {
@@ -770,7 +774,9 @@ export function logText(entry: LogEntryView): { title: string | null; lines: str
   if (entry.dead > 0) lines.push(`За время в банк: ${entry.dead}`);
   if (entry.rabbit != null) lines.push(`Rabbit (${nick(entry.rabbit.seat)}): ${rabbitWords(entry.boards, entry.rabbit.boards)}`);
   lines.push(`Обязательство сервера: ${entry.serverCommitment}`);
-  return { title: `Раздача ${entry.handNo}: ${gameTitle(entry.variant)}`, lines };
+  // A bomb pot, by the rule of the game or by the draw (stage D5): the antes tell.
+  const bomb = entry.actions.some((action) => action.type === 'ante') ? ' · Bomb Pot' : '';
+  return { title: `Раздача ${entry.handNo}: ${gameTitle(entry.variant)}${bomb}`, lines };
 }
 
 // ---------------------------------------------------------------------------
@@ -895,8 +901,9 @@ export function headerTitle(view: TableView): HeaderTitle {
 
 function nextGame(view: TableView): string | null {
   const { schedule, bombPot } = view.config;
-  const name = (variant: string): string =>
-    `дальше ${gameTitle(variant)}${bombPot.enabled && variant.endsWith('-double') ? ' · Bomb Pot' : ''}`;
+  // A bomb pot is promised only when it is certain: 4-2 and 5-2 always, or a chance of 100 (stage D5).
+  const certain = (variant: string): boolean => (bombPot.enabled && variant.endsWith('-double')) || (bombPot.chance ?? 0) >= 100;
+  const name = (variant: string): string => `дальше ${gameTitle(variant)}${certain(variant) ? ' · Bomb Pot' : ''}`;
   const hand = view.hand;
   if (view.closed !== null || view.choosing !== null) return null;
   if (hand !== null && hand.phase === 'complete' && view.attempt !== null) return name(view.attempt.variant);
