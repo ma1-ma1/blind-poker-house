@@ -64,3 +64,24 @@ describe('the last ten seconds', () => {
     expect(isUrgent(null)).toBe(false);
   });
 });
+
+describe('Leave seat', () => {
+  it('goes now between hands; during a hand I am dealt into (folded too) or a deal set up with me, it waits', async () => {
+    const { canLeaveSeat } = await import('../src/table/state.js');
+    const { hand, done, view } = await import('./fixtures.js');
+    expect(canLeaveSeat(view({ hand: null }))).toBe(true);
+    expect(canLeaveSeat(view({ hand: done() }))).toBe(true);
+    expect(canLeaveSeat(view())).toBe(false);
+    const folded = hand({ seats: hand().seats.map((s) => (s.seat === 1 ? { ...s, folded: true } : s)) });
+    expect(canLeaveSeat(view({ hand: folded }))).toBe(false);
+    // A hand I was not dealt into (I sat down during it, or I was away).
+    const without = hand({ seats: hand().seats.filter((s) => s.seat !== 1) });
+    expect(canLeaveSeat(view({ hand: without }))).toBe(true);
+    const attempt = { handNo: 4, attemptNo: 1, variant: 'texas', seats: [1, 4], serverCommitment: 'c', phase: 'commit' as const, deadline: 0, committed: [], commitments: null, revealed: [] };
+    expect(canLeaveSeat(view({ hand: done(), attempt }))).toBe(false);
+    expect(canLeaveSeat(view({ hand: done(), attempt: { ...attempt, seats: [4, 6] } }))).toBe(true);
+    // Not seated, or the table is closed: there is nothing to leave.
+    expect(canLeaveSeat(view({ hand: null }, 'nobody'))).toBe(false);
+    expect(canLeaveSeat(view({ hand: null, closed: { at: 1, reason: 'host' } }))).toBe(false);
+  });
+});

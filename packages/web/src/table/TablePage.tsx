@@ -78,6 +78,7 @@ import {
   raiseLabel,
   inBigBlinds,
   prefsText,
+  canLeaveSeat,
 } from './state';
 import type { KeyRing } from './protocol';
 import { playSound, unlockSound } from './sound';
@@ -364,6 +365,19 @@ function TableScreen({ tableId, session, onSignedOut }: { tableId: string; sessi
       connection.current?.send({ type: 'act', action: { type: 'run-it-twice', agree: auto } });
     }
   }, [view, prefs.rit]);
+  // Leave seat pressed during a hand: it goes to the table when I am no longer dealt in.
+  const [leaving, setLeaving] = useState(false);
+  const seatedNow = view?.you?.seat != null;
+  const leaveNow = view !== null && canLeaveSeat(view);
+  useEffect(() => {
+    if (!leaving) return;
+    if (!seatedNow) setLeaving(false);
+    else if (leaveNow) {
+      connection.current?.send({ type: 'leave-seat' });
+      setLeaving(false);
+    }
+  }, [leaving, seatedNow, leaveNow]);
+  const leave = () => (leaveNow ? send({ type: 'leave-seat' }) : setLeaving(!leaving));
   const canRebuyNow = view !== null && rebuyPanel(view, 0) !== null;
   const asked = view?.you?.rebuyRequest ?? null;
   useEffect(() => {
@@ -416,6 +430,7 @@ function TableScreen({ tableId, session, onSignedOut }: { tableId: string; sessi
         sound={prefs.sound}
         onSound={(sound) => setPref({ ...prefs, sound })}
       />
+      <LaptopRail view={view} send={send} menuOpen={sheet === 'menu'} onMenu={() => toggle('menu')} leaving={leaving} onLeave={leave} />
 
       {state !== null && LINK_TEXT[state.link] !== undefined && (
         <p className="banner" role="status">
@@ -463,7 +478,17 @@ function TableScreen({ tableId, session, onSignedOut }: { tableId: string; sessi
           )}
           {sheet === 'menu' && (
             <SheetBox title="Стол" kind="full" note={menuNote(view)} onClose={() => setSheet('none')}>
-              <TableMenu view={view} send={send} prefs={prefs} onPrefs={setPref} queued={queued} onQueue={setQueued} onLog={() => setSheet('log')} />
+              <TableMenu
+                view={view}
+                send={send}
+                prefs={prefs}
+                onPrefs={setPref}
+                queued={queued}
+                onQueue={setQueued}
+                onLog={() => setSheet('log')}
+                leaving={leaving}
+                onLeave={leave}
+              />
             </SheetBox>
           )}
           {sheet === 'log' && (
@@ -586,16 +611,12 @@ function Header({
 }) {
   const [soundOpen, setSoundOpen] = useState(false);
   const title = view === null ? null : headerTitle(view);
-  const you = view?.you ?? null;
   return (
     <header className="top">
       <div className="top-left">
-        <button className="rb rb-icon" type="button" aria-label="Меню стола" aria-expanded={menuOpen} onClick={onMenu}>
+        <button className="rb rb-icon only-phone" type="button" aria-label="Меню стола" aria-expanded={menuOpen} onClick={onMenu}>
           <Icon d="M4 7h16M4 12h16M4 17h16" />
         </button>
-        <a className="brand only-laptop" href="/">
-          Blind Poker House
-        </a>
       </div>
       <div className="top-title">
         <div className="top-game">{title?.title ?? 'Blind Poker House'}</div>
@@ -637,9 +658,65 @@ function Header({
           <Icon d="M8 7h11M8 12h11M8 17h11M4.5 7h.01M4.5 12h.01M4.5 17h.01" />
           Лог
         </button>
-        {you?.seat != null && view?.closed === null && <AwayButton away={you.away} send={send} className="only-laptop" />}
       </div>
     </header>
+  );
+}
+
+const RAIL_ICONS = {
+  menu: 'M4 7h16M4 12h16M4 17h16',
+  leave: 'M10 4H5v16h5M14 8l4 4-4 4M18 12H9',
+  away: 'M9 6v12M15 6v12',
+  back: 'M5 12l5-5M5 12l5 5M5 12h14',
+};
+
+/** The laptop's column at the top left, as at PokerNow: the table menu, Leave seat and Away, an icon over a word. */
+function LaptopRail({
+  view,
+  send,
+  menuOpen,
+  onMenu,
+  leaving,
+  onLeave,
+}: {
+  view: TableView | null;
+  send: Send;
+  menuOpen: boolean;
+  onMenu: () => void;
+  leaving: boolean;
+  onLeave: () => void;
+}) {
+  const you = view?.you ?? null;
+  const seated = you?.seat != null && view?.closed === null;
+  return (
+    <nav className="rail-left only-laptop" aria-label="Стол">
+      <button className="rail-btn" type="button" aria-expanded={menuOpen} onClick={onMenu}>
+        <Icon d={RAIL_ICONS.menu} />
+        <span>Меню</span>
+      </button>
+      {seated && (
+        <button
+          className={`rail-btn ${leaving ? 'rail-on' : ''}`}
+          type="button"
+          aria-pressed={leaving}
+          title={leaving ? 'Выйду из-за стола после раздачи; нажмите ещё раз, чтобы остаться' : 'Выйти из-за стола: место освободится, стек сохранится'}
+          onClick={onLeave}
+        >
+          <Icon d={RAIL_ICONS.leave} />
+          <span>{leaving ? 'После раздачи' : 'Leave seat'}</span>
+        </button>
+      )}
+      {seated && you !== null && (
+        <button
+          className={`rail-btn ${you.away ? 'rail-back' : ''}`}
+          type="button"
+          onClick={() => send(you.away ? { type: 'back' } : { type: 'away' })}
+        >
+          <Icon d={you.away ? RAIL_ICONS.back : RAIL_ICONS.away} />
+          <span>{you.away ? 'Вернуться' : 'Away'}</span>
+        </button>
+      )}
+    </nav>
   );
 }
 
@@ -1671,6 +1748,8 @@ function TableMenu({
   queued,
   onQueue,
   onLog,
+  leaving,
+  onLeave,
 }: {
   view: TableView;
   send: Send;
@@ -1679,6 +1758,8 @@ function TableMenu({
   queued: number | null;
   onQueue: (amount: number | null) => void;
   onLog: () => void;
+  leaving: boolean;
+  onLeave: () => void;
 }) {
   const [open, setOpen] = useState<MenuPart>(null);
   const you = view.you;
@@ -1700,11 +1781,9 @@ function TableMenu({
             <button className={`mb ${open === 'rebuy' ? 'mb-on' : ''}`} type="button" onClick={() => flip('rebuy')}>
               Докуп
             </button>
-            {rebuy !== null && (
-              <button className="mb" type="button" onClick={() => send({ type: 'leave-seat' })}>
-                Leave seat
-              </button>
-            )}
+            <button className={`mb ${leaving ? 'mb-on' : ''}`} type="button" aria-pressed={leaving} onClick={onLeave}>
+              {leaving ? 'Leave seat после раздачи · отменить' : 'Leave seat'}
+            </button>
             <button className={`mb ${open === 'options' ? 'mb-on' : ''}`} type="button" onClick={() => flip('options')}>
               Сукно, колода, звук
             </button>

@@ -502,6 +502,18 @@ export function rebuyPanel(view: TableView, elapsedMs: number): RebuyPanel | nul
   };
 }
 
+/**
+ * Leave seat goes through now only when I am not dealt into anything: no hand in play with me in it (a fold still
+ * counts until the hand ends) and no deal being set up with me. Otherwise the screen keeps it until then.
+ */
+export function canLeaveSeat(view: TableView): boolean {
+  const seat = view.you?.seat ?? null;
+  if (seat === null || view.closed !== null) return false;
+  if (view.attempt !== null && view.attempt.seats.includes(seat)) return false;
+  const hand = view.hand;
+  return !(hand !== null && hand.phase !== 'complete' && hand.seats.some((entry) => entry.seat === seat));
+}
+
 /** For the host: who asks for chips. */
 export function rebuyRequests(view: TableView): Array<{ playerId: string; nick: string; amount: number }> {
   if (view.you?.host !== true) return [];

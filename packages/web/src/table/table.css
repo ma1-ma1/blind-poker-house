@@ -2279,6 +2279,56 @@ html.table-page body {
     display: inline-flex !important;
   }
 
+  .only-phone {
+    display: none !important;
+  }
+
+  /* The column at the top left: the table menu, Leave seat, Away (stage D3). */
+  .rail-left.only-laptop {
+    position: absolute;
+    z-index: 30;
+    top: calc(10px + env(safe-area-inset-top));
+    left: calc(16px + env(safe-area-inset-left));
+    display: flex !important;
+    flex-direction: column;
+    gap: 8px;
+  }
+
+  .rail-btn {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 3px;
+    width: 76px;
+    height: 58px;
+    padding: 0 4px;
+    border: 0;
+    border-radius: 12px;
+    background: var(--btn);
+    color: var(--btn-text);
+    font-size: 11px;
+    line-height: 13px;
+    font-weight: 700;
+    text-align: center;
+  }
+
+  .rail-btn .ic {
+    width: 22px;
+    height: 22px;
+  }
+
+  .rail-on {
+    outline: 2px solid var(--brass);
+    outline-offset: -2px;
+    color: var(--brass);
+  }
+
+  .rail-back {
+    background: var(--brass);
+    color: var(--on-brass, #131417);
+  }
+
   .room {
     grid-template-rows: 64px minmax(0, 1fr) 200px;
   }
