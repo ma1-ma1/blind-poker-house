@@ -77,6 +77,7 @@ export const DEFAULT_TIMING: Timing = {
 };
 
 export const PIN_TRIES = 5;
+const MAX_TIMER_MS = 2 ** 31 - 1;
 
 /** The quick reactions; at most one a second from a player. */
 export const REACTIONS = ['👍', '👏', '😂', '😮', '😢', '🔥'];
@@ -150,14 +151,16 @@ class TableRunner {
     const result = decide(this.state, command, now);
     if (!result.ok) return result;
     if (result.events.length === 0 && alongside === undefined) return result;
+    // Applied before it is written: an event the table cannot take must never reach the journal, or the table could
+    // not be replayed again. If apply throws, nothing has changed and the caller gets the error.
+    let next = this.state;
+    for (const event of result.events) next = apply(next, event);
     const firstSeq = this.state.seq + 1;
     this.hub.store.transaction(() => {
       this.hub.store.append(this.tableId, firstSeq, result.events);
       alongside?.();
     });
     const before = this.state.hand;
-    let next = this.state;
-    for (const event of result.events) next = apply(next, event);
     this.state = next;
     for (const event of result.events) {
       // The pin is the server's: the table keeps only the record of the reset.
@@ -234,7 +237,8 @@ class TableRunner {
     this.timer = null;
     const due = nextDue(this.state);
     if (due === null || this.hub.closed) return;
-    const delay = Math.max(0, due.at - this.hub.now());
+    // A timer takes 2^31 - 1 ms at most; one that fires early finds nothing due and is set again.
+    const delay = Math.min(MAX_TIMER_MS, Math.max(0, due.at - this.hub.now()));
     this.timer = setTimeout(() => this.fire(), delay);
   }
 
@@ -288,11 +292,18 @@ export class TableHub {
   /** Replays every table's journal; voids attempts a restart cut short; sets the timers. */
   restore(): void {
     for (const tableId of this.store.tableIds()) {
-      const runner = new TableRunner(this, replayTable(this.store.events(tableId)));
-      this.runners.set(tableId, runner);
-      runner.handle({ type: 'restart' });
-      runner.schedule();
-      runner.watchHost();
+      try {
+        const runner = new TableRunner(this, replayTable(this.store.events(tableId)));
+        this.runners.set(tableId, runner);
+        runner.handle({ type: 'restart' });
+        runner.schedule();
+        runner.watchHost();
+      } catch (error) {
+        // One table that cannot be replayed must not keep every other table down. Its journal stays in the database.
+        this.runners.get(tableId)?.stop();
+        this.runners.delete(tableId);
+        this.log(`table ${tableId}: could not be restored`, error);
+      }
     }
   }
 

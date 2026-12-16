@@ -260,8 +260,11 @@ export class ProgramClient {
     }
     if (me?.host === true && this.behaviour.approve === true) {
       for (const other of view.players) {
-        const id = `approve:${other.playerId}:${view.seq}`;
-        if (other.rebuyRequest !== null && !this.acted.has(id)) {
+        // Once a request: a view that was on its way when the approval went still shows the request.
+        const id = `approve:${other.playerId}`;
+        if (other.rebuyRequest === null) {
+          this.acted.delete(id);
+        } else if (!this.acted.has(id)) {
           this.acted.add(id);
           this.send({ type: 'approve-rebuy', playerId: other.playerId });
         }
