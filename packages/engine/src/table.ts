@@ -400,6 +400,8 @@ export type TableEvent =
   /** A player's straddle switch (stage D5). */
   | { type: 'straddle-set'; at: number; playerId: string; on: boolean }
   | { type: 'close-requested'; at: number; by: string }
+  /** The server came back after a restart: whatever was on a clock gets its time again (stage 9). */
+  | { type: 'restarted'; at: number }
   | { type: 'table-closed'; at: number; reason: 'host' | 'idle' }
   | { type: 'chat'; at: number; playerId: string; text: string };
 
@@ -759,8 +761,16 @@ export function decide(state: TableState, command: TableCommand, now: number): D
       return decideStartAttempt(state, command.serverSecret, now);
     case 'tick':
       return decideTick(state, now);
-    case 'restart':
-      return state.attempt === null ? ok() : ok({ type: 'attempt-voided', at: now, reason: 'restart', away: [] });
+    case 'restart': {
+      // The server was away for nobody knows how long. An attempt to deal is voided; a turn, a discard, an answer, a
+      // choice of the game or a window to buy chips that ran out meanwhile would cost a player his hand for the
+      // server's own absence, so each of them gets its time again. A table with nothing on a clock is left as it is.
+      const events: TableEvent[] = [];
+      if (state.attempt !== null) events.push({ type: 'attempt-voided', at: now, reason: 'restart', away: [] });
+      const onClock = state.attempt !== null || handInPlay(state) || state.choosing !== null || state.players.some((player) => player.rebuyUntil !== null);
+      if (onClock) events.push({ type: 'restarted', at: now });
+      return ok(...events);
+    }
     default:
       return fail('bad-command', 'unknown command');
   }
@@ -1382,6 +1392,22 @@ export function apply(state: TableState, event: TableEvent): TableState {
     case 'close-requested':
       next.closing = true;
       break;
+    case 'restarted': {
+      const { config } = next;
+      const hand = next.hand;
+      // Never less time than was left: time bought before the restart stays bought.
+      if (hand !== null && hand.turnDeadline !== null) {
+        const window = hand.state.phase === 'discard' ? config.discardMs : hand.state.phase === 'run-it-twice' ? config.runItTwiceMs : config.turnMs;
+        hand.turnDeadline = Math.max(hand.turnDeadline, event.at + window);
+      }
+      if (next.choosing !== null) next.choosing.deadline = Math.max(next.choosing.deadline, event.at + config.choiceMs);
+      for (const waiting of next.players) {
+        if (waiting.rebuyUntil !== null) waiting.rebuyUntil = Math.max(waiting.rebuyUntil, event.at + config.rebuyMs);
+      }
+      // The players need a moment to come back before the next deal.
+      next.nextAttemptAt = Math.max(next.nextAttemptAt, event.at + config.pauseMs);
+      break;
+    }
     case 'table-closed':
       next.closed = { at: event.at, reason: event.reason };
       next.closing = false;

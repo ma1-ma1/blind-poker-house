@@ -57,7 +57,12 @@ describe('V4: the server restarts', () => {
     servers.splice(servers.indexOf(first), 1);
     const second = await start(dbPath);
     const restored = must(second.app.tables.stateOf(tableId));
-    expect(restored).toEqual(stateBefore);
+    // The same table, with the turn's clock started again for the player to act.
+    expect(second.app.tables.journal(tableId).at(-1)).toMatchObject({ type: 'restarted' });
+    expect(restored.hand?.state).toEqual(stateBefore.hand?.state);
+    expect(restored.players).toEqual(stateBefore.players);
+    expect(restored.hands).toEqual(stateBefore.hands);
+    expect(restored.hand?.turnDeadline).toBeGreaterThanOrEqual(stateBefore.hand?.turnDeadline as number);
     expect(replayTable(second.app.tables.journal(tableId))).toEqual(restored);
 
     await reconnect(clients, second.base);
@@ -78,6 +83,49 @@ describe('V4: the server restarts', () => {
     for (const client of clients) client.behaviour.act = false;
     const report = await verifyReveal(JSON.parse(JSON.stringify(revealFile(state))));
     expect(report.hands.filter((hand) => !hand.ok)).toEqual([]);
+  });
+
+  it('for longer than a turn: nobody is folded for the time the server was away', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'bph-restart-'));
+    dirs.push(dir);
+    const dbPath = join(dir, 'bph.db');
+    const timing = { keyWindowMs: 500, turnMs: 25_000, pauseMs: 0, runoutStepMs: 0 };
+    const first = await startServer({ dbPath, timing });
+    servers.push(first);
+    const { tableId, clients } = await openTable(first.base, { nick: 'Alice', pin: '1111', seat: 1, buyIn: 5000 }, [
+      { nick: 'Bob', pin: '2222', seat: 4, buyIn: 5000 },
+      { nick: 'Cat', pin: '3333', seat: 6, buyIn: 5000 },
+    ]);
+    const facingBlinds = (view: { hand: { phase: string; toAct: number | null; street: string } | null }): boolean =>
+      view.hand !== null && view.hand.phase === 'betting' && view.hand.toAct !== null && view.hand.street === 'preflop';
+    for (const client of clients) client.behaviour.stopAt = facingBlinds;
+    const host = clients[0] as ProgramClient;
+    const before = await host.waitFor(facingBlinds, 'a player to act', 30_000);
+    const toAct = before.hand?.toAct as number;
+    const handNo = before.hand?.handNo as number;
+
+    await first.app.close();
+    servers.splice(servers.indexOf(first), 1);
+    // The server is back two minutes later: the turn of 25 seconds ran out long ago.
+    const later = (): number => Date.now() + 120_000;
+    const second = await startServer({ dbPath, timing, now: later });
+    servers.push(second);
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    const restored = must(second.app.tables.stateOf(tableId));
+    expect(second.app.tables.journal(tableId).filter((event) => event.type === 'acted' && event.timeout === true)).toEqual([]);
+    expect(restored.hand?.state.toAct).toBe(toAct);
+    expect(restored.hand?.state.seats.every((seat) => !seat.folded)).toBe(true);
+    expect(restored.players.every((player) => player.timeouts === 0 && !player.away)).toBe(true);
+    expect((restored.hand?.turnDeadline as number) - later()).toBeGreaterThan(20_000);
+
+    // The players come back and play the hand out.
+    await reconnect(clients, second.base);
+    for (const client of clients) {
+      client.behaviour.stopAt = undefined;
+      client.poke();
+    }
+    await host.waitFor((view) => view.handsPlayed > handNo, 'the next hand');
+    for (const client of clients) client.behaviour.act = false;
   });
 
   it('in the middle of an attempt: the attempt is voided, nobody is put away, the hand is dealt again', async () => {

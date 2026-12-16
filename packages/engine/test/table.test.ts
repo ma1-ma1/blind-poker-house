@@ -236,12 +236,16 @@ describe('the fairness protocol at the table', () => {
     for (const id of ['host', 'bob', 'cat']) table.commit(id);
     table.reveal('host');
     const events = table.run({ type: 'restart' });
-    expect(events).toEqual([{ type: 'attempt-voided', at: table.now, reason: 'restart', away: [] }]);
+    expect(events).toEqual([
+      { type: 'attempt-voided', at: table.now, reason: 'restart', away: [] },
+      { type: 'restarted', at: table.now },
+    ]);
     expect(table.state.players.every((p) => !p.away)).toBe(true);
     table.deal();
     expect(table.state.hands[0]?.voided).toHaveLength(1);
-    // A restart in the middle of a hand changes nothing: the hand is in the journal.
-    expect(table.run({ type: 'restart' })).toEqual([]);
+    // A restart in the middle of a hand keeps the hand, it is in the journal, and starts the turn's clock again.
+    expect(table.run({ type: 'restart' })).toEqual([{ type: 'restarted', at: table.now }]);
+    expect(table.state.hands).toHaveLength(1);
   });
 });
 
