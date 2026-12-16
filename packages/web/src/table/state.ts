@@ -860,13 +860,32 @@ export function chips(value: number): string {
 }
 
 /** The game on the felt now and the one after it, for the header. */
-export function headerTitle(view: TableView): { title: string; next: string | null } {
+export interface HeaderTitle {
+  /** All of it in words, for screen readers and the old tests: "Texas · 1/2", "5-2 · Bomb Pot 30". */
+  title: string;
+  /** The game, the biggest words of the header; null while it is not known yet. */
+  game: string | null;
+  blinds: string;
+  /** The bomb pot's ante, shown as a bomb icon; two boards as an icon of two bars. */
+  bomb: number | null;
+  double: boolean;
+  next: string | null;
+}
+
+export function headerTitle(view: TableView): HeaderTitle {
   const hand = view.hand;
   const blinds = `${view.config.smallBlind}/${view.config.bigBlind}`;
   const variant = hand?.variant ?? view.attempt?.variant ?? (view.config.schedule.games.length === 1 ? view.config.schedule.games[0] : undefined);
   const title =
     hand?.bombPot != null ? tableGameName(hand) : variant === undefined ? `Блайнды ${blinds}` : `${gameTitle(variant)} · ${blinds}`;
-  return { title, next: nextGame(view) };
+  return {
+    title,
+    game: variant === undefined ? null : gameTitle(variant),
+    blinds,
+    bomb: hand?.bombPot ?? null,
+    double: variant !== undefined && variant.endsWith('-double'),
+    next: nextGame(view),
+  };
 }
 
 function nextGame(view: TableView): string | null {

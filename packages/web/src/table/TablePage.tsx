@@ -613,6 +613,14 @@ function Header({
 }) {
   const [soundOpen, setSoundOpen] = useState(false);
   const title = view === null ? null : headerTitle(view);
+  // A new hand in another game: the name lights up in brass once, for 1.5 s.
+  const shownGame = useRef<string | null>(null);
+  const [flash, setFlash] = useState(0);
+  useEffect(() => {
+    const game = title?.game ?? null;
+    if (game !== null && shownGame.current !== null && game !== shownGame.current) setFlash((n) => n + 1);
+    if (game !== null) shownGame.current = game;
+  }, [title?.game]);
   return (
     <header className="top">
       <div className="top-left">
@@ -621,7 +629,36 @@ function Header({
         </button>
       </div>
       <div className="top-title">
-        <div className="top-game">{title?.title ?? 'Blind Poker House'}</div>
+        <div className="top-game" aria-label={title?.title}>
+          {title === null ? (
+            <span className="game-name">Blind Poker House</span>
+          ) : title.game === null ? (
+            <span className="game-name">{title.title}</span>
+          ) : (
+            <>
+              <span key={flash} className={`game-name ${flash > 0 ? 'game-flash' : ''}`}>
+                {title.game}
+              </span>
+              <span className="game-blinds">{title.blinds}</span>
+              {title.bomb !== null && (
+                <span className="game-icon" title={`Bomb Pot ${title.bomb}`} role="img" aria-label={`Bomb Pot ${title.bomb}`}>
+                  <svg viewBox="0 0 24 24" aria-hidden="true">
+                    <circle cx="10.5" cy="14" r="7" />
+                    <path d="M15.5 9l2.5-2.5M18 6.5l1.5-1.5M20 7.5h1.5M18.5 3.5V2" />
+                  </svg>
+                </span>
+              )}
+              {title.double && (
+                <span className="game-icon" title="Два борда" role="img" aria-label="Два борда">
+                  <svg viewBox="0 0 24 24" aria-hidden="true">
+                    <rect x="3" y="5" width="18" height="5" rx="1.5" />
+                    <rect x="3" y="14" width="18" height="5" rx="1.5" />
+                  </svg>
+                </span>
+              )}
+            </>
+          )}
+        </div>
         {title?.next != null && <div className="top-next">{title.next}</div>}
       </div>
       <div className="top-right">
@@ -634,6 +671,7 @@ function Header({
         <div className="sound-box">
           <button className="rb rb-icon" type="button" aria-label={`Звук: ${SOUND_WORDS[sound].toLowerCase()}`} aria-expanded={soundOpen} onClick={() => setSoundOpen(!soundOpen)}>
             <Icon d={SOUND_ICONS[sound]} />
+            <span className="only-laptop">Звук</span>
           </button>
           {soundOpen && (
             <div className="sound-menu" role="menu">
@@ -658,7 +696,7 @@ function Header({
         </div>
         <button className="rb only-laptop" type="button" onClick={onLog}>
           <Icon d="M8 7h11M8 12h11M8 17h11M4.5 7h.01M4.5 12h.01M4.5 17h.01" />
-          Лог
+          <span>Лог</span>
         </button>
       </div>
     </header>

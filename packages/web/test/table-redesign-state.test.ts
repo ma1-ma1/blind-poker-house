@@ -42,11 +42,16 @@ describe('the words and numbers of the felt', () => {
 
   it('the header: the game and the blinds, a bomb pot with its ante, the next game when it is known', () => {
     expect(headerTitle(view()).title).toBe('Texas · 1/2');
+    // The header's big words (stage D3): the game, the blinds, a bomb for a bomb pot, two bars for two boards.
+    expect(headerTitle(view())).toMatchObject({ game: 'Texas', blinds: '1/2', bomb: null, double: false });
+    expect(headerTitle(view({ hand: hand({ variant: 'omaha-5-double', bombPot: 30 }) }))).toMatchObject({ game: '5-2', blinds: '1/2', bomb: 30, double: true });
+    expect(headerTitle(view({ hand: hand({ variant: 'omaha-4-double', bombPot: null }) }))).toMatchObject({ game: '4-2', bomb: null, double: true });
     expect(headerTitle(view({ hand: hand({ variant: 'omaha-5-double', bombPot: 30 }) })).title).toBe('5-2 · Bomb Pot 30');
     expect(headerTitle(view({ hand: null })).title).toBe('Texas · 1/2');
     const many = view({ hand: null });
     many.config = { ...many.config, schedule: { mode: 'sequence', games: ['texas', 'omaha-4'], change: { every: 'hand' } } };
     expect(headerTitle(many).title).toBe('Блайнды 1/2');
+    expect(headerTitle(many).game).toBeNull();
     const seq = view();
     seq.config = { ...seq.config, schedule: { mode: 'sequence', games: ['texas', 'omaha-5-double', 'pineapple'], change: { every: 'hand' } } };
     expect(headerTitle(seq).next).toBe('дальше 5-2 · Bomb Pot');

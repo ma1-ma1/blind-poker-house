@@ -344,11 +344,56 @@ html.table-page body {
   text-align: center;
 }
 
+/* The game is the biggest words of the header (stage D3): 18 px / 800, the blinds as big and lighter. */
 .top-game {
-  font-size: 16px;
-  line-height: 20px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  font-size: 18px;
+  line-height: 22px;
   font-weight: 800;
   white-space: nowrap;
+}
+
+.game-blinds {
+  font-weight: 500;
+  color: var(--nick, #b9bfca);
+}
+
+.game-icon {
+  display: inline-flex;
+  color: var(--nick, #b9bfca);
+}
+
+.game-icon svg {
+  width: 18px;
+  height: 18px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-linecap: round;
+}
+
+.game-flash {
+  animation: game-flash 1.5s ease-out;
+}
+
+@keyframes game-flash {
+  0%,
+  40% {
+    color: var(--brass);
+  }
+
+  100% {
+    color: inherit;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .game-flash {
+    animation: none;
+  }
 }
 
 .top-next {
@@ -2406,24 +2451,66 @@ html.table-page body {
     gap: 8px;
   }
 
+  /* The laptop: the game at the top right, under it the key, the sound and the log as a column (stage D3); the
+     column at the top left is the rail. */
+  .top {
+    grid-template-columns: 1fr auto;
+  }
+
+  .top-left {
+    display: none;
+  }
+
   .top-title {
-    display: flex;
-    align-items: baseline;
-    gap: 12px;
+    grid-column: 2;
+    text-align: right;
   }
 
   .top-game {
-    font-size: 18px;
+    justify-content: flex-end;
+    font-size: 22px;
+    line-height: 26px;
+    gap: 8px;
+  }
+
+  .game-icon svg {
+    width: 22px;
+    height: 22px;
   }
 
   .top-next {
     font-size: 13px;
   }
 
-  .shield {
-    width: auto;
-    padding: 0 14px;
-    gap: 8px;
+  .top-right {
+    position: absolute;
+    z-index: 30;
+    top: calc(70px + env(safe-area-inset-top));
+    right: calc(16px + env(safe-area-inset-right));
+    flex-direction: column;
+    align-items: flex-end;
+  }
+
+  .top-right .rb {
+    flex-direction: column;
+    justify-content: center;
+    gap: 3px;
+    width: 76px;
+    height: 58px;
+    padding: 0 4px;
+    font-size: 11px;
+    line-height: 13px;
+    font-weight: 700;
+    text-align: center;
+  }
+
+  .top-right .rb .ic {
+    width: 22px;
+    height: 22px;
+  }
+
+  .top-right .shield {
+    padding: 0 4px;
   }
 
   .rb {
