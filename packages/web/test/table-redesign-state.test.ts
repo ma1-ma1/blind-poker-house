@@ -273,12 +273,12 @@ describe('where the seats sit', () => {
 
 describe('the player settings', () => {
   it('defaults, the known values, nothing else', () => {
-    expect(parsePrefs(null)).toEqual({ felt: 'emerald', deck: 'two', face: 'corners', sound: 'all', rit: 'ask' });
+    expect(parsePrefs(null)).toEqual({ felt: 'emerald', deck: 'two', face: 'classic', sound: 'all', rit: 'ask' });
     expect(parsePrefs('{')).toEqual(parsePrefs(null));
-    expect(parsePrefs(JSON.stringify({ felt: 'midnight', deck: 'four', face: 'corners', sound: 'important', rit: 'never' }))).toEqual({
+    expect(parsePrefs(JSON.stringify({ felt: 'midnight', deck: 'four', face: 'classic', sound: 'important', rit: 'never' }))).toEqual({
       felt: 'midnight',
       deck: 'four',
-      face: 'corners',
+      face: 'classic',
       sound: 'important',
       rit: 'never',
     });
@@ -287,14 +287,24 @@ describe('the player settings', () => {
     expect(parsePrefs(JSON.stringify({ sound: 'off' })).sound).toBe('off');
   });
 
-  it('"Крупно по углам" is the default card; Jumbo is kept only when chosen since it stopped being the default', () => {
+  it('"Классика" is the default card; Jumbo is kept only when chosen since it stopped being the default', () => {
     // Stored before stage D3, when Jumbo was the default and was saved with any other choice.
-    expect(parsePrefs(JSON.stringify({ felt: 'midnight', face: 'jumbo' }))).toMatchObject({ felt: 'midnight', face: 'corners' });
+    expect(parsePrefs(JSON.stringify({ felt: 'midnight', face: 'jumbo' }))).toMatchObject({ felt: 'midnight', face: 'classic' });
     const chosen = { felt: 'emerald', deck: 'four', face: 'jumbo', sound: 'quiet', rit: 'never' } as const;
     expect(JSON.parse(prefsText(chosen))).toEqual({ ...chosen, v: 2 });
     expect(parsePrefs(prefsText(chosen))).toEqual(chosen);
-    expect(parsePrefs(prefsText({ ...chosen, face: 'corners' })).face).toBe('corners');
-    expect(parsePrefs(JSON.stringify({ face: 'jumbo', v: 1 })).face).toBe('corners');
+    expect(parsePrefs(prefsText({ ...chosen, face: 'classic' })).face).toBe('classic');
+    expect(parsePrefs(JSON.stringify({ face: 'jumbo', v: 1 })).face).toBe('classic');
+  });
+
+  it('a saved "Крупно по углам" (stages D3–D5) reads as "Классика", the card that took its place (stage D6)', () => {
+    expect(parsePrefs(JSON.stringify({ felt: 'graphite', deck: 'four', face: 'corners', sound: 'quiet', rit: 'never', v: 2 }))).toEqual({
+      felt: 'graphite',
+      deck: 'four',
+      face: 'classic',
+      sound: 'quiet',
+      rit: 'never',
+    });
   });
 
   it('Run it twice by itself: only when asked, and as the setting says', () => {

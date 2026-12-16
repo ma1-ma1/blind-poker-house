@@ -2221,8 +2221,8 @@ function Options({ prefs, onPrefs }: { prefs: Prefs; onPrefs: (prefs: Prefs) => 
       </div>
       <div className="opt-title">Карты</div>
       <div className="opt-row opt-2">
-        <button type="button" className={`seg ${prefs.face === 'corners' ? 'opt-on' : ''}`} aria-pressed={prefs.face === 'corners'} onClick={() => onPrefs({ ...prefs, face: 'corners' })}>
-          Крупно по углам
+        <button type="button" className={`seg ${prefs.face === 'classic' ? 'opt-on' : ''}`} aria-pressed={prefs.face === 'classic'} onClick={() => onPrefs({ ...prefs, face: 'classic' })}>
+          Классика
         </button>
         <button type="button" className={`seg ${prefs.face === 'jumbo' ? 'opt-on' : ''}`} aria-pressed={prefs.face === 'jumbo'} onClick={() => onPrefs({ ...prefs, face: 'jumbo' })}>
           Jumbo

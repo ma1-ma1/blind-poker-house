@@ -1,6 +1,6 @@
 /** Stage D6: cards v2 — the rows and fans of a hand, and the corner of every card left open. */
 import { describe, expect, it } from 'vitest';
-import { CARD_LIFT, CARD_RATIO, cardCorners, handLayout, type CardPlace } from '../src/table/state.js';
+import { CARD_LIFT, CARD_RATIO, cardCorners, handLayout, handScale, type CardPlace } from '../src/table/state.js';
 
 /** From card-local W units to the hand's, the card turned about its centre. */
 const toHand = (place: CardPlace, [u, v]: [number, number]): [number, number] => {
@@ -128,5 +128,19 @@ describe('cards v2: the hands', () => {
     const tight = handLayout(5).cards.map((card, k) => ({ ...card, x: card.x - 0.15 * k }));
     const ink = cornerInk();
     expect(ink.some((point) => onCard(tight[1] as CardPlace, toHand(tight[0] as CardPlace, point)))).toBe(true);
+  });
+});
+
+describe('cards v2: the size of a hand, against the board', () => {
+  it('my cards: Texas 64 at a board of 60, Pineapple 60, Omaha 56', () => {
+    expect(Math.round(60 * handScale(2, true))).toBe(64);
+    expect(Math.round(60 * handScale(3, true))).toBe(60);
+    expect(Math.round(60 * handScale(4, true))).toBe(56);
+    expect(Math.round(60 * handScale(5, true))).toBe(56);
+  });
+
+  it("another player's open hand and backs: 0.6 of the board (36 at 60), Texas 40", () => {
+    expect(Math.round(60 * handScale(2, false))).toBe(40);
+    for (const count of [3, 4, 5]) expect(handScale(count, false)).toBe(0.6);
   });
 });

@@ -652,7 +652,7 @@ html.table-page body {
 }
 
 /* The second look: rank top left, suit bottom right. */
-.face-corners .card-rank {
+.face-classic .card-rank {
   right: auto;
   left: calc(var(--h) * 0.07);
   top: calc(var(--h) * 0.037);
@@ -660,7 +660,7 @@ html.table-page body {
   font-size: calc(var(--h) * 0.44);
 }
 
-.face-corners .card-suit {
+.face-classic .card-suit {
   left: auto;
   right: calc(var(--h) * 0.037);
   bottom: calc(var(--h) * 0.037);

@@ -1174,17 +1174,18 @@ export type RitPref = 'ask' | 'always' | 'never';
 export interface Prefs {
   felt: 'emerald' | 'midnight' | 'graphite';
   deck: 'two' | 'four';
-  face: 'jumbo' | 'corners';
+  face: 'classic' | 'jumbo';
   sound: SoundMode;
   rit: RitPref;
 }
 
-export const DEFAULT_PREFS: Prefs = { felt: 'emerald', deck: 'two', face: 'corners', sound: 'all', rit: 'ask' };
+export const DEFAULT_PREFS: Prefs = { felt: 'emerald', deck: 'two', face: 'classic', sound: 'all', rit: 'ask' };
 export const prefsKey = 'bph:prefs';
 
 /**
  * Settings written since "Крупно по углам" became the default (stage D3) carry v: 2. Before that Jumbo was the
  * default and was stored with every other choice, so an old Jumbo is not taken for a choice: it becomes the new default.
+ * "Крупно по углам" gave its place to "Классика" (stage D6), so a saved one reads as the new default too.
  */
 const PREFS_VERSION = 2;
 
@@ -1198,7 +1199,7 @@ export function parsePrefs(text: string | null): Prefs {
     return {
       felt: value.felt === 'midnight' || value.felt === 'graphite' ? value.felt : 'emerald',
       deck: value.deck === 'four' ? 'four' : 'two',
-      face: value.face === 'jumbo' && value.v === PREFS_VERSION ? 'jumbo' : 'corners',
+      face: value.face === 'jumbo' && value.v === PREFS_VERSION ? 'jumbo' : 'classic',
       sound: value.sound === 'quiet' || value.sound === 'important' || value.sound === 'off' ? value.sound : 'all',
       rit: value.rit === 'always' || value.rit === 'never' ? value.rit : 'ask',
     };
@@ -2057,4 +2058,13 @@ export function handLayout(count: number): HandLayout {
     height: round3(Math.max(...corners.map(([, y]) => y)) - top),
     cards: raw.map((place) => ({ x: round3(place.x - left), y: round3(place.y - top), rotate: place.rotate })),
   };
+}
+
+/**
+ * W of a hand against W of the board (60 on a phone): my Texas cards 64, Pineapple 60, Omaha 56; another player's open
+ * hand and backs 0.6 of it (36), Texas 40.
+ */
+export function handScale(count: number, mine: boolean): number {
+  if (mine) return count <= 2 ? 1.067 : count === 3 ? 1 : 0.933;
+  return count <= 2 ? 0.667 : 0.6;
 }
