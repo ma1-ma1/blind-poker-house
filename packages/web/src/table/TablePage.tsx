@@ -1119,7 +1119,7 @@ function Seat({
     // The height of my hand, in W of the board, for the hand's name above it (stage D6).
     ...(model.me && model.cards !== null ? { '--mine-h': handScale(model.cards.length, true) * handLayout(model.cards.length).height } : {}),
   } as CSSProperties;
-  const place = `seat side-${phone.side} lside-${laptop.side} sside-${side.side} ${phone.x < 50 ? 'ph-l' : 'ph-r'} spot-${phone.name} sspot-${side.name}`;
+  const place = `seat side-${phone.side} lside-${laptop.side} sside-${side.side} ${phone.x < 50 ? 'ph-l' : 'ph-r'} ${laptop.x < 50 ? 'lp-l' : 'lp-r'} spot-${phone.name} sspot-${side.name}`;
   if (model.empty) {
     return (
       <div className={`${place} seat-free`} style={style} data-seat={model.seat}>

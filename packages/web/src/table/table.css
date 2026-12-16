@@ -595,7 +595,7 @@ html.table-page body {
  */
 .table {
   --wb: clamp(46px, min(11.9cqh, 16cqw), 60px);
-  --wb2: clamp(36px, min(9.3cqh, 15cqw), 56px);
+  --wb2: clamp(36px, min(9.1cqh, 15cqw), 54px);
 }
 
 .card,
@@ -612,8 +612,9 @@ html.table-page body {
   --w: var(--wb2);
 }
 
+/* The show panel: as wide as the cards it had before, in the row with its buttons. */
 .card-pick {
-  --w: 46px;
+  --w: 42px;
 }
 
 .card-sample {
@@ -910,7 +911,22 @@ html.table-page body {
   --w: var(--wo, calc(var(--wb) * var(--k, 1)));
   z-index: 1;
   left: calc(var(--plate-w) / -2 + 4px);
+  bottom: calc(var(--plate-h) / 2 - 0.5em);
+}
+
+/* A fan of five is taller: its outer cards lie lower, so less of it goes under the plate. */
+.backs.hand-5,
+.shown.hand-5 {
   bottom: calc(var(--plate-h) / 2 - 0.45em);
+}
+
+/*
+ * On a plate right of the middle the button, the hand's name and the percent of the all-in show lie on its inner, left
+ * end: the hand lies at the outer, right end.
+ */
+.ph-r :is(.backs, .shown) {
+  left: auto;
+  right: calc(var(--plate-w) / -2 + 4px);
 }
 
 /*
@@ -1579,6 +1595,7 @@ html.table-page body {
 
 .pick-on .card {
   outline: 2px solid var(--brass);
+  transform: translateY(-0.1em);
 }
 
 .pick-off .card {
@@ -2281,6 +2298,17 @@ html.table-page body {
     display: inline-flex !important;
   }
 
+  /* The same by where the seat sits on the laptop. */
+  .ph-r :is(.backs, .shown) {
+    left: calc(var(--plate-w) / -2 + 4px);
+    right: auto;
+  }
+
+  .lp-r :is(.backs, .shown) {
+    left: auto;
+    right: calc(var(--plate-w) / -2 + 4px);
+  }
+
   .only-phone {
     display: none !important;
   }
@@ -2872,6 +2900,19 @@ html.table-page body {
 /* ---------------------------------------------------- phone on its side */
 
 @media (max-height: 512px) and (orientation: landscape) {
+  /* On the side the percent sits inside the plate on the right and the button on the outer corner: the hand at the
+     left end, and once it is open the button gives its corner to it, as during the all-in show. */
+  .ph-r :is(.backs, .shown) {
+    left: calc(var(--plate-w) / -2 + 4px);
+    right: auto;
+  }
+
+  .seat:has(.shown) .dealer {
+    visibility: hidden;
+  }
+}
+
+@media (max-height: 512px) and (orientation: landscape) {
   .room {
     grid-template-columns: minmax(0, 1fr) 300px;
     grid-template-rows: 48px minmax(0, 1fr);
@@ -3224,7 +3265,8 @@ html.table-page body {
   position: absolute;
   z-index: 5;
   top: calc(var(--plate-h) / -2 - 32px);
-  left: calc(var(--plate-w) / 2 - 22px);
+  /* Over the end of the plate, clear of an open hand of three on it (stage D6). */
+  left: calc(var(--plate-w) / 2 - 12px);
   height: 26px;
   padding: 0 10px;
   border-radius: 13px;
@@ -3238,7 +3280,7 @@ html.table-page body {
 
 .ph-r .eq {
   left: auto;
-  right: calc(var(--plate-w) / 2 - 22px);
+  right: calc(var(--plate-w) / 2 - 12px);
 }
 
 .seat-me .eq {
@@ -3263,6 +3305,11 @@ html.table-page body {
   visibility: hidden;
 }
 
+/* Nor does the last action: once the hand is open, it gives its place to the cards (stage D6). */
+.seat:has(.shown) .say {
+  visibility: hidden;
+}
+
 @media (max-height: 740px) and (orientation: portrait) {
   .eq {
     top: calc(var(--plate-h) / -2 - 26px);
@@ -3284,13 +3331,13 @@ html.table-page body {
 @media (min-width: 900px) and (min-height: 560px) {
   .lside-right .eq {
     left: auto;
-    right: calc(var(--plate-w) / 2 - 22px);
+    right: calc(var(--plate-w) / 2 - 12px);
   }
 
   .lside-left .eq,
   .lside-top .eq,
   .lside-bottom .eq {
-    left: calc(var(--plate-w) / 2 - 22px);
+    left: calc(var(--plate-w) / 2 - 12px);
     right: auto;
   }
 
