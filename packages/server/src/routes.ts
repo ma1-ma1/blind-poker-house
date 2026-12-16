@@ -137,16 +137,23 @@ export function tableRoutes(app: FastifyInstance, hub: TableHub): void {
   app.get<{ Params: { tableId: string } }>('/api/tables/:tableId/ws', { websocket: true }, (socket, request) => {
     const { tableId } = request.params;
     let playerId: string | null = null;
+    // Let go by the table (another device signed in, the server is stopping): nothing more is taken from this socket.
+    // Closing it is only a request: a changed client may keep sending until the server gives up on the connection.
+    let gone = false;
     const peer: Peer = {
       send: (text) => {
         if (socket.readyState === socket.OPEN) socket.send(text);
       },
-      close: (code, reason) => socket.close(code, reason),
+      close: (code, reason) => {
+        gone = true;
+        socket.close(code, reason);
+      },
     };
     const hello = setTimeout(() => socket.close(4401, 'нет входа'), HELLO_MS);
     const error = (code: string, message: string): void => peer.send(JSON.stringify({ type: 'error', code, message }));
 
     socket.on('message', (data: Buffer) => {
+      if (gone) return;
       let message: Record<string, unknown>;
       try {
         const parsed: unknown = JSON.parse(data.toString('utf8'));
