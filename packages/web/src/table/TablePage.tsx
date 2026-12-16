@@ -113,6 +113,7 @@ import '@fontsource/manrope/latin-700.css';
 import '@fontsource/manrope/cyrillic-700.css';
 import '@fontsource/manrope/latin-800.css';
 import '@fontsource/manrope/cyrillic-800.css';
+import '@fontsource/playfair-display/latin-800.css';
 import './table.css';
 
 export function TablePage({ tableId }: { tableId: string }) {
@@ -972,7 +973,7 @@ function Felt({
       <div className="rail">
         <div className="felt">
           <div className="imprint" aria-hidden="true">
-            <span className="imprint-word">BLIND</span>
+            <span className="imprint-word">blind</span>
             <span className="imprint-num">110</span>
           </div>
         </div>

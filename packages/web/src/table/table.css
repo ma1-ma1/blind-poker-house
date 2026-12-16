@@ -501,30 +501,37 @@ html.table-page body {
   pointer-events: none;
 }
 
+/*
+ * The print on the cloth: «blind» over 110, in small letters (the b and the d give it texture), one face (Playfair
+ * Display, chosen by Aleksandr), one colour, like ink in
+ * the felt. It may lie under cards and plates: it is the table, not a label.
+ */
 .imprint {
   position: absolute;
   left: 50%;
-  top: 62%;
+  top: 60%;
   transform: translateX(-50%);
   display: flex;
   flex-direction: column;
   align-items: center;
-  color: rgba(255, 255, 255, 0.23);
+  color: rgba(255, 255, 255, 0.2);
+  font-family: 'Playfair Display', Didot, 'Times New Roman', serif;
   font-weight: 800;
-  line-height: 1;
+  font-variant-numeric: lining-nums;
+  line-height: 0.86;
+  white-space: nowrap;
   pointer-events: none;
   user-select: none;
 }
 
 .imprint-word {
-  font-size: 22px;
-  letter-spacing: 0.34em;
-  margin-right: -0.34em;
+  font-size: 52px;
+  letter-spacing: 0.01em;
 }
 
 .imprint-num {
-  margin-top: 4px;
-  font-size: 56px;
+  font-size: 78px;
+  letter-spacing: 0.02em;
 }
 
 .center {
@@ -2629,20 +2636,22 @@ html.table-page body {
     padding: 8px 16px;
   }
 
+  /* A wide table: one line, blind 110, the same size. */
   .imprint {
-    top: 60%;
+    top: 58%;
     flex-direction: row;
-    gap: 260px;
-    align-items: center;
+    align-items: baseline;
+    gap: 0.4em;
+    font-size: 76px;
+  }
+
+  .imprint-word,
+  .imprint-num {
+    font-size: 1em;
   }
 
   .imprint-word {
-    font-size: 40px;
-  }
-
-  .imprint-num {
-    margin: 0;
-    font-size: 64px;
+    letter-spacing: 0.01em;
   }
 
   .center {
@@ -3080,19 +3089,20 @@ html.table-page body {
   }
 
   .imprint {
-    top: 58%;
+    top: 56%;
     flex-direction: row;
-    gap: 130px;
-    align-items: center;
+    align-items: baseline;
+    gap: 0.4em;
+    font-size: 34px;
+  }
+
+  .imprint-word,
+  .imprint-num {
+    font-size: 1em;
   }
 
   .imprint-word {
-    font-size: 16px;
-  }
-
-  .imprint-num {
-    margin: 0;
-    font-size: 34px;
+    letter-spacing: 0.01em;
   }
 
   .center {

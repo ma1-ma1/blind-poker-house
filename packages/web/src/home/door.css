@@ -1,5 +1,5 @@
 /*
- * The front door — the home page and a table's door. A piece of the table itself (black rail, green felt, BLIND,
+ * The front door — the home page and a table's door. A piece of the table itself (black rail, green felt, blind 110,
  * a board of cards v2) is the one loud thing; the form is the table's own sheet, quiet: the same fields, buttons and
  * brass as the menus at the table.
  */
@@ -41,17 +41,20 @@
   pointer-events: none;
 }
 
+/* The table's print, in one line under the board. */
 .door-imprint {
   position: absolute;
   left: 50%;
-  bottom: 11%;
+  bottom: 9%;
   transform: translateX(-50%);
   color: rgba(255, 255, 255, 0.2);
-  font-size: 15px;
+  font-family: 'Playfair Display', Didot, 'Times New Roman', serif;
+  font-size: clamp(20px, 5.4vw, 28px);
   font-weight: 800;
-  letter-spacing: 0.34em;
-  margin-right: -0.34em;
+  font-variant-numeric: lining-nums;
+  letter-spacing: 0.01em;
   line-height: 1;
+  white-space: nowrap;
   user-select: none;
 }
 

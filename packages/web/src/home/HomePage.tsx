@@ -4,6 +4,7 @@ import { DOOR_DEFAULTS, errorText, gameNote, gameTitle, inBigBlinds, sessionKey 
 import { DoorFelt } from './DoorFelt';
 import '../table/table.css';
 import './door.css';
+import '@fontsource/playfair-display/latin-800.css';
 
 const ALL_GAMES = ['texas', 'super-texas', 'pineapple', 'omaha-4', 'omaha-5', 'omaha-4-double', 'omaha-5-double'];
 
