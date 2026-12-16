@@ -4,7 +4,7 @@
  * cost a player his hand for the server's own absence — and would let whoever restarts the server fold a player.
  */
 import { describe, expect, it } from 'vitest';
-import { cardToString, deriveDeck, fromHex, legalActions, nextDue, replayTable, revealFile, type TableConfig, type VariantId } from '../src/index.js';
+import { cardToString, deriveDeck, fromHex, legalActions, nextDue, replayTable, revealFile, tableLog, type TableConfig, type VariantId } from '../src/index.js';
 import { verifyReveal } from '../../verifier/src/index.js';
 import { CONFIG, Harness, finishHand, threeSeated } from './table-harness.js';
 
@@ -173,5 +173,35 @@ describe('a restart gives back the time the server was away', () => {
     expect(Object.keys(voided[0]?.keys ?? {})).toEqual(['3', '5']);
     const report = await verifyReveal(file);
     expect(report.hands[0]).toMatchObject({ ok: true, voidedAttempts: 1 });
+
+    // And everybody at the table reads it in the log at once, not only in the file after the game.
+    const notes = tableLog(table.events, 'cat').filter((entry) => entry.kind === 'note' && (entry.event === 'attempt-voided' || entry.event === 'restarted'));
+    expect(notes).toMatchObject([
+      { event: 'attempt-voided', detail: { reason: 'restart', away: [], nicks: ['Host'], handNo: 1 } },
+      { event: 'restarted' },
+    ]);
+  });
+
+  it('every voided attempt is a note in the log: why, and whose key was not in', () => {
+    const table = threeSeated();
+    // Cat commits and does not reveal: voided, she is put away.
+    table.deal({ reveal: ['cat'] });
+    table.tick(CONFIG.keyWindowMs);
+    // Nobody commits at all.
+    table.run({ type: 'back', playerId: 'cat' });
+    table.startAttempt();
+    table.tick(CONFIG.keyWindowMs);
+    // Bob reveals a key that is not the one he committed to.
+    table.startAttempt();
+    for (const id of ['host', 'bob', 'cat']) table.commit(id);
+    table.reveal('bob', 'ab'.repeat(32));
+    const notes = tableLog(table.events, 'host').flatMap((entry) => (entry.kind === 'note' && entry.event === 'attempt-voided' ? [entry.detail] : []));
+    expect(notes).toEqual([
+      { reason: 'key-missing', away: [5], nicks: ['cat'], handNo: 1 },
+      { reason: 'no-keys', away: [], nicks: [], handNo: 1 },
+      { reason: 'key-mismatch', away: [3], nicks: ['bob'], handNo: 1 },
+    ]);
+    // Nothing in a note but that: no secret, no key, no commitment.
+    expect(JSON.stringify(tableLog(table.events, 'host'))).not.toMatch(/[0-9a-f]{64}/);
   });
 });

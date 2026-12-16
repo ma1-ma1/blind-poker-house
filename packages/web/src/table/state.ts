@@ -817,6 +817,21 @@ function noteWords(event: string, nick: string, detail: Record<string, unknown>)
       return `${nick} закрыл стол: он закроется после раздачи`;
     case 'table-closed':
       return detail.reason === 'idle' ? 'Стол закрыт: долго ничего не происходило' : 'Стол закрыт';
+    case 'attempt-voided': {
+      // A deal cancelled before any card: the table sees that it happened and whose key was not in.
+      const who = Array.isArray(detail.nicks) && detail.nicks.length > 0 ? ` — ${detail.nicks.map(String).join(', ')}` : '';
+      const why =
+        detail.reason === 'key-missing'
+          ? `не раскрыт ключ${who}`
+          : detail.reason === 'key-mismatch'
+            ? `ключ не сошёлся с обязательством${who}`
+            : detail.reason === 'restart'
+              ? `сервер перезапускался${who === '' ? '' : `, ключ не был раскрыт${who}`}`
+              : 'ни один ключ не пришёл вовремя';
+      return `Сдача раздачи ${String(detail.handNo)} отменена до карт: ${why}. Сдаётся заново.`;
+    }
+    case 'restarted':
+      return 'Сервер перезапускался: время на ход и ответы начато заново';
     default:
       return event;
   }

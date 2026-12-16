@@ -58,6 +58,9 @@ const NOTED = new Set<TableEvent['type']>([
   'cards-shown',
   'close-requested',
   'table-closed',
+  // A deal cancelled before the cards, and a restart of the server: the table reads them at once (stage 9).
+  'attempt-voided',
+  'restarted',
 ]);
 
 interface RawHand {
@@ -87,6 +90,8 @@ function subject(state: TableState, event: TableEvent): string | null {
     case 'close-requested':
       return byId(event.by);
     case 'table-closed':
+    case 'restarted':
+    case 'attempt-voided':
       return null;
     default:
       return byId((event as { playerId?: unknown }).playerId);
@@ -103,7 +108,15 @@ export function tableLog(events: readonly TableEvent[], viewer: string): LogEntr
   for (const event of events.slice(1)) {
     const before = state;
     state = apply(state, event);
-    if (NOTED.has(event.type)) {
+    if (event.type === 'attempt-voided') {
+      // Why the deal was cancelled and whose key was not in — the players put away for it, or, after a restart, those
+      // whose commitment was fixed and whose key had not come. Nothing of the attempt's secrets.
+      const attempt = before.attempt;
+      const late = attempt === null || attempt.phase !== 'reveal' ? [] : Object.keys(attempt.commitments).map(Number).filter((seat) => attempt.keys[seat] === undefined);
+      const seats = (event.reason === 'restart' ? late : event.away).sort((a, b) => a - b);
+      const detail = { reason: event.reason, away: [...event.away], nicks: seats.map((seat) => nickAt(before, seat) ?? `место ${seat}`), handNo: attempt?.handNo ?? 0 };
+      entries.push({ kind: 'note', at: event.at, event: event.type, nick: null, detail });
+    } else if (NOTED.has(event.type)) {
       const { type: _type, at: _at, ...detail } = event as TableEvent & Record<string, unknown>;
       entries.push({ kind: 'note', at: event.at, event: event.type, nick: subject(state, event), detail: JSON.parse(JSON.stringify(detail)) });
     }

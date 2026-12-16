@@ -232,5 +232,13 @@ describe('the log in words', () => {
     expect(logText({ kind: 'note', at: 0, event: 'rebought', nick: 'Боб', detail: { amount: 100 } })).toEqual({ title: null, lines: ['Боб докупил 100'] });
     expect(logText({ kind: 'note', at: 0, event: 'time-bought', nick: 'Боб', detail: { price: 10 } }).lines).toEqual(['Боб купил время за 10']);
     expect(logText({ kind: 'note', at: 0, event: 'table-closed', nick: null, detail: { reason: 'idle' } }).lines).toEqual(['Стол закрыт: долго ничего не происходило']);
+    // A deal cancelled before the cards (stage 9): everybody sees that it happened and whose key was not in.
+    const voided = (detail: Record<string, unknown>) => logText({ kind: 'note', at: 0, event: 'attempt-voided', nick: null, detail }).lines;
+    expect(voided({ reason: 'key-missing', away: [5], nicks: ['Боб'], handNo: 7 })).toEqual(['Сдача раздачи 7 отменена до карт: не раскрыт ключ — Боб. Сдаётся заново.']);
+    expect(voided({ reason: 'key-mismatch', away: [5], nicks: ['Боб'], handNo: 7 })).toEqual(['Сдача раздачи 7 отменена до карт: ключ не сошёлся с обязательством — Боб. Сдаётся заново.']);
+    expect(voided({ reason: 'no-keys', away: [], nicks: [], handNo: 7 })).toEqual(['Сдача раздачи 7 отменена до карт: ни один ключ не пришёл вовремя. Сдаётся заново.']);
+    expect(voided({ reason: 'restart', away: [], nicks: ['Аня', 'Кэт'], handNo: 7 })).toEqual(['Сдача раздачи 7 отменена до карт: сервер перезапускался, ключ не был раскрыт — Аня, Кэт. Сдаётся заново.']);
+    expect(voided({ reason: 'restart', away: [], nicks: [], handNo: 7 })).toEqual(['Сдача раздачи 7 отменена до карт: сервер перезапускался. Сдаётся заново.']);
+    expect(logText({ kind: 'note', at: 0, event: 'restarted', nick: null, detail: {} }).lines).toEqual(['Сервер перезапускался: время на ход и ответы начато заново']);
   });
 });
