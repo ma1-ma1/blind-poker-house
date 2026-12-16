@@ -4,7 +4,8 @@
  * cost a player his hand for the server's own absence — and would let whoever restarts the server fold a player.
  */
 import { describe, expect, it } from 'vitest';
-import { legalActions, nextDue, replayTable, type TableConfig, type VariantId } from '../src/index.js';
+import { cardToString, deriveDeck, fromHex, legalActions, nextDue, replayTable, revealFile, type TableConfig, type VariantId } from '../src/index.js';
+import { verifyReveal } from '../../verifier/src/index.js';
 import { CONFIG, Harness, finishHand, threeSeated } from './table-harness.js';
 
 const games = (mode: 'sequence' | 'dealers-choice', list: VariantId[]): Partial<TableConfig> => ({
@@ -138,5 +139,39 @@ describe('a restart gives back the time the server was away', () => {
     table.now += AWAY;
     expect(table.run({ type: 'restart' })).toEqual([]);
     expect(table.state).toBe(before);
+  });
+
+  it('a restart during the key exchange leaves its trace: the attempt is published, and whose key was not in', async () => {
+    // What the published code cannot rule out: the owner of the server plays too, reads the secret and the other
+    // players' keys from his own database, works out the deck with the key he has not sent yet — and restarts the
+    // server instead of sending it. Nobody is put away for a restart, and the hand is dealt again.
+    const table = threeSeated();
+    table.startAttempt();
+    for (const id of ['host', 'bob', 'cat']) table.commit(id);
+    table.reveal('bob');
+    table.reveal('cat');
+    const attempt = table.state.attempt;
+    if (attempt === null) throw new Error('no attempt');
+    const turnedDown = deriveDeck({
+      serverSecret: fromHex(attempt.serverSecret),
+      tableId: table.state.config.tableId,
+      handNo: attempt.handNo,
+      variant: attempt.variant,
+      keys: [...Object.entries(attempt.keys).map(([seat, key]) => ({ seat: Number(seat), key: fromHex(key) })), { seat: 1, key: fromHex(table.keyOf('host')) }],
+    });
+    expect(table.run({ type: 'restart' })[0]).toMatchObject({ type: 'attempt-voided', reason: 'restart', away: [] });
+    table.deal();
+    const dealt = table.state.hand?.state.setup.deck.map(cardToString);
+    expect(dealt).not.toEqual(turnedDown.map(cardToString));
+
+    // The trace: the hand carries the voided attempt, with the server's secret, the whole set and the keys that
+    // came — bob's and cat's. The one key that would give the deck he turned down is the owner's, and it is missing.
+    const file = JSON.parse(JSON.stringify(revealFile(table.state))) as { hands: Array<{ voided: Array<{ commitments: Record<string, string>; keys: Record<string, string> }> }> };
+    const voided = file.hands[0]?.voided ?? [];
+    expect(voided).toHaveLength(1);
+    expect(Object.keys(voided[0]?.commitments ?? {})).toEqual(['1', '3', '5']);
+    expect(Object.keys(voided[0]?.keys ?? {})).toEqual(['3', '5']);
+    const report = await verifyReveal(file);
+    expect(report.hands[0]).toMatchObject({ ok: true, voidedAttempts: 1 });
   });
 });

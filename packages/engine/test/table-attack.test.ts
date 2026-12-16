@@ -7,11 +7,13 @@
  *  - nobody's view and nobody's log holds a card that is not his own and was not turned up, nor a board card that has
  *    not come, nor any secret of the server or key of a player — "his own" by who was dealt the cards, whoever sits in
  *    that seat now;
+ *  - the shares of an all-in are sent only for a hand whose remaining players all showed their cards;
  *  - the journal replays to the same table.
  *
  * At the end the table closes and the verifier checks every hand of its reveal file.
  */
 import { createHash } from 'node:crypto';
+import { mkdirSync, writeFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import {
   VARIANT_IDS,
@@ -24,6 +26,7 @@ import {
   nextDue,
   replayTable,
   revealFile,
+  runoutSteps,
   tableLog,
   viewFor,
   type TableCommand,
@@ -181,6 +184,14 @@ class Attack {
         if (board.length !== STREET_CARDS[hand.state.street]) throw new Error(`a board of ${board.length} cards on the ${hand.state.street}`);
       }
       if (hand.state.secondRun !== null) throw new Error('a second run before the end of the hand');
+    }
+
+    // The shares of an all-in go to the whole table: they are worked out only from hands the showdown turned up.
+    if (hand !== null && hand.state.phase === 'complete' && runoutSteps(hand.state) > 0) {
+      const shown = hand.state.result?.shown ?? [];
+      for (const seat of hand.state.seats) {
+        if (!seat.folded && !shown.includes(seat.seat)) throw new Error(`hand ${hand.handNo}: the shares of an all-in with the hand of seat ${seat.seat} face down`);
+      }
     }
 
     for (const id of IDS) this.checkView(id);
@@ -465,6 +476,11 @@ async function attack(seed: number, steps: number, wild: boolean): Promise<Attac
     table.checkView(id);
     table.checkLog(id);
   }
+  // BPH_ATTACK_DUMP keeps the reveal files, for a check by another implementation outside the repository.
+  if (process.env.BPH_ATTACK_DUMP !== undefined) {
+    mkdirSync(process.env.BPH_ATTACK_DUMP, { recursive: true });
+    writeFileSync(`${process.env.BPH_ATTACK_DUMP}/reveal-${seed}.json`, JSON.stringify(revealFile(table.state)));
+  }
   const report = await verifyReveal(JSON.parse(JSON.stringify(revealFile(table.state))));
   expect(report.hands.filter((hand) => !hand.ok).map((hand) => [hand.handNo, hand.problems])).toEqual([]);
   expect(report.hands).toHaveLength(table.state.hands.length);
@@ -481,19 +497,21 @@ describe('the table under attack', () => {
       const tables = Number(process.env.BPH_ATTACK_TABLES ?? 4);
       const totals = new Map<string, number>();
       let hands = 0;
+      let commands = 0;
       for (let seed = first; seed < first + tables; seed += 1) {
         // Every other table also gets the numbers no table should take.
         const table = await attack(seed, steps, seed % 2 === 0);
         hands += table.state.hands.length;
+        commands += table.accepted + table.refused;
         for (const [type, count] of table.counts) totals.set(type, (totals.get(type) ?? 0) + count);
       }
-      if (process.env.BPH_ATTACK_STEPS !== undefined) console.log(JSON.stringify({ hands, events: [...totals] }));
+      if (process.env.BPH_ATTACK_STEPS !== undefined) console.log(JSON.stringify({ tables, commands, hands, events: [...totals] }));
       // The attack is worth something only if the game went on under it.
       expect(hands).toBeGreaterThan(tables * 15);
       for (const type of ['attempt-voided', 'rebought', 'seat-left', 'seat-returned', 'cards-shown', 'rabbit-shown', 'time-bought', 'config-changed', 'host-changed', 'game-chosen']) {
         expect(totals.get(type) ?? 0, type).toBeGreaterThan(0);
       }
     },
-    600_000,
+    Number(process.env.BPH_ATTACK_MINUTES ?? 10) * 60_000,
   );
 });
