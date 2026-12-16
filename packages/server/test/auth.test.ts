@@ -136,6 +136,22 @@ describe('joining with a nick and a pin', () => {
     expect(host.notices.filter((text) => text.includes('Bob'))).toHaveLength(1);
   });
 
+  it('the right pin among wrong ones sent with it signs in, and the wrong ones still count', async () => {
+    running = await startServer();
+    const table = (await create(running.base, {})).json;
+    await new ProgramClient(running.base, table.tableId, 'Bob', '5555').join();
+    const join = (pin: string) => post(running?.base as string, `/api/tables/${table.tableId}/join`, { nick: 'Bob', pin });
+    // The right pin first, four wrong ones behind it while it is still being hashed: five tries in all.
+    const right = join('5555');
+    await new Promise((resolve) => setTimeout(resolve, 5));
+    const wrong = Array.from({ length: 4 }, (_, k) => join(String(3000 + k)));
+    expect((await right).status).toBe(200);
+    // Three are told the pin is wrong; the one that came fifth is told the nick is locked.
+    expect((await Promise.all(wrong)).map((answer) => answer.status).sort()).toEqual([401, 401, 401, 429]);
+    // The right pin cleared nothing that came after it: the nick is locked.
+    expect((await join('5555')).status).toBe(429);
+  });
+
   it('keeps only a slow salted hash of the pin', async () => {
     const dir = mkdtempSync(join(tmpdir(), 'bph-auth-'));
     dirs.push(dir);
