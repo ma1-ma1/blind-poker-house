@@ -29,6 +29,8 @@ export interface LogHand {
   /** Chips paid for time, in the main pot. */
   dead: number;
   serverCommitment: string;
+  /** Rabbit hunting after the hand: who asked and the cards that would have come, by board (the whole table saw them). */
+  rabbit: { seat: number; boards: string[][] } | null;
 }
 
 export interface LogNote {
@@ -106,6 +108,7 @@ export function tableLog(events: readonly TableEvent[], viewer: string): LogEntr
       entries.push({ kind: 'note', at: event.at, event: event.type, nick: subject(state, event), detail: JSON.parse(JSON.stringify(detail)) });
     }
     if (event.type === 'cards-shown' && last !== null) last.button[String(event.seat)] = [...(state.hand?.shown[String(event.seat)] ?? [])];
+    if (event.type === 'rabbit-shown' && last !== null) last.entry.rabbit = { seat: event.seat, boards: event.boards.map(names) };
     const hand = state.hand;
     const ended =
       hand !== null &&
@@ -134,6 +137,7 @@ export function tableLog(events: readonly TableEvent[], viewer: string): LogEntr
         net: (result?.net ?? []).map((entry) => ({ ...entry })),
         dead: hs.dead,
         serverCommitment: record?.serverCommitment ?? '',
+        rabbit: null,
       },
       holes: hs.seats.map((seat) => ({
         seat: seat.seat,

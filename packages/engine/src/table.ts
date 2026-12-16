@@ -24,7 +24,7 @@
 
 import { RUNOUT_STEP_MS, runoutSteps } from './runout.js';
 import { cardFromString, cardToString, type Card } from './cards.js';
-import type { AllInStreet } from './deal.js';
+import { dealLayout, type AllInStreet } from './deal.js';
 import { commitmentOf, deriveDeck, fromHex, matchesCommitment, TABLE_ID_PATTERN } from './deck.js';
 import {
   act,
@@ -102,6 +102,13 @@ export interface TableConfig {
    * pauseMs after a showdown, a quarter more after a showdown on two boards. Off: pauseMs after every hand.
    */
   pauseByHand: boolean;
+  /**
+   * Rabbit hunting (stage D5): after a hand that ended before the river, any player dealt in may have the board cards
+   * that would have come shown to the table, once a hand.
+   */
+  rabbit: boolean;
+  /** After a rabbit, the next hand waits at least this long. */
+  rabbitMs: number;
 }
 
 /** What older journals left out: a texas-only table without run it twice, the time and rebuy rules of the plan. */
@@ -118,6 +125,8 @@ export const TABLE_DEFAULTS: Pick<
   | 'idleMs'
   | 'runoutStepMs'
   | 'pauseByHand'
+  | 'rabbit'
+  | 'rabbitMs'
 > = {
   schedule: { mode: 'sequence', games: ['texas'], change: { every: 'hand' } },
   bombPot: DEFAULT_BOMB_POT,
@@ -134,10 +143,13 @@ export const TABLE_DEFAULTS: Pick<
   runoutStepMs: RUNOUT_STEP_MS,
   // An older table keeps one pause after every hand; new tables get the pause by hand from the server.
   pauseByHand: false,
+  // Older tables have no rabbit hunting; new tables get it from the server.
+  rabbit: false,
+  rabbitMs: 2500,
 };
 
 /** What the host may change during the game. */
-export const SETTING_KEYS = ['smallBlind', 'bigBlind', 'buyIn', 'turnMs', 'pauseMs', 'timeBank', 'bombPot', 'schedule', 'runItTwice'] as const;
+export const SETTING_KEYS = ['smallBlind', 'bigBlind', 'buyIn', 'turnMs', 'pauseMs', 'timeBank', 'bombPot', 'schedule', 'runItTwice', 'rabbit'] as const;
 export type TableSettings = Partial<Pick<TableConfig, (typeof SETTING_KEYS)[number]>>;
 
 export type TableConfigInput = Omit<TableConfig, keyof typeof TABLE_DEFAULTS> & Partial<typeof TABLE_DEFAULTS>;
@@ -248,6 +260,8 @@ export interface HandRecord {
   discarded: Record<string, Card>;
   /** The second run: the street it ran from and its new cards only. */
   secondRun: { from: AllInStreet; cards: Card[] } | null;
+  /** Rabbit hunting: the board cards that would have come, by board. */
+  rabbit: Card[][] | null;
 }
 
 export interface TableHand {
@@ -261,6 +275,8 @@ export interface TableHand {
   timeBought: number | null;
   /** Cards shown with the button after the hand: seat to cards. */
   shown: Record<string, Card[]>;
+  /** Rabbit hunting after the hand: who asked and the cards that would have come, by board. */
+  rabbit: { seat: number; boards: Card[][] } | null;
 }
 
 export interface TableState {
@@ -370,6 +386,8 @@ export type TableEvent =
   | { type: 'host-changed'; at: number; to: string; reason: Exclude<HostReason, 'owner'>; by: string | null }
   | { type: 'host-voted'; at: number; voter: string; candidate: string }
   | { type: 'cards-shown'; at: number; seat: number; cards: Card[] }
+  /** Rabbit hunting: the board cards that would have come, by board (stage D5). */
+  | { type: 'rabbit-shown'; at: number; seat: number; boards: Card[][] }
   | { type: 'close-requested'; at: number; by: string }
   | { type: 'table-closed'; at: number; reason: 'host' | 'idle' }
   | { type: 'chat'; at: number; playerId: string; text: string };
@@ -411,6 +429,7 @@ export type TableCommand =
   /** The server fills in who is in touch. */
   | { type: 'vote-host'; playerId: string; candidate: string; connected: readonly string[] }
   | { type: 'show-cards'; playerId: string; cards: readonly string[] }
+  | { type: 'rabbit'; playerId: string }
   | { type: 'close-table'; playerId: string }
   | { type: 'chat'; playerId: string; text: string }
   // From the server itself:
@@ -495,10 +514,11 @@ export function validateConfig(config: TableConfig): void {
   if (typeof timeBank !== 'object' || timeBank === null || !isChips(timeBank.price) || !isChips(timeBank.ms)) {
     throw new RangeError('more time is a whole number of ms for a whole number of chips');
   }
-  for (const key of ['keyWindowMs', 'turnMs', 'pauseMs', 'choiceMs', 'discardMs', 'runItTwiceMs', 'rebuyMs', 'idleMs', 'runoutStepMs'] as const) {
+  for (const key of ['keyWindowMs', 'turnMs', 'pauseMs', 'choiceMs', 'discardMs', 'runItTwiceMs', 'rebuyMs', 'idleMs', 'runoutStepMs', 'rabbitMs'] as const) {
     if (!Number.isSafeInteger(config[key]) || config[key] < 0) throw new RangeError(`${key} must be a whole number of ms`);
   }
   if (typeof config.pauseByHand !== 'boolean') throw new RangeError('the pause by hand is on or off');
+  if (typeof config.rabbit !== 'boolean') throw new RangeError('rabbit hunting is on or off');
 }
 
 /**
@@ -696,6 +716,8 @@ export function decide(state: TableState, command: TableCommand, now: number): D
       return decideVote(state, command, now);
     case 'show-cards':
       return decideShowCards(state, command, now);
+    case 'rabbit':
+      return decideRabbit(state, command, now);
     case 'chat':
       return decideChat(state, command, now);
     case 'close-table':
@@ -807,6 +829,27 @@ function decideShowCards(state: TableState, command: Extract<TableCommand, { typ
     if (!cards.includes(card)) cards.push(card);
   }
   return ok({ type: 'cards-shown', at: now, seat: dealt.seat, cards });
+}
+
+/**
+ * Rabbit hunting: in the window of showing cards, a player dealt in has the board cards that would have come shown to
+ * the table — the next places of every board in the deck of this hand (dealLayout), once a hand. Never while the hand
+ * is in play: before the event no such card is in anybody's view.
+ */
+function decideRabbit(state: TableState, command: Extract<TableCommand, { type: 'rabbit' }>, now: number): DecideResult {
+  if (!state.config.rabbit) return fail('refused', 'rabbit hunting is off at this table');
+  const hand = state.hand;
+  if (hand === null || hand.state.phase !== 'complete' || state.attempt !== null || state.choosing !== null) {
+    return fail('wrong-phase', 'rabbit hunting is after the hand, before the next one');
+  }
+  const seat = playerOf(state, command.playerId)?.seat ?? null;
+  if (seat === null || !hand.state.seats.some((entry) => entry.seat === seat)) return fail('not-in-hand', 'you were not dealt in this hand');
+  if (hand.rabbit !== null) return fail('already-sent', 'the rabbit of this hand is out');
+  const hs = hand.state;
+  if (hs.boards.every((board) => board.length >= 5)) return fail('wrong-phase', 'the board is out to the river');
+  const layout = dealLayout(hs.setup.variant, hs.order.length);
+  const boards = hs.boards.map((board, b) => must(layout.boards[b], 'board layout').slice(board.length).map((index) => must(hs.setup.deck[index], 'card')));
+  return ok({ type: 'rabbit-shown', at: now, seat, boards });
 }
 
 function decideSetConfig(state: TableState, command: Extract<TableCommand, { type: 'set-config' }>, now: number): DecideResult {
@@ -1293,6 +1336,17 @@ export function apply(state: TableState, event: TableEvent): TableState {
     case 'host-voted':
       next.votes = { ...next.votes, [event.voter]: event.candidate };
       break;
+    case 'rabbit-shown': {
+      const hand = must(next.hand, 'hand');
+      hand.rabbit = { seat: event.seat, boards: event.boards.map((board) => [...board]) };
+      // Records are replaced, not edited.
+      const k = next.hands.findIndex((entry) => entry.handNo === hand.handNo);
+      const record = next.hands[k];
+      if (record !== undefined) next.hands[k] = { ...record, rabbit: event.boards.map((board) => [...board]) };
+      // The table has a moment to look at them.
+      next.nextAttemptAt = Math.max(next.nextAttemptAt, event.at + next.config.rabbitMs);
+      break;
+    }
     case 'cards-shown': {
       const hand = must(next.hand, 'hand');
       const before = hand.shown[String(event.seat)] ?? [];
@@ -1375,7 +1429,7 @@ function applyDealt(next: TableState, at: number): void {
   next.emptyAttempts = 0;
   next.rotation = attempt.rotation;
   next.nextGame = null;
-  next.hand = { handNo: attempt.handNo, setup, actions: [], state: handState, turnDeadline: null, timeBought: null, shown: {} };
+  next.hand = { handNo: attempt.handNo, setup, actions: [], state: handState, turnDeadline: null, timeBought: null, shown: {}, rabbit: null };
   next.hands.push({
     handNo: attempt.handNo,
     button: attempt.button,
@@ -1390,6 +1444,7 @@ function applyDealt(next: TableState, at: number): void {
     variant: attempt.variant,
     discarded: {},
     secondRun: null,
+    rabbit: null,
   });
   next.voided = next.voided.filter((voided) => voided.handNo !== attempt.handNo);
   next.attempt = null;
@@ -1517,6 +1572,8 @@ export interface HandView {
   dead: number;
   /** The seat that bought more time on this turn. */
   timeBought: number | null;
+  /** Rabbit hunting after the hand: who asked and the cards that would have come, by board; null before that. */
+  rabbit: { seat: number; boards: string[][] } | null;
   result: null | {
     wonByFold: boolean;
     returned: SeatAmount | null;
@@ -1725,6 +1782,8 @@ function handView(state: TableState, hand: TableHand, mySeat: number | null): Ha
     secondRun: hs.secondRun === null ? null : names(hs.secondRun.board),
     dead: hs.dead,
     timeBought: hand.timeBought,
+    // Only from the event: before it no card past the board is in any view.
+    rabbit: hand.rabbit === null ? null : { seat: hand.rabbit.seat, boards: hand.rabbit.boards.map(names) },
     result:
       result === null
         ? null
@@ -1779,6 +1838,8 @@ export function revealFile(state: TableState): {
       hole: Object.fromEntries(Object.entries(record.hole).map(([seat, cards]) => [seat, names(cards)])),
       boards: record.boards.map(names),
       ...(record.secondRun === null ? {} : { secondRun: { from: record.secondRun.from, cards: names(record.secondRun.cards) } }),
+      // Rabbit hunting: the cards that would have come, by board.
+      ...(record.rabbit === null || record.rabbit === undefined ? {} : { rabbit: record.rabbit.map(names) }),
       // Pineapple: the card each seat threw.
       ...(Object.keys(record.discarded).length === 0
         ? {}
