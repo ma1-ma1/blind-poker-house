@@ -7,7 +7,7 @@
 import { bestFive, categoryWord, handTag, handWords } from './hands.js';
 import type { KeyMark } from './protocol.js';
 import type { KeyRing } from './protocol.js';
-import type { HandView, HistoryEntry, LegalActions, LogEntryView, TableConfigView, TableSettingsView, TableView } from './types.js';
+import type { HandResultView, HandView, HistoryEntry, LegalActions, LogEntryView, TableConfigView, TableSettingsView, TableView } from './types.js';
 
 // ---------------------------------------------------------------------------
 // Cards
@@ -1650,3 +1650,257 @@ export function squeeze(lengths: readonly number[], myTurn: boolean, piled = tru
 
 /** My own move is on the screen: the steps before it must not keep my buttons waiting. */
 export const isMyMove = (view: TableView): boolean => ['turn', 'discard', 'rit', 'choice'].includes(bottomZone(view));
+
+// ---------------------------------------------------------------------------
+// Stage D4: the replayer
+// ---------------------------------------------------------------------------
+
+export type LogHandView = Extract<LogEntryView, { kind: 'hand' }>;
+
+export interface ReplayStep {
+  /** A table to draw: the same Felt as the game, made only of what the log gives this player. */
+  view: TableView;
+  /** "Влад: Raise to 120", "Флоп", "Вскрытие". */
+  label: string;
+}
+
+const REPLAY_STREET: Record<string, string> = { flop: 'Флоп', turn: 'Тёрн', river: 'Ривер' };
+const STREET_CARDS: Record<string, number> = { preflop: 0, flop: 3, turn: 4, river: 5 };
+const FORCED = new Set(['small-blind', 'big-blind', 'ante']);
+
+function replayWord(action: LogHandView['actions'][number]): string {
+  if (action.allIn && action.type !== 'fold' && action.type !== 'check') return `All-in ${chips(action.to)}`;
+  switch (action.type) {
+    case 'fold':
+      return 'Fold';
+    case 'check':
+      return 'Check';
+    case 'call':
+      return `Call ${chips(action.amount)}`;
+    case 'bet':
+      return `Bet ${chips(action.to)}`;
+    case 'raise':
+      return `Raise to ${chips(action.to)}`;
+    case 'discard':
+      return 'Discard';
+    case 'run-it-twice-yes':
+      return 'Run twice';
+    case 'run-it-twice-no':
+      return 'Run once';
+    default:
+      return action.type;
+  }
+}
+
+/**
+ * A hand from the log as a chain of tables, step by step: the deal with the blinds, every action, every street, the
+ * second run and the end. Only the log is used, so the replayer shows exactly the cards the log shows this player: his
+ * own, the ones shown at the showdown or by the button, and after the table closed all of them. Between the steps the
+ * screen runs the same queue and PACE as the game (stage D3).
+ */
+export function replaySteps(entry: LogHandView, base: TableView): ReplayStep[] {
+  const nick = (seat: number) => entry.players.find((p) => p.seat === seat)?.nick ?? `место ${seat}`;
+  const known = new Map(entry.hands.map((one) => [one.seat, one]));
+  const player = (seat: number) => base.players.find((p) => p.nick === nick(seat));
+  const me = entry.players.find((p) => base.you !== null && p.nick === base.you.nick)?.seat ?? null;
+  const forced = entry.actions.filter((a) => FORCED.has(a.type));
+  const bomb = forced.find((a) => a.type === 'ante')?.amount ?? null;
+  const small = forced.find((a) => a.type === 'small-blind')?.amount ?? base.config.smallBlind;
+  const big = forced.find((a) => a.type === 'big-blind')?.amount ?? base.config.bigBlind;
+  let hand: HandView = {
+    handNo: entry.handNo,
+    variant: entry.variant,
+    button: entry.button,
+    smallBlind: small,
+    bigBlind: big,
+    serverCommitment: entry.serverCommitment,
+    commitments: {},
+    seats: entry.players.map((p) => ({
+      seat: p.seat,
+      playerId: player(p.seat)?.playerId ?? `seat-${p.seat}`,
+      nick: p.nick,
+      stack: p.stack,
+      bet: 0,
+      committed: 0,
+      folded: false,
+      allIn: false,
+      cards: known.get(p.seat)?.cards ?? null,
+      thrown: null,
+    })),
+    boards: entry.boards.map(() => []),
+    street: bomb !== null ? 'flop' : 'preflop',
+    phase: 'betting',
+    toAct: null,
+    turnDeadline: null,
+    pot: 0,
+    legal: null,
+    history: [],
+    bombPot: bomb,
+    pending: [],
+    runItTwice: null,
+    secondRun: null,
+    dead: 0,
+    timeBought: null,
+    result: null,
+  };
+  // The table of the replay: only the players dealt in, each with his stack in this step; I sit where I sat then.
+  const tableOf = (h: HandView): TableView => ({
+    ...base,
+    you: base.you === null ? null : { ...base.you, seat: me, request: null },
+    players: h.seats.map((seat) => {
+      const was = player(seat.seat);
+      return {
+        playerId: seat.playerId ?? `seat-${seat.seat}`,
+        nick: seat.nick ?? '',
+        seat: seat.seat,
+        stack: seat.stack,
+        away: false,
+        host: was?.host ?? false,
+        owner: was?.owner ?? false,
+        connected: true,
+        request: null,
+        buyIns: was?.buyIns ?? 0,
+        left: false,
+        rebuyRequest: null,
+        rebuyUntil: null,
+        lastBuyIn: null,
+      };
+    }),
+    hand: h,
+    attempt: null,
+    choosing: null,
+    running: true,
+    paused: false,
+  });
+  const out: ReplayStep[] = [];
+  const reveal = (h: HandView, street: string): HandView => ({
+    ...h,
+    street: street as HandView['street'],
+    boards: entry.boards.map((board) => board.slice(0, STREET_CARDS[street] ?? board.length)),
+    seats: h.seats.map((seat) => ({ ...seat, bet: 0 })),
+  });
+  hand = withEntries(hand, forced as HandView['history']);
+  if (bomb !== null) hand = reveal(hand, 'flop');
+  out.push({ view: tableOf(hand), label: bomb !== null ? `Bomb Pot ${chips(bomb)}` : `Раздача ${entry.handNo} · ${gameTitle(entry.variant)}` });
+  for (const action of entry.actions) {
+    if (FORCED.has(action.type)) continue;
+    if (action.street !== hand.street && STREET_CARDS[action.street] !== undefined) {
+      hand = reveal(hand, action.street);
+      out.push({ view: tableOf(hand), label: REPLAY_STREET[action.street] ?? action.street });
+    }
+    hand = withEntries(hand, [action as HandView['history'][number]]);
+    if (action.type === 'discard') {
+      // Pineapple: the thrown card is known only where the log gives it (mine, or all after the close).
+      const thrown = known.get(action.seat)?.discarded ?? null;
+      hand = { ...hand, seats: hand.seats.map((seat) => (seat.seat === action.seat ? { ...seat, thrown } : seat)) };
+    }
+    out.push({ view: tableOf(hand), label: `${nick(action.seat)}: ${replayWord(action)}` });
+  }
+  // The board out to its end without betting: an all-in, or the streets after the last action.
+  const last = Math.max(...entry.boards.map((board) => board.length));
+  for (const street of ['flop', 'turn', 'river']) {
+    const count = STREET_CARDS[street] as number;
+    if (count <= Math.max(...hand.boards.map((board) => board.length)) || count > last) continue;
+    hand = reveal(hand, street);
+    out.push({ view: tableOf(hand), label: REPLAY_STREET[street] as string });
+  }
+  if (entry.secondRun !== null) {
+    hand = { ...hand, secondRun: entry.secondRun, seats: hand.seats.map((seat) => ({ ...seat, bet: 0 })) };
+    out.push({ view: tableOf(hand), label: 'Второй прогон' });
+  }
+  // The end. A bet nobody called goes back; what each winner takes is what he put in and won.
+  const put = [...hand.seats].sort((a, b) => b.committed - a.committed);
+  const top = put[0];
+  const back = top !== undefined && put.length > 1 ? top.committed - (put[1]?.committed ?? 0) : 0;
+  const returned = top !== undefined && back > 0 ? { seat: top.seat, amount: back } : null;
+  const shares = hand.seats
+    .map((seat) => ({
+      seat: seat.seat,
+      amount: (entry.net.find((one) => one.seat === seat.seat)?.amount ?? 0) + seat.committed - (returned?.seat === seat.seat ? returned.amount : 0),
+    }))
+    .filter((one) => one.amount > 0);
+  const alive = hand.seats.filter((seat) => !seat.folded);
+  const wonByFold = alive.length === 1;
+  const rows = entry.secondRun !== null ? [entry.boards[0] ?? [], entry.secondRun] : entry.boards;
+  const playing = (seat: (typeof hand.seats)[number]) => (seat.cards ?? []).filter((card) => card !== known.get(seat.seat)?.discarded);
+  const hands = wonByFold
+    ? []
+    : alive.flatMap((seat) => {
+        if (seat.cards === null) return [];
+        const results = rows.map((row) => ({ category: '', cards: bestFive(entry.variant, playing(seat), row)?.five ?? [] }));
+        const first = results[0];
+        return first === undefined || first.cards.length < 5 ? [] : [{ seat: seat.seat, category: '', cards: first.cards, results }];
+      });
+  const result: HandResultView = {
+    wonByFold,
+    returned,
+    pots: entry.pots.map((pot, k) => ({ amount: pot.amount, winners: pot.winners, shares: k === 0 ? shares : [], results: pot.results })),
+    shown: entry.hands.filter((one) => one.shown !== null).map((one) => one.seat),
+    hands,
+    net: entry.net,
+  };
+  const end: HandView = {
+    ...hand,
+    phase: 'complete',
+    seats: hand.seats.map((seat) => {
+      const net = entry.net.find((one) => one.seat === seat.seat)?.amount ?? 0;
+      const start = entry.players.find((p) => p.seat === seat.seat)?.stack ?? seat.stack;
+      return { ...seat, bet: 0, stack: start + net };
+    }),
+    result,
+  };
+  const winners = [...new Set(entry.pots.flatMap((pot) => pot.winners))].map(nick).join(', ');
+  out.push({ view: tableOf(end), label: wonByFold ? `Банк забирает ${winners}` : `Вскрытие · ${winners}` });
+  return out;
+}
+
+/** The last hand in the log the replayer can open, and the hands before and after one. */
+export function replayHands(entries: readonly LogEntryView[]): LogHandView[] {
+  return entries.filter((entry): entry is LogHandView => entry.kind === 'hand').sort((a, b) => a.handNo - b.handNo);
+}
+
+/** The replayer playing: a step stays the time the queue takes to show it (PACE), and then this long to be read. */
+export const REPLAY_READ = 700;
+
+export function replayHoldMs(before: TableView | null, step: TableView): number {
+  if (before === null) return REPLAY_READ + PACE.button;
+  return paceSteps(before, step).reduce((sum, one) => sum + one.ms, 0) + REPLAY_READ;
+}
+
+/**
+ * The replayer's table seats only the players dealt in, numbered 1..n in their order round the table, so that they sit
+ * evenly round the oval instead of in the gaps of a nine-seat table. Everything that names a seat follows.
+ */
+export function compactSeats(view: TableView): TableView {
+  const hand = view.hand;
+  if (hand === null) return view;
+  const order = hand.seats.map((seat) => seat.seat).sort((a, b) => a - b);
+  const to = (seat: number): number => order.indexOf(seat) + 1;
+  const amounts = <T extends { seat: number }>(list: readonly T[]): T[] => list.map((one) => ({ ...one, seat: to(one.seat) }));
+  const result = hand.result;
+  return {
+    ...view,
+    config: { ...view.config, seats: Math.max(2, order.length) },
+    you: view.you === null ? null : { ...view.you, seat: view.you.seat !== null && order.includes(view.you.seat) ? to(view.you.seat) : null },
+    players: view.players.filter((p) => p.seat !== null && order.includes(p.seat)).map((p) => ({ ...p, seat: to(p.seat as number) })),
+    hand: {
+      ...hand,
+      button: to(hand.button),
+      toAct: hand.toAct === null ? null : to(hand.toAct),
+      seats: amounts(hand.seats),
+      history: amounts(hand.history),
+      pending: hand.pending.map(to),
+      result:
+        result === null
+          ? null
+          : {
+              ...result,
+              returned: result.returned === null ? null : { ...result.returned, seat: to(result.returned.seat) },
+              pots: result.pots.map((pot) => ({ ...pot, winners: pot.winners.map(to), shares: amounts(pot.shares), results: pot.results.map((one) => one.map(to)) })),
+              shown: result.shown.map(to),
+              hands: amounts(result.hands),
+              net: amounts(result.net),
+            },
+    },
+  };
+}

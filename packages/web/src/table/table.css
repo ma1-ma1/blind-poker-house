@@ -3669,3 +3669,168 @@ html.table-page body {
     opacity: 0;
   }
 }
+
+/* ---------------------------------------------------------------------------
+   Stage D4: the replayer. The same table, its own steps; on a phone a panel the
+   whole height under the header, on a laptop a window over the table.
+   --------------------------------------------------------------------------- */
+.sheet-replay .sheet-body {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+.replay {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  flex: 1;
+  min-height: 0;
+}
+
+.replay-hand {
+  margin: 0;
+  font-size: 13px;
+  line-height: 18px;
+  font-weight: 700;
+  color: var(--muted);
+}
+
+.replay-felt {
+  position: relative;
+  flex: 1 1 auto;
+  min-height: 0;
+  container-type: size;
+}
+
+.replay-felt .table {
+  position: absolute;
+  inset: 0;
+  margin: 0;
+}
+
+/* The replay table holds the players of that hand only: no free seats, no counters of the whole game. */
+.table-replay .seat-free,
+.table-replay .pills {
+  display: none !important;
+}
+
+.replay-step {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  margin: 0;
+  min-height: 22px;
+  font-size: 15px;
+  line-height: 20px;
+}
+
+.replay-step b {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.replay-step span {
+  flex: none;
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--muted);
+}
+
+.replay-controls {
+  display: flex;
+  justify-content: center;
+  gap: 8px;
+  flex: none;
+}
+
+.replay-controls .rb {
+  min-width: 48px;
+  min-height: 48px;
+}
+
+.replay-controls .rb:disabled {
+  opacity: 0.35;
+}
+
+.replay-speed {
+  font-size: 15px;
+  font-weight: 800;
+}
+
+.log-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.log-replay {
+  flex: none;
+  min-height: 44px;
+}
+
+@media (min-width: 900px) and (min-height: 560px) {
+  .sheet.sheet-replay {
+    z-index: 60;
+    top: 70px;
+    bottom: auto;
+    left: 50%;
+    right: auto;
+    width: min(980px, calc(100vw - 80px));
+    height: min(720px, calc(100dvh - 100px));
+    translate: -50% 0;
+    border-radius: 20px;
+    padding-bottom: 14px;
+  }
+
+  /* The plates hang over the rail: room for them on both sides, as round the table of the game. */
+  .replay-felt .table {
+    inset: auto;
+    top: 50%;
+    left: 50%;
+    width: min(calc(100cqw - 200px), calc((100cqh - 80px) * 1.958));
+    height: auto;
+    aspect-ratio: 940 / 480;
+    translate: -50% -50%;
+  }
+}
+
+@media (max-height: 512px) and (orientation: landscape) {
+  .sheet.sheet-replay {
+    top: 48px;
+    left: 0;
+    width: auto;
+    border-radius: 0;
+    padding-bottom: 6px;
+  }
+
+  .sheet-replay .sheet-head {
+    min-height: 44px;
+  }
+
+  .replay {
+    gap: 4px;
+  }
+
+  .replay-hand {
+    display: none;
+  }
+
+  .replay-controls .rb {
+    min-width: 44px;
+    min-height: 44px;
+  }
+
+  /* In the game my cards live in the right column; the replayer has none, so they lie on its table, beside my plate:
+     above it they would cover the boards of so low a table. */
+  .table-replay .mine {
+    display: flex;
+    left: calc(var(--me-w) / 2 + 6px);
+    bottom: calc(var(--me-h) / -2);
+    transform: none;
+    zoom: 0.8;
+  }
+}

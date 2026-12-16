@@ -22,6 +22,11 @@ import {
   discardPanel,
   errorText,
   gameTitle,
+  compactSeats,
+  replayHands,
+  replayHoldMs,
+  replaySteps,
+  type LogHandView,
   headerTitle,
   hostRequests,
   keyNotice,
@@ -216,7 +221,7 @@ const LINK_TEXT: Partial<Record<ClientState['link'], string>> = {
   offline: 'Нет связи с сервером. Подключаемся снова…',
 };
 
-type Sheet = 'none' | 'menu' | 'chat' | 'log' | 'closed' | 'key' | { seat: number };
+type Sheet = 'none' | 'menu' | 'chat' | 'log' | 'replay' | 'closed' | 'key' | { seat: number };
 
 type Send = (message: ClientMessage) => void;
 
@@ -232,30 +237,34 @@ function loadPrefs(): Prefs {
  * The pace of the table (stage D3): the views from the server go through a queue of steps (paceSteps), each held its
  * least length; the queue never lags more than PACE.maxLag and lets my own buttons come within PACE.myTurn (squeeze).
  */
-function usePaced(target: TableView | null): { view: TableView | null; kind: PaceKind } {
+function usePaced(target: TableView | null, speed = 1, jump = false): { view: TableView | null; kind: PaceKind } {
   const [shown, setShown] = useState<{ view: TableView | null; kind: PaceKind }>({ view: target, kind: 'now' });
   const queue = useRef<PaceStep[]>([]);
   const tail = useRef<TableView | null>(target);
   const timer = useRef<number | null>(null);
   const due = useRef(0);
   const play = useRef<() => void>(() => undefined);
+  const rate = useRef(speed);
+  rate.current = speed;
   play.current = () => {
     timer.current = null;
     const step = queue.current.shift();
     if (step === undefined) return;
     setShown({ view: step.view, kind: step.kind });
     if (step.ms > 0 || queue.current.length > 0) {
-      due.current = performance.now() + step.ms;
-      timer.current = window.setTimeout(() => play.current(), step.ms);
+      const ms = step.ms / rate.current;
+      due.current = performance.now() + ms;
+      timer.current = window.setTimeout(() => play.current(), ms);
     }
   };
   useEffect(() => {
-    if (target === null) {
+    // The replayer going back, or to another hand: the step at once, nothing in between.
+    if (target === null || jump) {
       queue.current = [];
-      tail.current = null;
+      tail.current = target;
       if (timer.current !== null) window.clearTimeout(timer.current);
       timer.current = null;
-      setShown({ view: null, kind: 'now' });
+      setShown({ view: target, kind: 'now' });
       return;
     }
     if (target === tail.current) return;
@@ -271,6 +280,7 @@ function usePaced(target: TableView | null): { view: TableView | null; kind: Pac
       due.current = performance.now() + (fit[0] ?? 0);
     }
     if (timer.current === null) play.current();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [target]);
   useEffect(() => () => {
     if (timer.current !== null) window.clearTimeout(timer.current);
@@ -287,6 +297,12 @@ function TableScreen({ tableId, session, onSignedOut }: { tableId: string; sessi
   const [state, setState] = useState<ClientState | null>(null);
   const [now, setNow] = useState(() => performance.now());
   const [sheet, setSheet] = useState<Sheet>('none');
+  // The replayer: the hand it opens with; null is the last one played.
+  const [replayHand, setReplayHand] = useState<number | null>(null);
+  const openReplay = (handNo: number | null) => {
+    setReplayHand(handNo);
+    setSheet('replay');
+  };
   const [raising, setRaising] = useState(false);
   const [picked, setPicked] = useState<string | null>(null);
   const [draft, setDraft] = useState('');
@@ -350,7 +366,7 @@ function TableScreen({ tableId, session, onSignedOut }: { tableId: string; sessi
   // My turn closes the chat, the menu and the log; the typed message stays.
   const myMove = zone === 'turn' || zone === 'discard' || zone === 'rit' || zone === 'choice';
   useEffect(() => {
-    if (myMove) setSheet((open) => (open === 'chat' || open === 'menu' || open === 'log' || open === 'key' ? 'none' : open));
+    if (myMove) setSheet((open) => (open === 'chat' || open === 'menu' || open === 'log' || open === 'replay' || open === 'key' ? 'none' : open));
   }, [myMove]);
 
   // A new turn starts with the raise panel shut, a new hand with nothing picked.
@@ -554,6 +570,7 @@ function TableScreen({ tableId, session, onSignedOut }: { tableId: string; sessi
                 queued={queued}
                 onQueue={setQueued}
                 onLog={() => setSheet('log')}
+                onReplay={() => openReplay(null)}
                 leaving={leaving}
                 onLeave={leave}
               />
@@ -561,7 +578,12 @@ function TableScreen({ tableId, session, onSignedOut }: { tableId: string; sessi
           )}
           {sheet === 'log' && (
             <SheetBox title="Лог раздач" kind="full" onClose={() => setSheet('none')}>
-              <LogBlock view={view} send={send} log={state.log} />
+              <LogBlock view={view} send={send} log={state.log} onReplay={openReplay} />
+            </SheetBox>
+          )}
+          {sheet === 'replay' && (
+            <SheetBox title="Реплеер" kind="full" className="sheet-replay" onClose={() => setSheet('none')}>
+              <Replayer view={view} send={send} log={state.log} start={replayHand} />
             </SheetBox>
           )}
           {sheet === 'key' && (
@@ -870,6 +892,7 @@ function Felt({
   onPick,
   runout,
   pace,
+  replay = false,
 }: {
   view: TableView;
   elapsed: number;
@@ -881,6 +904,8 @@ function Felt({
   onPick: (card: string) => void;
   runout: { step: RunoutStep; seats: Record<number, RunoutSeat> } | null;
   pace: PaceKind;
+  /** The replayer's table (stage D4): the same drawing, its own name. */
+  replay?: boolean;
 }) {
   const seats = seatModels(view);
   const phone = tableSpots(seats.length, 'phone');
@@ -920,8 +945,8 @@ function Felt({
   return (
     <section
       ref={ref}
-      className={`table rows-${Math.max(1, rows.length)} pace-${pace}`}
-      aria-label="Стол"
+      className={`table rows-${Math.max(1, rows.length)} pace-${pace}${replay ? ' table-replay' : ''}`}
+      aria-label={replay ? 'Реплей' : 'Стол'}
       data-hand={hand?.handNo ?? 0}
       data-phase={hand?.phase ?? 'none'}
       data-pace={pace}
@@ -1837,9 +1862,23 @@ function ResultBox({ view, sinceEnd }: { view: TableView; sinceEnd: number }) {
 // Sheets over the table
 // ---------------------------------------------------------------------------
 
-function SheetBox({ title, note, kind, onClose, children }: { title: string; note?: string; kind: 'chat' | 'full'; onClose: () => void; children: ReactNode }) {
+function SheetBox({
+  title,
+  note,
+  kind,
+  className = '',
+  onClose,
+  children,
+}: {
+  title: string;
+  note?: string;
+  kind: 'chat' | 'full';
+  className?: string;
+  onClose: () => void;
+  children: ReactNode;
+}) {
   return (
-    <section className={`sheet sheet-${kind}`} aria-label={title}>
+    <section className={`sheet sheet-${kind} ${className}`} aria-label={title}>
       <div className="sheet-head">
         <div>
           <div className="sheet-title">{title}</div>
@@ -1926,6 +1965,7 @@ function TableMenu({
   queued,
   onQueue,
   onLog,
+  onReplay,
   leaving,
   onLeave,
 }: {
@@ -1936,6 +1976,7 @@ function TableMenu({
   queued: number | null;
   onQueue: (amount: number | null) => void;
   onLog: () => void;
+  onReplay: () => void;
   leaving: boolean;
   onLeave: () => void;
 }) {
@@ -1975,6 +2016,9 @@ function TableMenu({
             </button>
             <button className="mb" type="button" onClick={onLog}>
               Лог раздач
+            </button>
+            <button className="mb" type="button" onClick={onReplay}>
+              Реплеер
             </button>
           </div>
           {open === 'rebuy' && (
@@ -2340,7 +2384,172 @@ function HostSettings({ view, send }: { view: TableView; send: (message: ClientM
 }
 
 
-function LogBlock({ view, send, log }: { view: TableView; send: (message: ClientMessage) => void; log: ClientState['log'] }) {
+const REPLAY_ICONS = {
+  prevHand: 'M6 5v14M19 6l-9 6 9 6z',
+  back: 'M15 6l-6 6 6 6',
+  play: 'M8 5l11 7-11 7z',
+  pause: 'M8 5v14M16 5v14',
+  forward: 'M9 6l6 6-6 6',
+  nextHand: 'M18 5v14M5 6l9 6-9 6z',
+};
+
+/** Stage D4: a played hand step by step on a table of its own, made only of the log (replaySteps). */
+function Replayer({ view, send, log, start }: { view: TableView; send: Send; log: ClientState['log']; start: number | null }) {
+  useEffect(() => {
+    send({ type: 'get-log' });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+  const hands = useMemo(() => replayHands(log ?? []), [log]);
+  const [handNo, setHandNo] = useState(start);
+  const [speed, setSpeed] = useState<1 | 2>(1);
+  // The table as it was when the replayer opened: the views that keep coming do not restart the hand.
+  const [base] = useState(view);
+  if (log === null) return <p className="menu-note">Загружаем лог…</p>;
+  if (hands.length === 0) return <p className="menu-note">Сыгранных раздач ещё нет.</p>;
+  const found = hands.findIndex((entry) => entry.handNo === handNo);
+  const index = found < 0 ? hands.length - 1 : found;
+  const entry = hands[index] as LogHandView;
+  const go = (k: number) => setHandNo((hands[k] as LogHandView).handNo);
+  return (
+    <ReplayHand
+      key={entry.handNo}
+      entry={entry}
+      base={base}
+      speed={speed}
+      onSpeed={setSpeed}
+      onPrev={index > 0 ? () => go(index - 1) : null}
+      onNext={index < hands.length - 1 ? () => go(index + 1) : null}
+    />
+  );
+}
+
+function ReplayHand({
+  entry,
+  base,
+  speed,
+  onSpeed,
+  onPrev,
+  onNext,
+}: {
+  entry: LogHandView;
+  base: TableView;
+  speed: 1 | 2;
+  onSpeed: (speed: 1 | 2) => void;
+  onPrev: (() => void) | null;
+  onNext: (() => void) | null;
+}) {
+  const steps = useMemo(() => replaySteps(entry, base).map((step) => ({ ...step, view: compactSeats(step.view) })), [entry, base]);
+  const [at, setAt] = useState(0);
+  const [playing, setPlaying] = useState(true);
+  // Back a step: shown at once; forward: through the queue of the game.
+  const [jump, setJump] = useState(true);
+  const last = steps.length - 1;
+  const step = steps[Math.min(at, last)] as (typeof steps)[number];
+  const paced = usePaced(step.view, speed, jump);
+  useEffect(() => {
+    if (!playing) return;
+    if (at >= last) {
+      setPlaying(false);
+      return;
+    }
+    const before = at > 0 ? (steps[at - 1]?.view ?? null) : null;
+    const timer = window.setTimeout(() => {
+      setJump(false);
+      setAt(at + 1);
+    }, replayHoldMs(before, step.view) / speed);
+    return () => window.clearTimeout(timer);
+  }, [playing, at, speed, last, steps, step]);
+  const move = (k: number) => {
+    setJump(k < at);
+    setAt(Math.max(0, Math.min(last, k)));
+  };
+  const toggle = () => {
+    if (playing) setPlaying(false);
+    else {
+      if (at >= last) move(0);
+      setPlaying(true);
+    }
+  };
+  const time = new Date(entry.at).toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit' });
+  return (
+    <div className="replay" data-hand={entry.handNo}>
+      <p className="replay-hand">
+        Раздача {entry.handNo} · {gameTitle(entry.variant)} · {time}
+      </p>
+      <div className="replay-felt">
+        <Felt
+          replay
+          view={paced.view ?? step.view}
+          pace={paced.kind}
+          elapsed={0}
+          reactions={[]}
+          canSit={false}
+          onSit={() => undefined}
+          picking={false}
+          picked={null}
+          onPick={() => undefined}
+          runout={null}
+        />
+      </div>
+      <p className="replay-step" aria-live="polite">
+        <b>{step.label}</b>
+        <span>
+          {Math.min(at, last) + 1} / {steps.length}
+        </span>
+      </p>
+      <div className="replay-controls">
+        <button className="rb rb-icon" type="button" aria-label="Предыдущая раздача" disabled={onPrev === null} onClick={() => onPrev?.()}>
+          <Icon d={REPLAY_ICONS.prevHand} />
+        </button>
+        <button
+          className="rb rb-icon"
+          type="button"
+          aria-label="Шаг назад"
+          disabled={at === 0}
+          onClick={() => {
+            setPlaying(false);
+            move(at - 1);
+          }}
+        >
+          <Icon d={REPLAY_ICONS.back} />
+        </button>
+        <button className="rb rb-icon replay-play" type="button" aria-label={playing ? 'Пауза' : 'Воспроизвести'} onClick={toggle}>
+          <Icon d={playing ? REPLAY_ICONS.pause : REPLAY_ICONS.play} />
+        </button>
+        <button
+          className="rb rb-icon"
+          type="button"
+          aria-label="Шаг вперёд"
+          disabled={at >= last}
+          onClick={() => {
+            setPlaying(false);
+            move(at + 1);
+          }}
+        >
+          <Icon d={REPLAY_ICONS.forward} />
+        </button>
+        <button className="rb rb-icon" type="button" aria-label="Следующая раздача" disabled={onNext === null} onClick={() => onNext?.()}>
+          <Icon d={REPLAY_ICONS.nextHand} />
+        </button>
+        <button className="rb replay-speed" type="button" aria-label="Скорость" onClick={() => onSpeed(speed === 1 ? 2 : 1)}>
+          ×{speed}
+        </button>
+      </div>
+    </div>
+  );
+}
+
+function LogBlock({
+  view,
+  send,
+  log,
+  onReplay,
+}: {
+  view: TableView;
+  send: (message: ClientMessage) => void;
+  log: ClientState['log'];
+  onReplay: (handNo: number) => void;
+}) {
   const [open, setOpen] = useState(true);
   // The log comes on request: asked once when the panel opens.
   useEffect(() => {
@@ -2381,14 +2590,26 @@ function LogBlock({ view, send, log }: { view: TableView; send: (message: Client
       {open && log !== null && (
         <ol className="log">
           {entries.length === 0 && <li className="menu-note">Раздач ещё не было.</li>}
-          {[...entries].reverse().map((entry, k) => (
+          {[...entries].reverse().map((entry, k) => {
+            const raw = (log ?? [])[entries.length - 1 - k];
+            return (
             <li key={k} className={entry.title === null ? 'log-note' : 'log-hand'}>
-              {entry.title !== null && <h4>{entry.title}</h4>}
+              {entry.title !== null && (
+                <div className="log-head">
+                  <h4>{entry.title}</h4>
+                  {raw?.kind === 'hand' && (
+                    <button className="btn btn-quiet log-replay" type="button" onClick={() => onReplay(raw.handNo)}>
+                      Реплей
+                    </button>
+                  )}
+                </div>
+              )}
               {entry.lines.map((line, j) => (
                 <p key={j}>{line}</p>
               ))}
             </li>
-          ))}
+            );
+          })}
         </ol>
       )}
       <p className="menu-note">До закрытия стола в логе ваши карты и те, что открыты на вскрытии или показаны; после закрытия — все карты.</p>
