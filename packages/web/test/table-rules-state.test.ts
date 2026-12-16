@@ -1,6 +1,6 @@
 /** Stage D5 on the screen: rabbit hunting (later the random bomb pot and the straddle). */
 import { describe, expect, it } from 'vitest';
-import { canRabbit, headerTitle, logText, rabbitRows, rabbitWords, replaySteps, settingsChanges, settingsForm } from '../src/table/state.js';
+import { canRabbit, headerTitle, lastActions, logText, rabbitRows, rabbitWords, replaySteps, settingsChanges, settingsForm, straddleSwitch } from '../src/table/state.js';
 import type { LogEntryView } from '../src/table/types.js';
 import { done, hand, view } from './fixtures.js';
 
@@ -112,5 +112,55 @@ describe('the random bomb pot on the screen', () => {
     };
     expect(logText(entry).title).toBe('Раздача 5: Texas · Bomb Pot');
     expect(replaySteps(entry as never, view())[0]?.label).toBe('Bomb Pot 6');
+  });
+});
+
+describe('the straddle on the screen', () => {
+  const straddleHand = () =>
+    hand({
+      seats: [
+        { seat: 4, playerId: 'bob', nick: 'Боб', stack: 199, bet: 1, committed: 1, folded: false, allIn: false, cards: null, thrown: null },
+        { seat: 6, playerId: 'cat', nick: 'Кэт', stack: 198, bet: 2, committed: 2, folded: false, allIn: false, cards: null, thrown: null },
+        { seat: 1, playerId: 'ann', nick: 'Аня', stack: 196, bet: 4, committed: 4, folded: false, allIn: false, cards: ['As', 'Td'], thrown: null },
+      ],
+      history: [
+        { street: 'preflop', seat: 4, type: 'small-blind', amount: 1, to: 1, allIn: false },
+        { street: 'preflop', seat: 6, type: 'big-blind', amount: 2, to: 2, allIn: false },
+        { street: 'preflop', seat: 1, type: 'straddle', amount: 4, to: 4, allIn: false },
+      ],
+      pot: 7,
+      toAct: 4,
+      legal: null,
+    });
+
+  it('the word at the seat, the log, the replayer with the blinds', () => {
+    expect(lastActions(straddleHand())).toEqual({ 1: 'Straddle' });
+    const entry: LogEntryView = {
+      kind: 'hand', handNo: 6, variant: 'texas', button: 6, at: 0,
+      players: [{ seat: 1, nick: 'Аня', stack: 200 }, { seat: 4, nick: 'Боб', stack: 200 }, { seat: 6, nick: 'Кэт', stack: 200 }],
+      actions: [...straddleHand().history, { street: 'preflop', seat: 4, type: 'fold', amount: 0, to: 0, allIn: false }, { street: 'preflop', seat: 6, type: 'fold', amount: 0, to: 0, allIn: false }],
+      boards: [[]], secondRun: null,
+      pots: [{ amount: 7, winners: [1], results: [[1]] }], hands: [], net: [], dead: 0, serverCommitment: 'f'.repeat(64),
+    };
+    expect(logText(entry).lines[1]).toBe('Префлоп: Боб малый блайнд 1, Кэт большой блайнд 2, Аня straddle 4, Боб пас, Кэт пас');
+    const first = replaySteps(entry as never, view())[0]?.view.hand;
+    expect(first?.seats.map((seat) => [seat.seat, seat.bet])).toEqual([
+      [1, 4],
+      [4, 1],
+      [6, 2],
+    ]);
+    expect(replaySteps(entry as never, view()).map((step) => step.label).slice(1)).toEqual(['Боб: Fold', 'Кэт: Fold', 'Банк забирает Аня']);
+  });
+
+  it('my switch in the menu when the host allows it; the host setting', () => {
+    expect(straddleSwitch(view())).toBeNull();
+    const allowed = view({ config: { ...view().config, straddle: true } });
+    expect(straddleSwitch(allowed)).toEqual({ on: false });
+    const on = view({ config: allowed.config, players: allowed.players.map((p) => (p.playerId === 'ann' ? { ...p, straddle: true } : p)) });
+    expect(straddleSwitch(on)).toEqual({ on: true });
+    expect(straddleSwitch(view({ config: allowed.config }, 'nobody'))).toBeNull();
+    const form = settingsForm(allowed.config);
+    expect(form.straddle).toBe(true);
+    expect(settingsChanges({ ...form, straddle: false }, allowed.config)).toEqual({ straddle: false });
   });
 });

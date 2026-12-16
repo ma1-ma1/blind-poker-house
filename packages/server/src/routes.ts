@@ -69,6 +69,8 @@ export function toCommand(playerId: string, message: Record<string, unknown>): T
       return typeof message.text === 'string' ? { type: 'chat', playerId, text: message.text } : null;
     case 'rabbit':
       return { type: 'rabbit', playerId };
+    case 'set-straddle':
+      return typeof message.on === 'boolean' ? { type: 'set-straddle', playerId, on: message.on } : null;
     case 'show-cards':
       return Array.isArray(message.cards) && message.cards.every((card) => typeof card === 'string')
         ? { type: 'show-cards', playerId, cards: message.cards as string[] }

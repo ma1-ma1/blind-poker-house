@@ -25,6 +25,7 @@ import {
   canRabbit,
   compactSeats,
   rabbitRows,
+  straddleSwitch,
   replayHands,
   replayHoldMs,
   replaySteps,
@@ -2045,6 +2046,16 @@ function TableMenu({
             <button className="mb" type="button" onClick={onReplay}>
               Реплеер
             </button>
+            {straddleSwitch(view) !== null && (
+              <button
+                className={`mb ${straddleSwitch(view)?.on ? 'mb-on' : ''}`}
+                type="button"
+                aria-pressed={straddleSwitch(view)?.on}
+                onClick={() => send({ type: 'set-straddle', on: !(straddleSwitch(view)?.on ?? false) })}
+              >
+                Straddle, когда я UTG: {straddleSwitch(view)?.on ? 'да' : 'нет'}
+              </button>
+            )}
           </div>
           {open === 'rebuy' && (
             <div className="menu-open">
@@ -2401,6 +2412,10 @@ function HostSettings({ view, send }: { view: TableView; send: (message: ClientM
         <label className="check">
           <input type="checkbox" checked={form.rabbit} onChange={(event) => setForm({ ...form, rabbit: event.target.checked })} />
           Rabbit hunting
+        </label>
+        <label className="check">
+          <input type="checkbox" checked={form.straddle} onChange={(event) => setForm({ ...form, straddle: event.target.checked })} />
+          Straddle (UTG, 2 BB)
         </label>
       </div>
       {view.configNext !== null && <p className="menu-note">Изменения вступят в силу со следующей раздачи.</p>}

@@ -210,8 +210,11 @@ export function seatSpots(count: number): Array<{ x: number; y: number }> {
 /** What each seat did last on this street, in words. */
 export function lastActions(hand: HandView): Record<number, string> {
   const words = (entry: HistoryEntry): string => {
-    if (entry.allIn && entry.type !== 'small-blind' && entry.type !== 'big-blind' && entry.type !== 'ante') return 'All-in';
+    if (entry.allIn && entry.type !== 'small-blind' && entry.type !== 'big-blind' && entry.type !== 'ante' && entry.type !== 'straddle') return 'All-in';
     switch (entry.type) {
+      case 'straddle':
+        // The chips in front show the 2 BB; the word says what they are (stage D5).
+        return 'Straddle';
       case 'small-blind':
       case 'big-blind':
       case 'ante':
@@ -579,6 +582,8 @@ export interface SettingsForm {
   runItTwice: boolean;
   /** Rabbit hunting (stage D5). */
   rabbit: boolean;
+  /** The straddle allowed (stage D5). */
+  straddle: boolean;
 }
 
 export function settingsForm(config: TableConfigView): SettingsForm {
@@ -597,6 +602,7 @@ export function settingsForm(config: TableConfigView): SettingsForm {
     mode: config.schedule.mode,
     runItTwice: config.runItTwice,
     rabbit: config.rabbit === true,
+    straddle: config.straddle === true,
   };
 }
 
@@ -621,6 +627,7 @@ export function settingsChanges(form: SettingsForm, config: TableConfigView): Ta
   }
   if (form.runItTwice !== config.runItTwice) changes.runItTwice = form.runItTwice;
   if (form.rabbit !== (config.rabbit === true)) changes.rabbit = form.rabbit;
+  if (form.straddle !== (config.straddle === true)) changes.straddle = form.straddle;
   return changes;
 }
 
@@ -692,6 +699,8 @@ function actionWord(type: string, amount: number, to: number): string {
       return `большой блайнд ${amount}`;
     case 'ante':
       return `взнос ${amount}`;
+    case 'straddle':
+      return `straddle ${amount}`;
     case 'fold':
       return 'пас';
     case 'check':
@@ -1690,7 +1699,7 @@ export interface ReplayStep {
 
 const REPLAY_STREET: Record<string, string> = { flop: 'Флоп', turn: 'Тёрн', river: 'Ривер' };
 const STREET_CARDS: Record<string, number> = { preflop: 0, flop: 3, turn: 4, river: 5 };
-const FORCED = new Set(['small-blind', 'big-blind', 'ante']);
+const FORCED = new Set(['small-blind', 'big-blind', 'ante', 'straddle']);
 
 function replayWord(action: LogHandView['actions'][number]): string {
   if (action.allIn && action.type !== 'fold' && action.type !== 'check') return `All-in ${chips(action.to)}`;
@@ -1967,4 +1976,15 @@ export function rabbitWords(boards: readonly (readonly string[])[], rabbit: read
   };
   if (rabbit.length === 1) return one(boards[0]?.length ?? 0, rabbit[0] ?? []);
   return rabbit.map((cards, k) => `борд ${k + 1} — ${one(boards[k]?.length ?? 0, cards)}`).join('; ');
+}
+
+// ---------------------------------------------------------------------------
+// Stage D5: the straddle
+// ---------------------------------------------------------------------------
+
+/** My straddle switch in the menu: shown when the host allows it and I sit at the table. */
+export function straddleSwitch(view: TableView): { on: boolean } | null {
+  const you = view.you;
+  if (view.config.straddle !== true || view.closed !== null || you === null || you.seat === null) return null;
+  return { on: you.straddle === true };
 }

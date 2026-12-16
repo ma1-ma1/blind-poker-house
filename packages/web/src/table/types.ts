@@ -115,6 +115,8 @@ export interface PlayerView {
   /** Hands won and rebuys at this table (stage D3); a server before it sends neither. */
   wins?: number;
   rebuys?: number;
+  /** The player's straddle switch (stage D5). */
+  straddle?: boolean;
 }
 
 export interface TableConfigView {
@@ -142,6 +144,8 @@ export interface TableConfigView {
   rabbit?: boolean;
   /** The pause after a hand by how it ended (stage D3); older servers did not send it. */
   pauseByHand?: boolean;
+  /** The straddle is allowed (stage D5). */
+  straddle?: boolean;
 }
 
 export interface TableView {
@@ -200,6 +204,7 @@ export type ClientMessage =
   | { type: 'vote-host'; playerId: string }
   | { type: 'show-cards'; cards: string[] }
   | { type: 'rabbit' }
+  | { type: 'set-straddle'; on: boolean }
   | { type: 'close-table' }
   | { type: 'get-log' }
   | { type: 'chat'; text: string }
@@ -210,7 +215,7 @@ export const REACTIONS = ['👍', '👏', '😂', '😮', '😢', '🔥'] as con
 
 /** What the host may change during the game. */
 export type TableSettingsView = Partial<
-  Pick<TableConfigView, 'smallBlind' | 'bigBlind' | 'buyIn' | 'turnMs' | 'pauseMs' | 'timeBank' | 'bombPot' | 'schedule' | 'runItTwice' | 'rabbit'>
+  Pick<TableConfigView, 'smallBlind' | 'bigBlind' | 'buyIn' | 'turnMs' | 'pauseMs' | 'timeBank' | 'bombPot' | 'schedule' | 'runItTwice' | 'rabbit' | 'straddle'>
 >;
 
 /** Messages from the server. */
