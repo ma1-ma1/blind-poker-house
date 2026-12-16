@@ -46,6 +46,12 @@ export interface HandSetup {
   readonly bombPot?: number;
   /** Offer to run it twice when nobody can bet any more. Off unless set. */
   readonly runItTwice?: boolean;
+  /**
+   * The straddle (stage D5): the first player after the big blind puts in two big blinds blind, before the cards. He
+   * acts last before the flop, with the option, as the big blind does; the bet to call is 2 BB, a raise goes to 4 BB
+   * at least. Only with blinds, at least three players, and a stack of more than two big blinds.
+   */
+  readonly straddle?: boolean;
 }
 
 export interface SeatState {
@@ -86,6 +92,7 @@ export interface HistoryEntry {
     | 'ante'
     | 'small-blind'
     | 'big-blind'
+    | 'straddle'
     | 'fold'
     | 'check'
     | 'call'
@@ -228,6 +235,8 @@ function validateSetup(setup: HandSetup): void {
   if (setup.runItTwice !== undefined && typeof setup.runItTwice !== 'boolean') {
     throw new RangeError('runItTwice must be true or false');
   }
+  if (setup.straddle !== undefined && typeof setup.straddle !== 'boolean') throw new RangeError('straddle must be true or false');
+  if (setup.straddle === true && setup.bombPot !== undefined) throw new RangeError('no straddle in a bomb pot');
 
   if (!Array.isArray(setup.players) || setup.players.length < 2) {
     throw new RangeError('a hand needs at least two players');
@@ -260,6 +269,9 @@ export function startHand(setup: HandSetup): HandState {
   );
   const layout = dealLayout(setup.variant, order.length);
   const stackOf = new Map(setup.players.map((player) => [player.seat, player.stack]));
+  if (setup.straddle === true && (order.length < 3 || (stackOf.get(order[2] as number) ?? 0) <= 2 * setup.bigBlind)) {
+    throw new RangeError('a straddle needs three players and a stack of more than two big blinds after the big blind');
+  }
   const spec = VARIANTS[setup.variant];
 
   const state: HandState = {
@@ -272,6 +284,7 @@ export function startHand(setup: HandSetup): HandState {
       deck: [...setup.deck],
       ...(setup.bombPot === undefined ? {} : { bombPot: setup.bombPot }),
       ...(setup.runItTwice === undefined ? {} : { runItTwice: setup.runItTwice }),
+      ...(setup.straddle === undefined ? {} : { straddle: setup.straddle }),
     },
     order,
     seats: order.map((seat, position) => ({
@@ -316,6 +329,15 @@ export function startHand(setup: HandSetup): HandState {
   const bigIndex = headsUp ? 0 : 1;
   post(state, smallIndex, setup.smallBlind, 'small-blind');
   post(state, bigIndex, setup.bigBlind, 'big-blind');
+  if (setup.straddle === true) {
+    // A third blind of 2 BB: the bet to call, and the step of a raise (to 4 BB at least).
+    const straddleIndex = bigIndex + 1;
+    post(state, straddleIndex, 2 * setup.bigBlind, 'straddle');
+    state.level = 2 * setup.bigBlind;
+    state.minRaise = 2 * setup.bigBlind;
+    proceed(state, straddleIndex + 1);
+    return state;
+  }
   proceed(state, bigIndex + 1);
   return state;
 }
@@ -331,7 +353,7 @@ function record(state: HandState, seat: SeatState, type: HistoryEntry['type'], a
   state.history.push({ street: state.street, seat: seat.seat, type, amount, to: seat.bet, allIn: seat.allIn });
 }
 
-function post(state: HandState, index: number, chips: number, type: 'ante' | 'small-blind' | 'big-blind'): void {
+function post(state: HandState, index: number, chips: number, type: 'ante' | 'small-blind' | 'big-blind' | 'straddle'): void {
   const seat = must(state.seats[index], 'posting seat');
   const amount = Math.min(chips, seat.stack);
   pay(seat, amount);

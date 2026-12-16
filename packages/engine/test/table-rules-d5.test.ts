@@ -2,6 +2,7 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import {
+  act,
   apply,
   bombDraw,
   cardToString,
@@ -10,16 +11,21 @@ import {
   fromHex,
   legalActions,
   nextDue,
+  replayHand,
   replayTable,
+  startHand,
   revealFile,
   tableLog,
   viewFor,
+  type HandAction,
+  type HandSetup,
+  type HandState,
   type LogHand,
   type TableEvent,
   type VariantId,
 } from '../src/index.js';
 import { verifyReveal } from '../../verifier/src/index.js';
-import { CONFIG, Harness } from './table-harness.js';
+import { CONFIG, finishHand, Harness } from './table-harness.js';
 
 interface Fixture {
   events: TableEvent[];
@@ -370,5 +376,192 @@ describe('the random bomb pot at the table', () => {
     expect([offDouble.state.hand?.state.setup.bombPot, offDouble.state.hands.at(-1)?.bomb]).toEqual([6, { chance: 100, played: true }]);
     // Two boards stay two boards.
     expect(offDouble.state.hand?.state.boards).toHaveLength(2);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// 3. The straddle
+// ---------------------------------------------------------------------------
+
+const DECK = Array.from({ length: 52 }, (_, card) => card);
+
+function straddled(variant: VariantId = 'texas', stacks = [200, 200, 200, 200], extra: Partial<HandSetup> = {}): HandState {
+  // Seats 1..4, the button on 4: deal order 1 (SB), 2 (BB), 3 (UTG, the straddle), 4.
+  return startHand({
+    variant,
+    button: 4,
+    smallBlind: 1,
+    bigBlind: 2,
+    players: stacks.map((stack, k) => ({ seat: k + 1, stack })),
+    deck: DECK,
+    straddle: true,
+    ...extra,
+  });
+}
+
+const step = (state: HandState, seat: number, action: Omit<HandAction, 'seat'>): HandState => {
+  const result = act(state, { ...action, seat } as HandAction);
+  if (!result.ok) throw new Error(`${seat} ${action.type}: ${result.error.code}`);
+  return result.state;
+};
+
+describe('the straddle in the hand', () => {
+  it('UTG puts in 2 BB blind; the bet to call is 2 BB, a raise goes to 4 BB at least; the next seat acts first', () => {
+    const state = straddled();
+    expect(state.history.map((e) => [e.seat, e.type, e.amount])).toEqual([
+      [1, 'small-blind', 1],
+      [2, 'big-blind', 2],
+      [3, 'straddle', 4],
+    ]);
+    expect(legalActions(state)).toEqual({ seat: 4, canCheck: false, call: 4, raise: { min: 8, max: 200 } });
+  });
+
+  it('the straddle acts last before the flop, with the option; after the flop all as usual', () => {
+    let state = straddled();
+    state = step(state, 4, { type: 'call' });
+    state = step(state, 1, { type: 'call' });
+    state = step(state, 2, { type: 'call' });
+    expect(legalActions(state)).toMatchObject({ seat: 3, canCheck: true, call: 0, raise: { min: 8 } });
+    state = step(state, 3, { type: 'check' });
+    expect(state.street).toBe('flop');
+    expect(legalActions(state)).toMatchObject({ seat: 1, canCheck: true, raise: { min: 2 } });
+    // A raise over the straddle: the option is gone, everyone answers it.
+    let raised = straddled();
+    raised = step(raised, 4, { type: 'raise', to: 8 });
+    expect(legalActions(raised)).toMatchObject({ seat: 1, call: 7, raise: { min: 12 } });
+  });
+
+  it('pot limit: the old formula with the straddle in the pot', () => {
+    const state = straddled('omaha-4');
+    // Pot 7, a call of 4: the pot after the call is 11, the most is a raise to 4 + 11.
+    expect(legalActions(state)).toEqual({ seat: 4, canCheck: false, call: 4, raise: { min: 8, max: 15 } });
+  });
+
+  it('only with blinds, three players and more than 2 BB behind', () => {
+    expect(() => startHand({ variant: 'texas', button: 2, smallBlind: 1, bigBlind: 2, players: [{ seat: 1, stack: 200 }, { seat: 2, stack: 200 }], deck: DECK, straddle: true })).toThrow(/three players/);
+    expect(() => straddled('texas', [200, 200, 4, 200])).toThrow(/more than two big blinds/);
+    expect(() => straddled('texas', [200, 200, 200, 200], { bombPot: 6 })).toThrow(/bomb pot/);
+    expect(straddled('texas', [200, 200, 5, 200]).history.at(-1)).toMatchObject({ type: 'straddle', amount: 4, allIn: false });
+  });
+
+  it('random hands of every game with straddles: the chips add up, replayHand gives the same hand', () => {
+    const games: VariantId[] = ['texas', 'super-texas', 'pineapple', 'omaha-4', 'omaha-5', 'omaha-4-double', 'omaha-5-double'];
+    let seed = 7;
+    const rand = () => {
+      seed = (seed * 1103515245 + 12345) % 2147483648;
+      return seed / 2147483648;
+    };
+    let played = 0;
+    for (let k = 0; k < 600; k += 1) {
+      const variant = games[k % games.length] as VariantId;
+      const count = 3 + Math.floor(rand() * 4);
+      const stacks = Array.from({ length: count }, () => 5 + Math.floor(rand() * 300));
+      if ((stacks[2] as number) <= 4) stacks[2] = 5;
+      const deck = [...DECK];
+      for (let i = 51; i > 0; i -= 1) {
+        const j = Math.floor(rand() * (i + 1));
+        [deck[i], deck[j]] = [deck[j] as number, deck[i] as number];
+      }
+      const setup: HandSetup = { variant, button: count, smallBlind: 1, bigBlind: 2, players: stacks.map((stack, s) => ({ seat: s + 1, stack })), deck, straddle: true, runItTwice: rand() < 0.5 };
+      let state = startHand(setup);
+      const actions: HandAction[] = [];
+      for (let guard = 0; state.phase !== 'complete' && guard < 300; guard += 1) {
+        let action: HandAction;
+        if (state.phase === 'discard') {
+          const seat = state.pending[0] as number;
+          action = { seat, type: 'discard', card: state.seats.find((s) => s.seat === seat)?.hole[0] as number };
+        } else if (state.phase === 'run-it-twice') {
+          action = { seat: state.pending[0] as number, type: 'run-it-twice', agree: rand() < 0.5 };
+        } else {
+          const legal = legalActions(state) as NonNullable<ReturnType<typeof legalActions>>;
+          const roll = rand();
+          action =
+            roll < 0.15 ? { seat: legal.seat, type: 'fold' } :
+            roll < 0.35 && legal.raise !== null ? { seat: legal.seat, type: 'raise', to: roll < 0.25 ? legal.raise.min : legal.raise.max } :
+            legal.canCheck ? { seat: legal.seat, type: 'check' } : { seat: legal.seat, type: 'call' };
+        }
+        const result = act(state, action);
+        if (!result.ok) throw new Error(`${JSON.stringify(action)}: ${result.error.code}`);
+        actions.push(action);
+        state = result.state;
+      }
+      expect(state.phase).toBe('complete');
+      const paid = (state.result?.net ?? []).reduce((sum, entry) => sum + entry.amount, 0);
+      expect(paid).toBe(0);
+      expect(replayHand(setup, actions)).toEqual(state);
+      played += 1;
+    }
+    expect(played).toBe(600);
+  });
+});
+
+describe('the straddle at the table', () => {
+  const fourSeated = (config: Partial<typeof CONFIG> = {}) => {
+    const table = new Harness({ ...CONFIG, straddle: true, ...config });
+    table.seat('host', 1);
+    table.seat('bob', 2);
+    table.seat('cat', 3);
+    table.seat('dan', 4);
+    table.run({ type: 'start', playerId: 'host' });
+    return table;
+  };
+
+  it('off on old tables and by default; the host allows it, a seated player turns his switch', () => {
+    for (const name of ['stage3-journal.json', 'stage5b-journal.json', 'stage-d4-journal.json']) {
+      const state = replayTable(fixture(name).events);
+      expect(state.config.straddle).toBe(false);
+      expect(state.players.every((p) => !p.straddle)).toBe(true);
+    }
+    const off = fourSeated({ straddle: false });
+    expect(off.attempt({ type: 'set-straddle', playerId: 'cat', on: true })).toMatchObject({ ok: false, error: { code: 'refused' } });
+    off.run({ type: 'set-config', playerId: 'host', changes: { straddle: true } });
+    off.run({ type: 'set-straddle', playerId: 'cat', on: true });
+    expect(off.view('cat').players.find((p) => p.playerId === 'cat')?.straddle).toBe(true);
+    expect(off.attempt({ type: 'set-straddle', playerId: 'cat', on: true })).toEqual({ ok: true, events: [] });
+    off.run({ type: 'join', playerId: 'eve', nick: 'eve' });
+    expect(off.attempt({ type: 'set-straddle', playerId: 'eve', on: true })).toMatchObject({ ok: false, error: { code: 'not-seated' } });
+  });
+
+  it('put in at the deal for the first after the big blind whose switch is on; never his own move', () => {
+    const table = fourSeated();
+    // The first button is seat 1: SB 2, BB 3, UTG 4.
+    table.run({ type: 'set-straddle', playerId: 'dan', on: true });
+    table.deal();
+    const hs = () => table.state.hand?.state as HandState;
+    expect(hs().setup.straddle).toBe(true);
+    expect(hs().history.at(-1)).toMatchObject({ seat: 4, type: 'straddle', amount: 4 });
+    expect(table.view('host').hand?.history.at(-1)).toMatchObject({ type: 'straddle', amount: 4 });
+    expect(table.state.players.find((p) => p.playerId === 'dan')?.timeouts).toBe(0);
+    finishHand(table);
+    // Next hand the button moves on: UTG is seat 1, whose switch is off.
+    table.deal();
+    expect(hs().setup.straddle).toBeUndefined();
+    finishHand(table);
+    expect(replayTable(table.events)).toEqual(table.state);
+  });
+
+  it('no straddle in a bomb pot, with two players, or with 2 BB or less behind', () => {
+    const bomb = fourSeated({ schedule: { mode: 'sequence', games: ['omaha-4-double'], change: { every: 'hand' } } });
+    bomb.run({ type: 'set-straddle', playerId: 'dan', on: true });
+    bomb.deal();
+    expect(bomb.state.hand?.state.setup.straddle).toBeUndefined();
+    expect(bomb.state.hand?.state.setup.bombPot).toBe(6);
+    const two = new Harness({ ...CONFIG, straddle: true });
+    two.seat('host', 1);
+    two.seat('bob', 2);
+    two.run({ type: 'start', playerId: 'host' });
+    two.run({ type: 'set-straddle', playerId: 'host', on: true });
+    two.run({ type: 'set-straddle', playerId: 'bob', on: true });
+    two.deal();
+    expect(two.state.hand?.state.setup.straddle).toBeUndefined();
+    const short = new Harness({ ...CONFIG, straddle: true });
+    short.seat('host', 1);
+    short.seat('bob', 2);
+    short.seat('cat', 3);
+    short.seat('dan', 4, 4);
+    short.run({ type: 'start', playerId: 'host' });
+    short.run({ type: 'set-straddle', playerId: 'dan', on: true });
+    short.deal();
+    expect(short.state.hand?.state.setup.straddle).toBeUndefined();
   });
 });

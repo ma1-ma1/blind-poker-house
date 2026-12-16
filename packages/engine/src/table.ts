@@ -24,7 +24,7 @@
 
 import { RUNOUT_STEP_MS, runoutSteps } from './runout.js';
 import { cardFromString, cardToString, type Card } from './cards.js';
-import { dealLayout, type AllInStreet } from './deal.js';
+import { dealLayout, dealOrder, type AllInStreet } from './deal.js';
 import { bombDraw, commitmentOf, deriveDeck, fromHex, matchesCommitment, TABLE_ID_PATTERN } from './deck.js';
 import {
   act,
@@ -109,6 +109,8 @@ export interface TableConfig {
   rabbit: boolean;
   /** After a rabbit, the next hand waits at least this long. */
   rabbitMs: number;
+  /** The straddle (stage D5): players may have the seat after the big blind put in 2 BB blind. */
+  straddle: boolean;
 }
 
 /** What older journals left out: a texas-only table without run it twice, the time and rebuy rules of the plan. */
@@ -127,6 +129,7 @@ export const TABLE_DEFAULTS: Pick<
   | 'pauseByHand'
   | 'rabbit'
   | 'rabbitMs'
+  | 'straddle'
 > = {
   schedule: { mode: 'sequence', games: ['texas'], change: { every: 'hand' } },
   bombPot: DEFAULT_BOMB_POT,
@@ -146,10 +149,11 @@ export const TABLE_DEFAULTS: Pick<
   // Older tables have no rabbit hunting; new tables get it from the server.
   rabbit: false,
   rabbitMs: 2500,
+  straddle: false,
 };
 
 /** What the host may change during the game. */
-export const SETTING_KEYS = ['smallBlind', 'bigBlind', 'buyIn', 'turnMs', 'pauseMs', 'timeBank', 'bombPot', 'schedule', 'runItTwice', 'rabbit'] as const;
+export const SETTING_KEYS = ['smallBlind', 'bigBlind', 'buyIn', 'turnMs', 'pauseMs', 'timeBank', 'bombPot', 'schedule', 'runItTwice', 'rabbit', 'straddle'] as const;
 export type TableSettings = Partial<Pick<TableConfig, (typeof SETTING_KEYS)[number]>>;
 
 export type TableConfigInput = Omit<TableConfig, keyof typeof TABLE_DEFAULTS> & Partial<typeof TABLE_DEFAULTS>;
@@ -183,6 +187,8 @@ export interface TablePlayer {
   wins: number;
   /** Rebuys at this table; the first buy-in is not one. */
   rebuys: number;
+  /** Straddle when I am the first after the big blind (stage D5): my switch, used at the deal. */
+  straddle: boolean;
 }
 
 const newPlayer = (playerId: string, nick: string): TablePlayer => ({
@@ -201,6 +207,7 @@ const newPlayer = (playerId: string, nick: string): TablePlayer => ({
   pending: 0,
   wins: 0,
   rebuys: 0,
+  straddle: false,
 });
 
 export type AttemptPhase = 'commit' | 'reveal';
@@ -390,6 +397,8 @@ export type TableEvent =
   | { type: 'cards-shown'; at: number; seat: number; cards: Card[] }
   /** Rabbit hunting: the board cards that would have come, by board (stage D5). */
   | { type: 'rabbit-shown'; at: number; seat: number; boards: Card[][] }
+  /** A player's straddle switch (stage D5). */
+  | { type: 'straddle-set'; at: number; playerId: string; on: boolean }
   | { type: 'close-requested'; at: number; by: string }
   | { type: 'table-closed'; at: number; reason: 'host' | 'idle' }
   | { type: 'chat'; at: number; playerId: string; text: string };
@@ -432,6 +441,7 @@ export type TableCommand =
   | { type: 'vote-host'; playerId: string; candidate: string; connected: readonly string[] }
   | { type: 'show-cards'; playerId: string; cards: readonly string[] }
   | { type: 'rabbit'; playerId: string }
+  | { type: 'set-straddle'; playerId: string; on: boolean }
   | { type: 'close-table'; playerId: string }
   | { type: 'chat'; playerId: string; text: string }
   // From the server itself:
@@ -523,6 +533,7 @@ export function validateConfig(config: TableConfig): void {
   }
   if (typeof config.pauseByHand !== 'boolean') throw new RangeError('the pause by hand is on or off');
   if (typeof config.rabbit !== 'boolean') throw new RangeError('rabbit hunting is on or off');
+  if (typeof config.straddle !== 'boolean') throw new RangeError('the straddle is allowed or not');
 }
 
 /**
@@ -722,6 +733,14 @@ export function decide(state: TableState, command: TableCommand, now: number): D
       return decideShowCards(state, command, now);
     case 'rabbit':
       return decideRabbit(state, command, now);
+    case 'set-straddle': {
+      if (!state.config.straddle) return fail('refused', 'the straddle is not allowed at this table');
+      const me = playerOf(state, command.playerId);
+      if (me === undefined) return fail('unknown-player', 'no such player at this table');
+      if (me.seat === null) return fail('not-seated', 'only a player at the table straddles');
+      if (typeof command.on !== 'boolean') return fail('bad-command', 'the straddle is on or off');
+      return me.straddle === command.on ? ok() : ok({ type: 'straddle-set', at: now, playerId: command.playerId, on: command.on });
+    }
     case 'chat':
       return decideChat(state, command, now);
     case 'close-table':
@@ -1340,6 +1359,9 @@ export function apply(state: TableState, event: TableEvent): TableState {
     case 'host-voted':
       next.votes = { ...next.votes, [event.voter]: event.candidate };
       break;
+    case 'straddle-set':
+      player(event.playerId).straddle = event.on;
+      break;
     case 'rabbit-shown': {
       const hand = must(next.hand, 'hand');
       hand.rabbit = { seat: event.seat, boards: event.boards.map((board) => [...board]) };
@@ -1426,6 +1448,10 @@ function applyDealt(next: TableState, at: number): void {
     drawn = { chance, played };
     if (played) bomb = config.bombPot.bigBlinds * config.bigBlind;
   }
+  // The straddle: blinds, at least three dealt in, the first after the big blind has his switch on and more than 2 BB.
+  const order = dealOrder(attempt.seats, attempt.button);
+  const utg = order.length >= 3 ? playerAt(next, order[2] as number) : undefined;
+  const straddle = config.straddle && bomb === null && utg !== undefined && utg.straddle && utg.stack > 2 * config.bigBlind;
   const setup: HandSetup = {
     variant: attempt.variant,
     button: attempt.button,
@@ -1435,6 +1461,7 @@ function applyDealt(next: TableState, at: number): void {
     deck,
     ...(bomb === null ? {} : { bombPot: bomb }),
     ...(config.runItTwice ? { runItTwice: true } : {}),
+    ...(straddle ? { straddle: true } : {}),
   };
   const handState = startHand(setup);
   next.handNo = attempt.handNo;
@@ -1634,6 +1661,8 @@ export interface PlayerView {
   /** Hands won (got chips from a pot) and rebuys at this table (stage D3). */
   wins: number;
   rebuys: number;
+  /** The player's straddle switch (stage D5). */
+  straddle: boolean;
 }
 
 export interface TableView {
@@ -1690,6 +1719,7 @@ export function viewFor(state: TableState, playerId: string, connected: Readonly
     lastBuyIn: player.lastBuyIn,
     wins: player.wins,
     rebuys: player.rebuys,
+    straddle: player.straddle,
   }));
   const votes: Record<string, number> = {};
   for (const candidate of Object.values(state.votes)) votes[candidate] = (votes[candidate] ?? 0) + 1;
