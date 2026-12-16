@@ -19,6 +19,8 @@
   align-items: center;
   justify-content: center;
   aspect-ratio: 2.15;
+  /* The print is sized by the felt's own width. */
+  container-type: inline-size;
   border: 9px solid #141519;
   border-radius: 999px;
   background: var(--cloth), var(--felt);
@@ -41,15 +43,15 @@
   pointer-events: none;
 }
 
-/* The table's print, in one line under the board. */
+/* The table's print, in one line under the board: large, close under the cards (they may cover a little of it). */
 .door-imprint {
   position: absolute;
   left: 50%;
-  bottom: 9%;
+  bottom: 12%;
   transform: translateX(-50%);
   color: rgba(255, 255, 255, 0.2);
   font-family: 'Playfair Display', Didot, 'Times New Roman', serif;
-  font-size: clamp(20px, 5.4vw, 28px);
+  font-size: 9.5cqw;
   font-weight: 800;
   font-variant-numeric: lining-nums;
   letter-spacing: 0.01em;
