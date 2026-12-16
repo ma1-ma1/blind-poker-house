@@ -6,8 +6,12 @@
  *   POST /api/tables/:tableId/join      nick and pin: a new player, or the same one on another device
  *   GET  /api/tables/:tableId/ws        the table's socket; the first message is {type: 'hello', token}
  *
- * Over the socket the server sends only {type: 'view'} (made by the engine's
- * viewFor for that player), {type: 'error'} and {type: 'notice'}.
+ *   GET  /api/tables/:tableId/reveal    the reveal file, once the table is closed
+ *
+ * Over the socket the server sends six kinds of frames and no other: {type: 'view'} (made by the engine's viewFor
+ * for that player), {type: 'log'} (tableLog for that player, on request), {type: 'equity'} (the shares of an
+ * all-in, after the hand, from hands the showdown turned up), {type: 'reaction'}, {type: 'error'} and
+ * {type: 'notice'}. test/network-frames.test.ts holds every one of them against the journal.
  */
 
 import type { FastifyInstance } from 'fastify';
