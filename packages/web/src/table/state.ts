@@ -1333,7 +1333,8 @@ export type SoundMode = 'all' | 'quiet' | 'important' | 'off';
 export type RitPref = 'ask' | 'always' | 'never';
 
 export interface Prefs {
-  felt: 'emerald' | 'midnight' | 'graphite';
+  /** Graphite, the green with gold and both roulette cloths (the betting layout, the wheel) have the print and the betting line in gold. */
+  felt: 'emerald' | 'emerald-gold' | 'midnight' | 'graphite' | 'roulette' | 'roulette-wheel';
   deck: 'two' | 'four';
   face: 'classic' | 'jumbo';
   sound: SoundMode;
@@ -1358,7 +1359,7 @@ export function parsePrefs(text: string | null): Prefs {
   try {
     const value = (text === null ? {} : JSON.parse(text)) as Partial<Prefs> & { v?: unknown };
     return {
-      felt: value.felt === 'midnight' || value.felt === 'graphite' ? value.felt : 'emerald',
+      felt: (['midnight', 'graphite', 'emerald-gold', 'roulette', 'roulette-wheel'] as const).find((felt) => felt === value.felt) ?? 'emerald',
       deck: value.deck === 'four' ? 'four' : 'two',
       face: value.face === 'jumbo' && value.v === PREFS_VERSION ? 'jumbo' : 'classic',
       sound: value.sound === 'quiet' || value.sound === 'important' || value.sound === 'off' ? value.sound : 'all',

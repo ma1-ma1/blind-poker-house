@@ -2220,15 +2220,18 @@ function TableMenu({
 
 const FELTS: Array<{ key: Prefs['felt']; name: string }> = [
   { key: 'emerald', name: 'Изумруд' },
+  { key: 'emerald-gold', name: 'Изумруд, золото' },
   { key: 'midnight', name: 'Полночь' },
-  { key: 'graphite', name: 'Графит' },
+  { key: 'graphite', name: 'Графит, золото' },
+  { key: 'roulette', name: 'Рулетка' },
+  { key: 'roulette-wheel', name: 'Колесо рулетки' },
 ];
 
 function Options({ prefs, onPrefs }: { prefs: Prefs; onPrefs: (prefs: Prefs) => void }) {
   return (
     <div className="options">
       <div className="opt-title">Сукно</div>
-      <div className="opt-row opt-3">
+      <div className="opt-row opt-4 opt-felts">
         {FELTS.map((felt) => (
           <button key={felt.key} type="button" className={`swatch swatch-${felt.key} ${prefs.felt === felt.key ? 'opt-on' : ''}`} aria-pressed={prefs.felt === felt.key} onClick={() => onPrefs({ ...prefs, felt: felt.key })}>
             {felt.name}

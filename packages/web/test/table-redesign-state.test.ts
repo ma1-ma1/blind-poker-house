@@ -283,6 +283,10 @@ describe('the player settings', () => {
       rit: 'never',
     });
     expect(parsePrefs(JSON.stringify({ felt: 'graphite', sound: 'quiet', rit: 'always' }))).toMatchObject({ felt: 'graphite', sound: 'quiet', rit: 'always' });
+    // The green with gold (16.12.2026).
+    expect(parsePrefs(JSON.stringify({ felt: 'emerald-gold' })).felt).toBe('emerald-gold');
+    expect(parsePrefs(JSON.stringify({ felt: 'roulette' })).felt).toBe('roulette');
+    expect(parsePrefs(JSON.stringify({ felt: 'roulette-wheel' })).felt).toBe('roulette-wheel');
     expect(parsePrefs(JSON.stringify({ felt: 'pink', deck: 3, sound: 'loud', rit: 'yes', face: 'big' }))).toEqual(parsePrefs(null));
     expect(parsePrefs(JSON.stringify({ sound: 'off' })).sound).toBe('off');
   });
