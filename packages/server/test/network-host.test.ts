@@ -33,7 +33,7 @@ describe('the host over the network', () => {
     const [alice, bob] = clients as [ProgramClient, ProgramClient];
     const bobId = bob.playerId;
     bob.send({ type: 'reset-pin', playerId: bobId });
-    await bob.waitFor(() => bob.errors.some((e) => e.code === 'not-host'), 'not the host');
+    await bob.waitFor(() => bob.errors.some((e) => e.code === 'not-owner'), 'not the creator of the table');
     alice.send({ type: 'reset-pin', playerId: bobId });
     await alice.waitFor((view) => view.seq > 0 && running?.app.tables.journal(tableId).some((e) => e.type === 'pin-reset') === true, 'pin reset');
     const fresh = await post(running.base, `/api/tables/${tableId}/join`, { nick: 'Bob', pin: '9876' });
@@ -41,6 +41,21 @@ describe('the host over the network', () => {
     expect(fresh.json.playerId).toBe(bobId);
     expect((await post(running.base, `/api/tables/${tableId}/join`, { nick: 'Bob', pin: '2222' })).status).toBe(401);
     expect((await post(running.base, `/api/tables/${tableId}/join`, { nick: 'Bob', pin: '9876' })).status).toBe(200);
+  });
+
+  it('a temporary host cannot take a seat over: the pin of a player is reset by the creator of the table alone', async () => {
+    running = await startServer({ timing: FAST });
+    const { tableId, clients } = await three(running.base);
+    const [alice, bob] = clients as [ProgramClient, ProgramClient];
+    // The creator is out of touch: the host's right goes to Bob.
+    alice.disconnect();
+    await bob.waitFor((view) => hostOf(view) === 'Bob', 'Bob is the host');
+    bob.send({ type: 'reset-pin', playerId: alice.playerId });
+    await bob.waitFor(() => bob.errors.some((e) => e.code === 'not-owner'), 'the refusal');
+    expect(running.app.tables.journal(tableId).some((e) => e.type === 'pin-reset')).toBe(false);
+    // Alice's nick still needs Alice's pin.
+    expect((await post(running.base, `/api/tables/${tableId}/join`, { nick: 'Alice', pin: '9876' })).status).toBe(401);
+    expect((await post(running.base, `/api/tables/${tableId}/join`, { nick: 'Alice', pin: '1111' })).status).toBe(200);
   });
 
   it('out of touch: the right goes to the next player in touch, and back when the host returns', async () => {

@@ -733,7 +733,9 @@ export function decide(state: TableState, command: TableCommand, now: number): D
       return ok({ type: 'seat-left', at: now, playerId: player.playerId });
     }
     case 'reset-pin': {
-      if (command.playerId !== state.actingHostId) return fail('not-host', 'only the host resets a pin');
+      // The creator of the table alone, not whoever has the host's right now: with a reset pin anybody signs in under
+      // that nick, sees its cards and plays its chips, and a temporary host is a player like the others.
+      if (command.playerId !== state.hostId) return fail('not-owner', 'only the creator of the table resets a pin');
       if (playerOf(state, command.target) === undefined) return fail('unknown-player', 'no such player at this table');
       return ok({ type: 'pin-reset', at: now, by: command.playerId, target: command.target });
     }

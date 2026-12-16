@@ -306,9 +306,31 @@ describe('leaving the seat', () => {
 describe('the pin', () => {
   it('the host resets a pin: the journal has it', () => {
     const table = seated();
-    expect(table.attempt({ type: 'reset-pin', playerId: 'bob', target: 'cat' })).toMatchObject({ ok: false, error: { code: 'not-host' } });
+    expect(table.attempt({ type: 'reset-pin', playerId: 'bob', target: 'cat' })).toMatchObject({ ok: false, error: { code: 'not-owner' } });
     expect(table.attempt({ type: 'reset-pin', playerId: 'host', target: 'nobody' })).toMatchObject({ ok: false, error: { code: 'unknown-player' } });
     expect(table.run({ type: 'reset-pin', playerId: 'host', target: 'cat' })).toMatchObject([{ type: 'pin-reset', by: 'host', target: 'cat' }]);
+  });
+
+  it('only the creator of the table: a temporary host, however he came by the right, could take a seat over with it', () => {
+    // With a reset pin anybody signs in under that nick, sees its cards and plays its chips.
+    const refused = { ok: false, error: { code: 'not-owner' } };
+    const passed = seated();
+    passed.run({ type: 'transfer-host', playerId: 'host', target: 'bob' });
+    expect(passed.state.actingHostId).toBe('bob');
+    expect(passed.attempt({ type: 'reset-pin', playerId: 'bob', target: 'host' })).toMatchObject(refused);
+    expect(passed.attempt({ type: 'reset-pin', playerId: 'bob', target: 'cat' })).toMatchObject(refused);
+    // The creator keeps it while somebody else has the right.
+    expect(passed.run({ type: 'reset-pin', playerId: 'host', target: 'cat' })).toMatchObject([{ type: 'pin-reset', by: 'host', target: 'cat' }]);
+
+    const offline = seated();
+    offline.run({ type: 'host-offline', connected: ['bob', 'cat'] });
+    expect(offline.state.actingHostId).toBe('bob');
+    expect(offline.attempt({ type: 'reset-pin', playerId: 'bob', target: 'host' })).toMatchObject(refused);
+
+    const voted = seated();
+    voted.run({ type: 'vote-host', playerId: 'cat', candidate: 'cat', connected: ['cat'] });
+    expect(voted.state.actingHostId).toBe('cat');
+    expect(voted.attempt({ type: 'reset-pin', playerId: 'cat', target: 'host' })).toMatchObject(refused);
   });
 });
 

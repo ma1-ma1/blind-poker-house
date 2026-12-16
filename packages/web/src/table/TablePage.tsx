@@ -2162,15 +2162,18 @@ function TableMenu({
                   Забрать право хоста
                 </button>
               )}
-              {you.host &&
+              {(you.host || you.owner) &&
                 others.map((player) => (
                   <div className="menu-player" key={player.playerId}>
                     <span>{player.nick}</span>
                     <div className="menu-player-acts">
-                      <button className="mb" type="button" onClick={() => send({ type: 'reset-pin', playerId: player.playerId })}>
-                        Сбросить пин-код
-                      </button>
-                      {player.seat !== null && (
+                      {/* The creator of the table alone resets a pin: a reset pin opens the seat to whoever signs in first. */}
+                      {you.owner && (
+                        <button className="mb" type="button" onClick={() => send({ type: 'reset-pin', playerId: player.playerId })}>
+                          Сбросить пин-код
+                        </button>
+                      )}
+                      {you.host && player.seat !== null && (
                         <button className="mb" type="button" onClick={() => send({ type: 'transfer-host', playerId: player.playerId })}>
                           Передать право
                         </button>
@@ -2178,7 +2181,7 @@ function TableMenu({
                     </div>
                   </div>
                 ))}
-              {you.host && others.length > 0 && <p className="menu-note">После сброса игрок входит со своим ником и задаёт новый пин-код.</p>}
+              {you.owner && others.length > 0 && <p className="menu-note">После сброса игрок входит со своим ником и задаёт новый пин-код.</p>}
               {!you.host && you.seat !== null && votes.length > 0 && (
                 <>
                   <p className="menu-note">Временный хост: решает большинство игроков за столом на связи.</p>
