@@ -1,0 +1,468 @@
+/*
+ * The front door — the home page and a table's door. A piece of the table itself (black rail, green felt, BLIND,
+ * a board of cards v2) is the one loud thing; the form is the table's own sheet, quiet: the same fields, buttons and
+ * brass as the menus at the table.
+ */
+
+.door-home,
+.door-join {
+  max-width: 30rem;
+  padding: max(1.25rem, env(safe-area-inset-top)) 1rem max(2.5rem, env(safe-area-inset-bottom));
+}
+
+/* ------------------------------------------------------------- the felt */
+
+.door-felt {
+  --w: clamp(40px, 11.5vw, 56px);
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  aspect-ratio: 2.15;
+  border: 8px solid var(--rail);
+  border-radius: 999px;
+  background: var(--felt);
+  box-shadow:
+    inset 0 0 60px rgba(0, 0, 0, 0.38),
+    0 14px 30px rgba(0, 0, 0, 0.55);
+  overflow: hidden;
+}
+
+.door-imprint {
+  position: absolute;
+  left: 50%;
+  bottom: 11%;
+  transform: translateX(-50%);
+  color: rgba(255, 255, 255, 0.2);
+  font-size: 15px;
+  font-weight: 800;
+  letter-spacing: 0.34em;
+  margin-right: -0.34em;
+  line-height: 1;
+  user-select: none;
+}
+
+.door-board {
+  display: flex;
+  gap: calc(var(--w) * 0.085);
+  margin-bottom: 6%;
+}
+
+.door-card.card,
+.door-card.back {
+  font-size: var(--w);
+}
+
+/* The one moment: the board turns face up, card by card, as the table deals it. */
+.door-flip {
+  animation: card-flip 0.3s ease-out backwards;
+  animation-delay: calc(0.25s + var(--k) * 0.12s);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .door-flip {
+    animation: none;
+  }
+}
+
+/* --------------------------------------------------------------- words */
+
+.door-home .door-title,
+.door-join .door-title {
+  margin: 1.5rem 0 0.75rem;
+  font-size: clamp(2.25rem, 9vw, 3.25rem);
+  line-height: 1.02;
+  font-weight: 800;
+  letter-spacing: -0.025em;
+}
+
+.door-home .door-lead,
+.door-join .door-lead {
+  margin: 0 0 0.75rem;
+  max-width: 34em;
+  color: #d5d9e0;
+  font-size: 1.0625rem;
+  line-height: 1.5;
+}
+
+.door-note {
+  margin: 0 0 1rem;
+  color: var(--muted);
+  font-size: 0.9375rem;
+}
+
+.door-verify {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  min-height: 44px;
+  color: var(--muted) !important;
+  font-size: 0.9375rem;
+  font-weight: 700;
+  text-decoration: none;
+}
+
+.door-verify svg {
+  width: 20px;
+  height: 20px;
+  flex: none;
+  fill: var(--green);
+}
+
+.door-verify:hover {
+  color: var(--white) !important;
+}
+
+/* --------------------------------------------------------------- sheet */
+
+.door-sheet {
+  display: grid;
+  gap: 1.5rem;
+  margin-top: 1.25rem;
+  padding: 1.5rem 1.125rem 1.25rem;
+  border: 1px solid rgba(255, 255, 255, 0.06);
+  border-radius: 24px;
+  background: var(--sheet);
+}
+
+.door-head h2 {
+  margin: 0;
+  font-size: 1.5rem;
+  line-height: 1.15;
+  font-weight: 800;
+  letter-spacing: -0.01em;
+}
+
+.door-head p {
+  margin: 0.375rem 0 0;
+  color: var(--muted);
+  font-size: 0.9375rem;
+  line-height: 1.45;
+}
+
+.door-group {
+  display: grid;
+  gap: 0.875rem;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.door-pair,
+.door-stakes {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 0.75rem;
+}
+
+.door .door-field {
+  display: grid;
+  gap: 0.375rem;
+  min-width: 0;
+  color: var(--muted);
+  font-size: 0.8125rem;
+  font-weight: 700;
+}
+
+.door .door-sheet input:not([type='checkbox']) {
+  width: 100%;
+  min-width: 0;
+  height: 52px;
+  padding: 0 0.875rem;
+  border: 1px solid #2f323a;
+  border-radius: 14px;
+  background: #0e0f12;
+  color: var(--white);
+  font-size: 17px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  transition: border-color 0.15s;
+}
+
+.door .door-sheet input:not([type='checkbox']):focus {
+  border-color: var(--brass);
+  outline: 0;
+}
+
+/* Small / big: one field split by a slash, as the blinds are written. */
+.door-blinds {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+  align-items: center;
+  height: 52px;
+  border: 1px solid #2f323a;
+  border-radius: 14px;
+  background: #0e0f12;
+  transition: border-color 0.15s;
+}
+
+.door-blinds:focus-within {
+  border-color: var(--brass);
+}
+
+.door .door-sheet .door-blinds input {
+  height: 50px;
+  border: 0;
+  background: transparent;
+  text-align: center;
+}
+
+.door .door-sheet .door-blinds input:focus-visible {
+  outline: 0;
+}
+
+.door-blinds span {
+  color: var(--muted);
+  font-size: 17px;
+  font-weight: 700;
+}
+
+.door-unit {
+  position: relative;
+}
+
+.door-unit small {
+  position: absolute;
+  right: 0.875rem;
+  top: 50%;
+  transform: translateY(-50%);
+  color: var(--muted);
+  font-size: 13px;
+  font-weight: 700;
+  pointer-events: none;
+}
+
+.door .door-sheet .door-unit input {
+  padding-right: 4.25rem;
+}
+
+/* --------------------------------------------------------------- games */
+
+.door-games legend {
+  margin-bottom: 0.375rem;
+  padding: 0;
+  color: var(--muted);
+  font-size: 0.8125rem;
+  font-weight: 700;
+}
+
+.door-chips {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.5rem;
+}
+
+.door .door-chip {
+  position: relative;
+  display: grid;
+  align-content: center;
+  gap: 2px;
+  min-height: 58px;
+  padding: 0.5rem 2rem 0.5rem 0.875rem;
+  border: 1.5px solid transparent;
+  border-radius: 14px;
+  background: var(--btn);
+  color: var(--white);
+  text-align: left;
+  transition:
+    border-color 0.15s,
+    background-color 0.15s;
+}
+
+.door-chip b {
+  font-size: 15px;
+  line-height: 19px;
+  font-weight: 800;
+}
+
+.door-chip small {
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 15px;
+  font-weight: 600;
+}
+
+/* The mark: an empty ring, filled with brass and a tick once the game is in. */
+.door-chip::after {
+  content: '';
+  position: absolute;
+  right: 0.75rem;
+  top: 50%;
+  width: 18px;
+  height: 18px;
+  margin-top: -9px;
+  border: 1.5px solid #5a5f69;
+  border-radius: 50%;
+}
+
+.door .door-chip[aria-pressed='true'] {
+  border-color: var(--brass);
+  background: rgba(244, 197, 66, 0.1);
+}
+
+.door-chip[aria-pressed='true']::after {
+  border-color: var(--brass);
+  background:
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 18 18'%3E%3Cpath d='M4.5 9.2 7.6 12.2 13.5 6' fill='none' stroke='%23131417' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E")
+      center / 18px no-repeat,
+    var(--brass);
+}
+
+.door-order {
+  margin-top: 0.375rem;
+}
+
+.door-seg {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 4px;
+  padding: 4px;
+  border-radius: 14px;
+  background: #0e0f12;
+}
+
+.door .door-seg button {
+  min-height: 44px;
+  border: 0;
+  border-radius: 10px;
+  background: transparent;
+  color: var(--btn-text);
+  font-size: 15px;
+  font-weight: 700;
+}
+
+.door .door-seg button[aria-pressed='true'] {
+  background: var(--brass);
+  color: var(--ink);
+  font-weight: 800;
+}
+
+.door-hint-line {
+  margin: 0;
+  color: var(--red-text);
+  font-size: 0.875rem;
+}
+
+/* -------------------------------------------------------------- switch */
+
+.door .door-switch {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  min-height: 56px;
+  padding: 0.625rem 0.875rem;
+  border-radius: 14px;
+  background: var(--btn);
+  cursor: pointer;
+}
+
+.door-switch > span {
+  display: grid;
+  gap: 2px;
+}
+
+.door-switch b {
+  color: var(--white);
+  font-size: 15px;
+  font-weight: 800;
+}
+
+.door-switch small {
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 15px;
+  font-weight: 600;
+}
+
+.door .door-switch input {
+  appearance: none;
+  position: relative;
+  flex: none;
+  width: 50px;
+  height: 30px;
+  margin: 0;
+  border-radius: 15px;
+  background: #4a4e57;
+  cursor: pointer;
+  transition: background-color 0.18s;
+}
+
+.door-switch input::after {
+  content: '';
+  position: absolute;
+  left: 3px;
+  top: 3px;
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  background: var(--white);
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.4);
+  transition: transform 0.18s;
+}
+
+.door .door-switch input:checked {
+  background: var(--brass);
+}
+
+.door-switch input:checked::after {
+  transform: translateX(20px);
+}
+
+.door-switch input:focus-visible {
+  outline: 2px solid var(--brass);
+  outline-offset: 2px;
+}
+
+.door .door-go {
+  width: 100%;
+  min-height: 56px;
+  border-radius: 16px;
+  font-size: 17px;
+}
+
+/* A narrow phone gives the games' names their width. */
+@media (max-width: 380px) {
+  .door-sheet {
+    padding-left: 0.875rem;
+    padding-right: 0.875rem;
+  }
+}
+
+/* -------------------------------------------------------------- laptop */
+
+@media (min-width: 900px) {
+  .door-home {
+    max-width: 66rem;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 28rem;
+    gap: 4rem;
+    align-items: start;
+    padding-top: 4.5rem;
+  }
+
+  .door-home .door-hero {
+    position: sticky;
+    top: 4.5rem;
+  }
+
+  .door-felt {
+    --w: 72px;
+  }
+
+  .door-home .door-title {
+    margin-top: 2.25rem;
+    font-size: 3.75rem;
+  }
+
+  .door-sheet {
+    margin-top: 0;
+    padding: 2rem 1.75rem 1.75rem;
+  }
+
+  .door-join {
+    max-width: 30rem;
+    padding-top: 4.5rem;
+  }
+}

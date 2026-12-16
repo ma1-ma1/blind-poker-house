@@ -1,6 +1,8 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type FormEvent, type ReactNode } from 'react';
 import { ApiError, joinTable, tableInfo, type TableInfo } from './api';
 import { atStyle, Card, CardBack, handStyle, SuitShapes } from './Card';
+import { DoorFelt } from '../home/DoorFelt';
+import '../home/door.css';
 import { TableConnection, type ClientState } from './connection';
 import {
   actionPanel,
@@ -169,7 +171,8 @@ function LoginForm({ tableId, onSession }: { tableId: string; onSession: (sessio
 
   if (missing) {
     return (
-      <main className="door">
+      <main className="door door-join">
+        <DoorFelt cards={null} />
         <h1 className="door-title">Такого стола нет</h1>
         <p className="door-lead">Проверьте ссылку: её присылает хост стола.</p>
       </main>
@@ -177,22 +180,26 @@ function LoginForm({ tableId, onSession }: { tableId: string; onSession: (sessio
   }
 
   return (
-    <main className="door">
-      <h1 className="door-title">Стол {tableId}</h1>
+    <main className="door door-join">
+      <DoorFelt cards={null} />
+      <h1 className="door-title">Сесть за стол</h1>
       {info !== null && (
         <p className="door-lead">
           Блайнды {info.smallBlind}/{info.bigBlind}, закуп {info.buyIn}. За столом {info.players}.
         </p>
       )}
-      <form className="door-form" onSubmit={submit}>
-        <p className="door-hint">Придумайте ник и пин-код. С ними же вы вернётесь с другого устройства.</p>
-        <div className="door-row">
-          <label>
-            Ник
+      <form className="door-sheet" onSubmit={submit}>
+        <div className="door-head">
+          <h2>Стол {tableId}</h2>
+          <p>Придумайте ник и пин-код. С ними же вы вернётесь с другого устройства.</p>
+        </div>
+        <div className="door-pair">
+          <label className="door-field">
+            <span>Ник</span>
             <input value={nick} onChange={(event) => setNick(event.target.value)} maxLength={20} autoComplete="nickname" required />
           </label>
-          <label>
-            Пин-код
+          <label className="door-field">
+            <span>Пин-код</span>
             <input
               type="password"
               inputMode="numeric"
@@ -210,7 +217,7 @@ function LoginForm({ tableId, onSession }: { tableId: string; onSession: (sessio
             {error}
           </p>
         )}
-        <button className="btn btn-main" type="submit" disabled={busy}>
+        <button className="btn btn-main door-go" type="submit" disabled={busy}>
           Войти за стол
         </button>
       </form>
@@ -484,7 +491,8 @@ function TableScreen({ tableId, session, onSignedOut }: { tableId: string; sessi
 
   if (state?.link === 'replaced') {
     return (
-      <main className="door">
+      <main className="door door-join">
+        <DoorFelt cards={null} />
         <h1 className="door-title">Стол открыт на другом устройстве</h1>
         <p className="door-lead">Здесь он закрыт. Чтобы играть отсюда, войдите снова с тем же ником и пин-кодом.</p>
         <button className="btn btn-main" type="button" onClick={onSignedOut}>

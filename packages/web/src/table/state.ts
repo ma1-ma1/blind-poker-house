@@ -115,6 +115,29 @@ const GAME_TITLES: Record<string, string> = {
 
 export const gameTitle = (variant: string): string => GAME_TITLES[variant] ?? variant;
 
+/** The line under a game on the front door: how many cards, and the second board. */
+const GAME_NOTES: Record<string, string> = {
+  texas: '2 карты',
+  'super-texas': '3 карты',
+  pineapple: '3 карты, сброс',
+  'omaha-4': '4 карты',
+  'omaha-5': '5 карт',
+  'omaha-4-double': '4 карты, 2\u00a0борда',
+  'omaha-5-double': '5 карт, 2\u00a0борда',
+};
+
+export const gameNote = (variant: string): string => GAME_NOTES[variant] ?? '';
+
+/** What the form «Открыть стол» starts with (Aleksandr, 16.12.2026: 5/10, buy-in 500). */
+export const DOOR_DEFAULTS = {
+  smallBlind: 5,
+  bigBlind: 10,
+  buyIn: 500,
+  games: ['texas'],
+  mode: 'sequence',
+  runItTwice: true,
+} as const;
+
 export function tableGameName(hand: HandView): string {
   return hand.bombPot !== null ? `${gameTitle(hand.variant)} · Bomb Pot ${hand.bombPot}` : gameTitle(hand.variant);
 }
