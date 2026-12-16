@@ -1,19 +1,26 @@
 import type { CSSProperties } from 'react';
-import { cardFace } from './state';
+import { cardFace, handLayout, handScale } from './state';
 
 /**
- * One playing card: white, the rank and the suit in opposite corners ("Крупно по углам", the default since stage D3),
- * or the rank above a big suit (Jumbo, a player's setting). The look and the colours come from classes on the room,
- * so changing them is one place.
+ * One playing card, cards v2 (stage D6, Cards.dc.html): W wide and 1.22 W high, every size in em of W. "Классика", the
+ * default: the rank and a small suit in the top left corner, a big suit at the bottom right. Jumbo, a player's setting:
+ * the rank in the middle at the top, the suit under it — only where a card lies open (the board, a hand of two or three);
+ * in a fan and in other players' hands the open corner must carry the rank, so they stay classic.
+ *
+ * W comes from the size class or from the hand the card lies in (CSS `--w`). The look and the colours come from classes
+ * on the room, so changing them is one place.
  */
-export type CardSize = 'board' | 'board2' | 'hand' | 'fan' | 'mini' | 'pick' | 'big';
+export type CardSize = 'board' | 'board2' | 'hand' | 'pick' | 'sample';
 
 export function Card({ card, size, className, style }: { card: string; size: CardSize; className?: string; style?: CSSProperties }) {
   const face = cardFace(card);
   const classes = ['card', `card-${size}`, `suit-${face.suitName}`, className].filter(Boolean).join(' ');
   return (
     <span className={classes} role="img" aria-label={face.label} data-card={card} style={style}>
-      <span className="card-rank">{face.rank}</span>
+      <span className={`card-rank ${face.rank.length > 1 ? 'card-ten' : ''}`}>{face.rank}</span>
+      <svg className="card-pip" viewBox="0 0 24 24" aria-hidden="true">
+        <use href={`#suit-${face.suitName}`} />
+      </svg>
       <svg className="card-suit" viewBox="0 0 24 24" aria-hidden="true">
         <use href={`#suit-${face.suitName}`} />
       </svg>
@@ -23,6 +30,21 @@ export function Card({ card, size, className, style }: { card: string; size: Car
 
 export function CardBack({ className, style }: { className?: string; style?: CSSProperties }) {
   return <span className={['back', className].filter(Boolean).join(' ')} aria-hidden="true" style={style} />;
+}
+
+/**
+ * A hand on the felt (stage D6): the box its cards fill, in em of their W; W is the board's times handScale, and
+ * --rows is the height in W, for what sits above the hand.
+ */
+export function handStyle(count: number, mine: boolean): CSSProperties {
+  const box = handLayout(count);
+  return { '--k': handScale(count, mine), '--rows': box.height, width: `${box.width}em`, height: `${box.height}em` } as CSSProperties;
+}
+
+/** Where the k-th card of a hand lies: turned about its centre, so a raised card goes up along its own axis. */
+export function atStyle(count: number, k: number): CSSProperties {
+  const place = handLayout(count).cards[k] ?? { x: 0, y: 0, rotate: 0 };
+  return { left: `${place.x}em`, top: `${place.y}em`, transform: place.rotate === 0 ? undefined : `rotate(${place.rotate}deg)` };
 }
 
 /** The four suit shapes, once per page; cards refer to them. */

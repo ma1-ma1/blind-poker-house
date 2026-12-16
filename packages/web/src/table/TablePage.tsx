@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type FormEvent, type ReactNode } from 'react';
 import { ApiError, joinTable, tableInfo, type TableInfo } from './api';
-import { Card, CardBack, SuitShapes } from './Card';
+import { atStyle, Card, CardBack, handStyle, SuitShapes } from './Card';
 import { TableConnection, type ClientState } from './connection';
 import {
   actionPanel,
@@ -96,6 +96,8 @@ import {
   squeeze,
   type PaceKind,
   type PaceStep,
+  handLayout,
+  handScale,
 } from './state';
 import type { KeyRing } from './protocol';
 import { playSound, unlockSound } from './sound';
@@ -1114,6 +1116,8 @@ function Seat({
     '--lyn': laptop.y,
     '--sxn': side.x,
     '--syn': side.y,
+    // The height of my hand, in W of the board, for the hand's name above it (stage D6).
+    ...(model.me && model.cards !== null ? { '--mine-h': handScale(model.cards.length, true) * handLayout(model.cards.length).height } : {}),
   } as CSSProperties;
   const place = `seat side-${phone.side} lside-${laptop.side} sside-${side.side} ${phone.x < 50 ? 'ph-l' : 'ph-r'} spot-${phone.name} sspot-${side.name}`;
   if (model.empty) {
@@ -1147,17 +1151,17 @@ function Seat({
   return (
     <div className={`${place} ${model.me ? 'seat-me' : ''} ${runout?.percent != null ? 'seat-eq' : ''}`} style={style} data-seat={model.seat}>
       {mine && <MyCards view={view} model={model} lift={lift} picking={picking} picked={picked} onPick={onPick} />}
-      {!model.me && model.cards !== null && (
-        <div className="shown">
-          {model.cards.map((card) => (
-            <Card key={card} card={card} size="mini" className={lift(card)} />
-          ))}
-        </div>
-      )}
+      {!model.me && model.cards !== null && <ShownHand cards={model.cards} lift={lift} />}
       {!model.me && model.cards === null && (model.backs > 0 || foldingOut) && (
-        <div key={hand?.handNo} className={`backs backs-${Math.max(model.backs, 2)} ${model.backs === 0 ? 'backs-fold' : ''}`}>
+        <div
+          key={hand?.handNo}
+          className={`backs hand hand-${Math.max(model.backs, 2)} ${model.backs === 0 ? 'backs-fold' : ''}`}
+          style={handStyle(Math.max(model.backs, 2), false)}
+        >
           {Array.from({ length: model.backs > 0 ? model.backs : 2 }, (_, k) => (
-            <CardBack key={k} style={hand === null ? undefined : { animationDelay: `${dealDelay(hand, model.seat, k)}ms` }} />
+            <span key={k} className="at" style={atStyle(Math.max(model.backs, 2), k)}>
+              <CardBack style={hand === null ? undefined : { animationDelay: `${dealDelay(hand, model.seat, k)}ms` }} />
+            </span>
           ))}
         </div>
       )}
@@ -1227,6 +1231,19 @@ function Seat({
   );
 }
 
+/** Another player's open hand: peeking from the top of the plate, as their backs did. */
+function ShownHand({ cards, lift }: { cards: string[]; lift: (card: string) => string }) {
+  return (
+    <div className={`shown hand hand-${cards.length}`} style={handStyle(cards.length, false)}>
+      {cards.map((card, k) => (
+        <span key={card} className="at" style={atStyle(cards.length, k)}>
+          <Card card={card} size="hand" className={lift(card)} />
+        </span>
+      ))}
+    </div>
+  );
+}
+
 /** My cards: on the felt above my plate; with the phone on its side, at the top of the right column. */
 function MyCards({
   view,
@@ -1246,24 +1263,24 @@ function MyCards({
   const cards = model.cards ?? [];
   const thrownCard = view.hand?.seats.find((seat) => seat.seat === model.seat)?.thrown ?? null;
   return (
-    <div className={`mine mine-${cards.length} ${model.folded ? 'mine-folded' : ''}`} aria-label="Ваши карты">
-      {cards.map((card) => {
+    <div className={`mine hand hand-${cards.length} mine-${cards.length} ${model.folded ? 'mine-folded' : ''}`} style={handStyle(cards.length, true)} aria-label="Ваши карты">
+      {cards.map((card, k) => {
         const chosen = picking && picked === card;
         const face = (
           <Card
             card={card}
-            size={cards.length > 3 ? 'fan' : 'hand'}
-            className={[lift(card), thrownCard === card && 'card-thrown', chosen && 'card-picked', cards.length > 3 && 'card-left'].filter(Boolean).join(' ')}
-            style={view.hand === null ? undefined : { animationDelay: `${dealDelay(view.hand, model.seat, cards.indexOf(card))}ms` }}
+            size="hand"
+            className={[lift(card), thrownCard === card && 'card-thrown', chosen && 'card-picked'].filter(Boolean).join(' ')}
+            style={view.hand === null ? undefined : { animationDelay: `${dealDelay(view.hand, model.seat, k)}ms` }}
           />
         );
         return picking ? (
-          <button key={card} type="button" className="pick" aria-pressed={chosen} onClick={() => onPick(card)}>
+          <button key={card} type="button" className="pick at" style={atStyle(cards.length, k)} aria-pressed={chosen} onClick={() => onPick(card)}>
             {chosen && <span className="tag tag-discard">DISCARD</span>}
             {face}
           </button>
         ) : (
-          <span key={card} className="pick">
+          <span key={card} className="pick at" style={atStyle(cards.length, k)}>
             {face}
           </span>
         );
@@ -1832,7 +1849,7 @@ function ShowPanel({ view, send, sinceEnd }: { view: TableView; send: Send; sinc
               aria-pressed={picked.includes(card)}
               onClick={() => setPicked(picked.includes(card) ? picked.filter((one) => one !== card) : [...picked, card])}
             >
-              <Card card={card} size="pick" className={panel.cards.length > 3 ? 'card-left' : undefined} />
+              <Card card={card} size="pick" />
             </button>
           ))}
         </div>
@@ -2230,7 +2247,7 @@ function Options({ prefs, onPrefs }: { prefs: Prefs; onPrefs: (prefs: Prefs) => 
       </div>
       <div className="opt-sample">
         {['As', 'Kh', 'Qd', 'Jc'].map((card) => (
-          <Card key={card} card={card} size="hand" />
+          <Card key={card} card={card} size="sample" />
         ))}
       </div>
     </div>

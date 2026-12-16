@@ -559,7 +559,11 @@ html.table-page body {
 .board {
   display: flex;
   align-items: center;
-  gap: 5px;
+  gap: calc(var(--wb) * 0.085);
+}
+
+.rows-2 .board {
+  gap: calc(var(--wb2) * 0.085);
 }
 
 .ix {
@@ -583,111 +587,130 @@ html.table-page body {
   background: var(--board2);
 }
 
+/* ------------------------------------------------- cards v2 (stage D6) */
+
+/*
+ * Every size of a card is an em of W, its width (Cards.dc.html): font-size W, the box 1 em by 1.22 em. W of the board
+ * comes from the table (--wb, --wb2: container units of the felt); a hand sets its own --w from it.
+ */
+.table {
+  --wb: clamp(46px, min(11.9cqh, 16cqw), 60px);
+  --wb2: clamp(36px, min(9.3cqh, 15cqw), 56px);
+}
+
+.card,
+.slot,
+.back {
+  font-size: var(--w, 50px);
+}
+
+.card-board {
+  --w: var(--wb);
+}
+
+.card-board2 {
+  --w: var(--wb2);
+}
+
+.card-pick {
+  --w: 46px;
+}
+
+.card-sample {
+  --w: 60px;
+}
+
 .slot {
   display: inline-block;
   flex: none;
-  height: var(--h);
-  width: calc(var(--h) * 0.7073);
+  width: 1em;
+  height: 1.22em;
 }
-
-/* ----------------------------------------------------------------- cards */
 
 .card {
   position: relative;
   display: inline-block;
   flex: none;
-  height: var(--h);
-  width: calc(var(--h) * 0.7073);
-  border-radius: calc(var(--h) * 0.085);
+  width: 1em;
+  height: 1.22em;
+  border-radius: 0.075em;
   background: #fff;
-  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.4);
-  font-weight: 800;
+  box-shadow: 0 0.015em 0.1em rgba(0, 0, 0, 0.35);
   line-height: 1;
   color: #15171c;
   overflow: hidden;
 }
 
-.card-board {
-  --h: clamp(58px, 13.6cqh, 82px);
-}
-
-.card-board2 {
-  --h: clamp(48px, 11.3cqh, 68px);
-}
-
-.card-hand {
-  --h: clamp(62px, 13.6cqh, 82px);
-}
-
-.card-fan {
-  --h: clamp(52px, 10.6cqh, 64px);
-}
-
-.card-mini {
-  --h: 42px;
-}
-
-.card-pick {
-  --h: 60px;
-}
-
+/* "Классика": the rank and a small suit in the top left corner, a big suit at the bottom right. */
 .card-rank {
   position: absolute;
-  left: 0;
-  right: 0;
-  top: calc(var(--h) * 0.05);
-  text-align: center;
-  font-size: calc(var(--h) * 0.415);
-  letter-spacing: -0.04em;
+  left: 0.055em;
+  top: 0.04em;
+  font-size: 0.44em;
+  line-height: 0.76;
+  font-weight: 800;
+  letter-spacing: -0.02em;
+  font-variant-numeric: proportional-nums;
+  white-space: nowrap;
 }
 
-.card-suit {
+.card-rank.card-ten {
+  left: 0.04em;
+  top: 0.06em;
+  font-size: 0.39em;
+  letter-spacing: -0.07em;
+}
+
+.card svg {
   position: absolute;
-  left: 50%;
-  bottom: calc(var(--h) * 0.037);
-  width: calc(var(--h) * 0.512);
-  height: calc(var(--h) * 0.512);
-  transform: translateX(-50%);
   fill: currentColor;
 }
 
-/* The second look: rank top left, suit bottom right. */
-.face-classic .card-rank {
-  right: auto;
-  left: calc(var(--h) * 0.07);
-  top: calc(var(--h) * 0.037);
-  text-align: left;
-  font-size: calc(var(--h) * 0.44);
+.card-pip {
+  left: 0.045em;
+  top: 0.4em;
+  width: 0.3em;
+  height: 0.3em;
 }
 
-.face-classic .card-suit {
-  left: auto;
-  right: calc(var(--h) * 0.037);
-  bottom: calc(var(--h) * 0.037);
-  width: calc(var(--h) * 0.49);
-  height: calc(var(--h) * 0.49);
-  transform: none;
+.card-suit {
+  right: 0.04em;
+  bottom: 0.06em;
+  width: 0.56em;
+  height: 0.56em;
 }
 
-/* Cards that overlap in a hand, and the small ones: rank and suit to the left. */
-.room .card-left .card-rank,
-.room .card-mini .card-rank {
-  right: auto;
-  left: calc(var(--h) * 0.07);
-  top: calc(var(--h) * 0.05);
-  text-align: left;
-  font-size: calc(var(--h) * 0.36);
+/* Jumbo: the rank in the middle at the top, the suit under it; only on open cards, never in a fan or another's hand. */
+.face-jumbo .card-board .card-rank,
+.face-jumbo .card-board2 .card-rank,
+.face-jumbo .mine-2 .card-rank,
+.face-jumbo .mine-3 .card-rank,
+.face-jumbo .card-sample .card-rank {
+  left: 0;
+  right: 0;
+  top: 0.09em;
+  font-size: 0.5em;
+  text-align: center;
 }
 
-.room .card-left .card-suit,
-.room .card-mini .card-suit {
-  left: calc(var(--h) * 0.05);
+.face-jumbo .card-board .card-pip,
+.face-jumbo .card-board2 .card-pip,
+.face-jumbo .mine-2 .card-pip,
+.face-jumbo .mine-3 .card-pip,
+.face-jumbo .card-sample .card-pip {
+  display: none;
+}
+
+.face-jumbo .card-board .card-suit,
+.face-jumbo .card-board2 .card-suit,
+.face-jumbo .mine-2 .card-suit,
+.face-jumbo .mine-3 .card-suit,
+.face-jumbo .card-sample .card-suit {
   right: auto;
-  top: calc(var(--h) * 0.44);
-  bottom: auto;
-  width: calc(var(--h) * 0.37);
-  height: calc(var(--h) * 0.37);
-  transform: none;
+  left: 0.21em;
+  bottom: 0.06em;
+  width: 0.58em;
+  height: 0.58em;
 }
 
 .suit-hearts,
@@ -704,28 +727,21 @@ html.table-page body {
 }
 
 .back {
+  position: relative;
   display: inline-block;
   flex: none;
-  width: 26px;
-  height: 36px;
-  border: 2px solid #fff;
-  border-radius: 5px;
+  box-sizing: border-box;
+  width: 1em;
+  height: 1.22em;
+  border: 0.035em solid #fff;
+  border-radius: 0.075em;
   background: #22304f;
-  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.45);
+  box-shadow: 0 0.015em 0.1em rgba(0, 0, 0, 0.35);
 }
 
+/* A raised card goes up 0.1 W along its own axis: in a fan the turn is on the place around it. */
 .card-up {
-  transform: translateY(-8px);
-}
-
-.shown .card-up {
-  transform: translateY(-6px);
-}
-
-/* Under two boards the side seats' raised cards would touch the second board. */
-.rows-2 .spot-L2 .shown .card-up,
-.rows-2 .spot-R2 .shown .card-up {
-  transform: translateY(-3px);
+  transform: translateY(-0.1em);
 }
 
 .card-dim {
@@ -849,8 +865,8 @@ html.table-page body {
 .seat-me {
   --plate-w: var(--me-w);
   --plate-h: var(--me-h);
-  /* My cards lie over a neighbour's plate where five of them reach it, not under it. */
-  z-index: 3;
+  /* My cards lie over a neighbour's plate where five of them reach it, not under it — an open hand's seat too. */
+  z-index: 9;
 }
 
 .seat-me .plate {
@@ -866,96 +882,60 @@ html.table-page body {
   right: 12px;
 }
 
-.backs {
+/*
+ * A hand (stage D6): the box of handLayout in em of its W, each card on its place (.at), turned about its centre. W is
+ * the board's times --k (handScale). Another player's hand peeks from the top of the plate, its foot under it.
+ */
+.hand {
+  --w: calc(var(--wb) * var(--k, 1));
   position: absolute;
-  z-index: 1;
+  font-size: var(--w);
+}
+
+.at {
+  position: absolute;
+  width: 1em;
+  height: 1.22em;
+}
+
+.at > .card,
+.at > .back {
+  position: absolute;
   left: 0;
-  top: calc(var(--plate-h) / -2 - 26px);
-  display: flex;
-  transform: translateX(-50%);
+  top: 0;
 }
 
-.backs .back + .back {
-  margin-left: -8px;
-}
-
-.backs-2 .back:first-child {
-  transform: rotate(-7deg);
-}
-
-.backs-2 .back:last-child {
-  transform: rotate(7deg);
-}
-
-.backs-3 .back + .back,
-.backs-4 .back + .back,
-.backs-5 .back + .back {
-  margin-left: -14px;
-}
-
+.backs,
 .shown {
-  position: absolute;
+  --w: var(--wo, calc(var(--wb) * var(--k, 1)));
   z-index: 1;
   left: calc(var(--plate-w) / -2 + 4px);
-  top: calc(var(--plate-h) / -2 - 36px);
-  display: flex;
+  bottom: calc(var(--plate-h) / 2 - 0.45em);
 }
 
-.shown .card + .card {
-  margin-left: -9px;
+/*
+ * An open hand is read, not hidden: where the side seats lie close (a low phone, nine players) it goes over the foot of
+ * the plate above it, the lower seat over the upper (3 to 8: under my seat, the zone and the sheets).
+ */
+.seat:has(.shown) {
+  z-index: calc(3 + var(--pyn, 0) / 20);
 }
 
 .mine {
-  position: absolute;
   z-index: 2;
   left: 0;
   bottom: calc(var(--plate-h) / 2);
-  display: flex;
-  align-items: flex-end;
   transform: translateX(-50%);
 }
 
 .mine .pick {
-  position: relative;
   display: block;
   padding: 0;
+  font: inherit;
   border: 0;
   background: none;
   color: inherit;
   line-height: 0;
-}
-
-.mine-2 .pick + .pick {
-  margin-left: -6px;
-}
-
-.mine-2 .pick:first-child .card {
-  transform: rotate(-3deg);
-}
-
-.mine-2 .pick:last-child .card {
-  transform: rotate(3deg);
-}
-
-.mine-2 .pick:first-child .card-up {
-  transform: rotate(-3deg) translateY(-10px);
-}
-
-.mine-2 .pick:last-child .card-up {
-  transform: rotate(3deg) translateY(-10px);
-}
-
-.mine-3 .pick + .pick {
-  margin-left: -4px;
-}
-
-.mine-4 .pick + .pick,
-.mine-5 .pick + .pick {
-  margin-left: -11px;
-}
-
-.mine .card-up {
-  transform: translateY(-10px);
 }
 
 .mine-folded {
@@ -963,7 +943,7 @@ html.table-page body {
 }
 
 .room .mine .card-picked {
-  transform: translateY(-18px);
+  transform: translateY(-0.1em);
   outline: 3px solid var(--red);
 }
 
@@ -1033,7 +1013,7 @@ html.table-page body {
 
 .seat-me .tags {
   top: auto;
-  bottom: calc(var(--plate-h) / 2 + clamp(62px, 13.6cqh, 82px) + 16px);
+  bottom: calc(var(--plate-h) / 2 + var(--wb) * var(--mine-h, 1.3) + 16px);
   left: 0;
   transform: translateX(-50%);
   align-items: center;
@@ -1699,6 +1679,9 @@ html.table-page body {
 @media (max-height: 740px) and (orientation: portrait) {
   .table {
     --me-h: 48px;
+    --wb2: clamp(34px, 8.6cqh, 54px);
+    /* Other players' hands as small as before: the side seats lie close, a bigger hand would cover the plate above. */
+    --wo: calc(37.5px * var(--k, 0.667));
   }
 
   .center {
@@ -1712,10 +1695,6 @@ html.table-page body {
 
   .pot {
     min-width: 100px;
-  }
-
-  .card-board2 {
-    --h: clamp(36px, 10.1cqh, 68px);
   }
 
   .room .spot-LH,
@@ -1732,45 +1711,11 @@ html.table-page body {
     top: 28.5%;
   }
 
-  .shown .card-up {
-    transform: translateY(-4px);
-  }
-
   .room .spot-LL,
   .room .spot-RL {
     top: 82%;
   }
 
-  .card-mini {
-    --h: 34px;
-  }
-
-  .shown {
-    top: calc(var(--plate-h) / -2 - 26px);
-  }
-
-  .shown .card + .card {
-    margin-left: -7px;
-  }
-
-  .back {
-    width: 20px;
-    height: 28px;
-  }
-
-  .backs {
-    top: calc(var(--plate-h) / -2 - 20px);
-  }
-
-  .backs .back + .back {
-    margin-left: -6px;
-  }
-
-  .backs-3 .back + .back,
-  .backs-4 .back + .back,
-  .backs-5 .back + .back {
-    margin-left: -11px;
-  }
 }
 
 /* ---------------------------------------------------------------- sheets */
@@ -2169,10 +2114,6 @@ html.table-page body {
   background: var(--felt);
 }
 
-.opt-sample .card {
-  --h: 72px;
-}
-
 .form-block {
   display: grid;
   gap: 12px;
@@ -2524,6 +2465,8 @@ html.table-page body {
     height: auto;
     aspect-ratio: 940 / 480;
     margin: 0;
+    --wb: clamp(56px, 15.8cqh, 128px);
+    --wb2: clamp(46px, 13.9cqh, 100px);
     --plate-w: 156px;
     --plate-h: 56px;
     --me-w: 180px;
@@ -2603,66 +2546,6 @@ html.table-page body {
   .pot-word {
     margin-right: 8px;
     font-size: 12px;
-  }
-
-  .board {
-    gap: 8px;
-  }
-
-  .boards {
-    gap: 8px;
-  }
-
-  .card-board {
-    --h: clamp(70px, 24.6cqh, 170px);
-  }
-
-  .card-board2 {
-    --h: clamp(56px, 17cqh, 120px);
-  }
-
-  .card-hand {
-    --h: clamp(72px, 24.6cqh, 170px);
-  }
-
-  .card-fan {
-    --h: clamp(60px, 18cqh, 125px);
-  }
-
-  .card-mini {
-    --h: 52px;
-  }
-
-  .mine-2 .pick + .pick {
-  margin-left: -8px;
-  }
-
-  .mine-4 .pick + .pick,
-  .mine-5 .pick + .pick {
-    margin-left: -22px;
-  }
-
-  .back {
-    width: 34px;
-    height: 46px;
-    border-width: 3px;
-    border-radius: 6px;
-  }
-
-  .backs {
-    top: calc(var(--plate-h) / -2 - 32px);
-  }
-
-  .backs .back + .back {
-    margin-left: -10px;
-  }
-
-  .shown {
-    top: calc(var(--plate-h) / -2 - 44px);
-  }
-
-  .shown .card + .card {
-    margin-left: -12px;
   }
 
   .bet,
@@ -3008,6 +2891,10 @@ html.table-page body {
     grid-column: 1;
     grid-row: 2;
     margin: 2px 6px 6px 8px;
+    --wb: clamp(32px, min(14.7cqh, 9.2cqw), 46px);
+    --wb2: clamp(28px, min(12.3cqh, 8.8cqw), 41px);
+    /* Other players' hands as small as before: the upper seats lie just under the header. */
+    --wo: calc(34.5px * var(--k, 0.667));
     --plate-w: 100px;
     --plate-h: 38px;
     --me-w: 120px;
@@ -3090,50 +2977,6 @@ html.table-page body {
     min-width: 96px;
     font-size: 15px;
     line-height: 24px;
-  }
-
-  .boards,
-  .board {
-    gap: 4px;
-  }
-
-  .card-board {
-    --h: clamp(44px, 18cqh, 58px);
-  }
-
-  .card-board2 {
-    --h: clamp(38px, 15cqh, 50px);
-  }
-
-  .card-mini {
-    --h: 36px;
-  }
-
-  .back {
-    width: 20px;
-    height: 28px;
-  }
-
-  .backs {
-    top: calc(var(--plate-h) / -2 - 20px);
-  }
-
-  .backs .back + .back {
-    margin-left: -6px;
-  }
-
-  .backs-3 .back + .back,
-  .backs-4 .back + .back,
-  .backs-5 .back + .back {
-    margin-left: -11px;
-  }
-
-  .shown {
-    top: calc(var(--plate-h) / -2 - 30px);
-  }
-
-  .shown .card + .card {
-    margin-left: -8px;
   }
 
   .bet,
@@ -3300,12 +3143,9 @@ html.table-page body {
     transform: none;
   }
 
-  .side-mine .card-hand {
-    --h: clamp(48px, 15vh, 70px);
-  }
-
-  .side-mine .card-fan {
-    --h: clamp(44px, 13vh, 58px);
+  /* Out of the table: W of the board from the height of the screen. */
+  .side-mine {
+    --wb: clamp(36px, 12vh, 56px);
   }
 
   .side-tags {
@@ -3413,8 +3253,9 @@ html.table-page body {
 }
 
 .slot-next {
+  box-sizing: border-box;
   border: 2px dashed rgba(255, 255, 255, 0.35);
-  border-radius: calc(var(--h) * 0.085);
+  border-radius: 0.075em;
 }
 
 /* The button does not matter once the betting is over: it gives its corner to the percent. */
