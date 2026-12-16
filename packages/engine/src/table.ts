@@ -25,7 +25,7 @@
 import { RUNOUT_STEP_MS, runoutSteps } from './runout.js';
 import { cardFromString, cardToString, type Card } from './cards.js';
 import { dealLayout, type AllInStreet } from './deal.js';
-import { commitmentOf, deriveDeck, fromHex, matchesCommitment, TABLE_ID_PATTERN } from './deck.js';
+import { bombDraw, commitmentOf, deriveDeck, fromHex, matchesCommitment, TABLE_ID_PATTERN } from './deck.js';
 import {
   act,
   payForTime,
@@ -262,6 +262,8 @@ export interface HandRecord {
   secondRun: { from: AllInStreet; cards: Card[] } | null;
   /** Rabbit hunting: the board cards that would have come, by board. */
   rabbit: Card[][] | null;
+  /** The random bomb pot: the chance it was drawn at and whether it came; null when there was no draw. */
+  bomb: { chance: number; played: boolean } | null;
 }
 
 export interface TableHand {
@@ -509,6 +511,8 @@ export function validateConfig(config: TableConfig): void {
     throw new RangeError('the game changes every hand, every round or every N hands');
   }
   if (typeof bombPot.enabled !== 'boolean' || !isChips(bombPot.bigBlinds)) throw new RangeError('a bomb is a whole number of big blinds');
+  const chance = bombPot.chance ?? 0;
+  if (!Number.isInteger(chance) || chance < 0 || chance > 100) throw new RangeError('the chance of a bomb pot is a whole percent, 0 to 100');
   if (typeof config.runItTwice !== 'boolean') throw new RangeError('run it twice is on or off');
   const { timeBank } = config;
   if (typeof timeBank !== 'object' || timeBank === null || !isChips(timeBank.price) || !isChips(timeBank.ms)) {
@@ -1405,14 +1409,23 @@ function applyDealt(next: TableState, at: number): void {
   const attempt = must(next.attempt, 'attempt');
   const { config } = next;
   const keys = Object.entries(attempt.keys).map(([seat, key]) => ({ seat: Number(seat), key: fromHex(key) }));
-  const deck = deriveDeck({
+  const input = {
     serverSecret: fromHex(attempt.serverSecret),
     tableId: config.tableId,
     handNo: attempt.handNo,
     variant: attempt.variant,
     keys,
-  });
-  const bomb = bombPotAnte(attempt.variant, config.bigBlind, config.bombPot);
+  };
+  const deck = deriveDeck(input);
+  let bomb = bombPotAnte(attempt.variant, config.bigBlind, config.bombPot);
+  // The random bomb pot: a draw from the same keys and secret, under its own label; the table learns it with the deal.
+  const chance = config.bombPot.chance ?? 0;
+  let drawn: HandRecord['bomb'] = null;
+  if (bomb === null && chance > 0) {
+    const played = bombDraw(input) < chance;
+    drawn = { chance, played };
+    if (played) bomb = config.bombPot.bigBlinds * config.bigBlind;
+  }
   const setup: HandSetup = {
     variant: attempt.variant,
     button: attempt.button,
@@ -1445,6 +1458,7 @@ function applyDealt(next: TableState, at: number): void {
     discarded: {},
     secondRun: null,
     rabbit: null,
+    bomb: drawn,
   });
   next.voided = next.voided.filter((voided) => voided.handNo !== attempt.handNo);
   next.attempt = null;
@@ -1840,6 +1854,8 @@ export function revealFile(state: TableState): {
       ...(record.secondRun === null ? {} : { secondRun: { from: record.secondRun.from, cards: names(record.secondRun.cards) } }),
       // Rabbit hunting: the cards that would have come, by board.
       ...(record.rabbit === null || record.rabbit === undefined ? {} : { rabbit: record.rabbit.map(names) }),
+      // The random bomb pot: the chance and the outcome of the draw.
+      ...(record.bomb === null || record.bomb === undefined ? {} : { bomb: { ...record.bomb } }),
       // Pineapple: the card each seat threw.
       ...(Object.keys(record.discarded).length === 0
         ? {}

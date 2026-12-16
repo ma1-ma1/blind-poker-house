@@ -174,3 +174,35 @@ export function deriveDeck(input: DeckInput): Card[] {
 
   return shuffleDeck(nextWord);
 }
+
+/**
+ * The random bomb pot (stage D5), protocol `bph-bomb-v1`: a number 0..99 from the same joint randomness as the deck,
+ * under its own label, so that it says nothing about the order of the cards and nobody can steer it.
+ *
+ *   data   = "bph-bomb-v1|<tableId>|<handNo>|<variant>|" + "<seat>:<hex(key)>|" per key, by ascending seat
+ *   stream = HMAC-SHA256(S, data + "#0") || HMAC-SHA256(S, data + "#1") || ...
+ *   draw   = uniformBelow(100) over the stream's 4-byte big-endian words
+ *
+ * The hand is a bomb pot when draw < chance. `packages/verifier` computes it a second time.
+ */
+export const BOMB_PROTOCOL = 'bph-bomb-v1';
+
+export function bombDraw(input: DeckInput): number {
+  assertSecret(input.serverSecret, 'server secret');
+  // The deck's own checks of the table, hand, game and keys; only the label differs.
+  const message = BOMB_PROTOCOL + deckMessage(input).slice(DECK_PROTOCOL.length);
+  let block: Buffer = Buffer.alloc(0);
+  let offset = 0;
+  let blockNo = 0;
+  const nextWord = (): number => {
+    if (offset === block.length) {
+      block = createHmac('sha256', input.serverSecret).update(`${message}#${blockNo}`, 'ascii').digest();
+      blockNo += 1;
+      offset = 0;
+    }
+    const word = block.readUInt32BE(offset);
+    offset += 4;
+    return word;
+  };
+  return uniformBelow(100, nextWord);
+}

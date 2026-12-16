@@ -157,6 +157,11 @@ export interface BombPotSettings {
   readonly enabled: boolean;
   /** The bomb everyone puts in, in big blinds. */
   readonly bigBlinds: number;
+  /**
+   * The random bomb pot (stage D5): a hand that is not a bomb pot by the rule above is one with this chance, in
+   * percent, in the same game. Older tables leave it out: 0.
+   */
+  readonly chance?: number;
 }
 
 export const DEFAULT_BOMB_POT: BombPotSettings = { enabled: true, bigBlinds: 3 };

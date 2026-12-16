@@ -54,6 +54,8 @@ export interface RevealHand {
   discarded?: BySeat<string>;
   /** Rabbit hunting (stage D5): the board cards that would have come after the hand, by board. */
   rabbit?: string[][];
+  /** The random bomb pot (stage D5): the chance of the draw and whether the hand was a bomb pot. */
+  bomb?: { chance: number; played: boolean };
   /** Attempts cancelled before the deal: a committed key was not revealed, or no commitment came. */
   voided?: VoidedAttempt[];
 }
@@ -88,6 +90,7 @@ export type ProblemCode =
   | 'second-run-mismatch'
   | 'discard-mismatch'
   | 'rabbit-mismatch'
+  | 'bomb-mismatch'
   | 'voided-without-cause';
 
 export interface Problem {
@@ -185,6 +188,9 @@ export async function sha256OfHex(hex: string): Promise<string> {
 // The deck
 // ---------------------------------------------------------------------------
 
+/** The label of the random bomb pot's draw (stage D5). */
+export const BOMB_PROTOCOL = 'bph-bomb-v1';
+
 export interface DeckRecipe {
   /** S in hex. */
   serverSecret: string;
@@ -195,11 +201,8 @@ export interface DeckRecipe {
   keys: BySeat<string>;
 }
 
-/**
- * Recomputes the deck of a hand from its published ingredients.
- * Returns 52 card numbers; index 0 is the first card dealt.
- */
-export async function recomputeDeck(recipe: DeckRecipe): Promise<number[]> {
+/** The 4-byte words of HMAC-SHA256(S, data + "#n"), n = 0, 1, ...: data is the hand's string under `label`. */
+async function wordsOf(recipe: DeckRecipe, label: string): Promise<() => Promise<number>> {
   const secret = recipe.serverSecret.toLowerCase();
   if (!SECRET_HEX.test(secret)) throw new RangeError('server secret must be 32 bytes of hex');
   if (!TABLE_ID.test(recipe.tableId)) throw new RangeError('bad table id');
@@ -217,7 +220,7 @@ export async function recomputeDeck(recipe: DeckRecipe): Promise<number[]> {
   if (keyed.length === 0) throw new RangeError('no player keys: such a hand is not dealt');
   keyed.sort((a, b) => a[0] - b[0]);
 
-  let data = `${SUPPORTED_DECK_PROTOCOL}|${recipe.tableId}|${recipe.handNo}|${recipe.variant}|`;
+  let data = `${label}|${recipe.tableId}|${recipe.handNo}|${recipe.variant}|`;
   for (const [seat, hex] of keyed) data += `${seat}:${hex}|`;
 
   const hmacKey = await crypto.subtle.importKey(
@@ -230,33 +233,54 @@ export async function recomputeDeck(recipe: DeckRecipe): Promise<number[]> {
   const ascii = new TextEncoder();
   const stream: number[] = [];
   let blocks = 0;
-  const growStream = async (): Promise<void> => {
-    const mac = await crypto.subtle.sign('HMAC', hmacKey, ascii.encode(`${data}#${blocks}`));
-    blocks += 1;
-    stream.push(...new Uint8Array(mac));
-  };
-
-  const deck = Array.from({ length: CARDS }, (_, card) => card);
   let cursor = 0;
-  for (let i = CARDS - 1; i >= 1; i -= 1) {
-    const outcomes = i + 1;
-    const limit = Math.floor(4294967296 / outcomes) * outcomes;
-    let x = limit;
-    while (x >= limit) {
-      while (stream.length < cursor + 4) await growStream();
-      x =
-        (stream[cursor] as number) * 16777216 +
-        (stream[cursor + 1] as number) * 65536 +
-        (stream[cursor + 2] as number) * 256 +
-        (stream[cursor + 3] as number);
-      cursor += 4;
+  return async () => {
+    while (stream.length < cursor + 4) {
+      const mac = await crypto.subtle.sign('HMAC', hmacKey, ascii.encode(`${data}#${blocks}`));
+      blocks += 1;
+      stream.push(...new Uint8Array(mac));
     }
-    const r = x % outcomes;
+    const x =
+      (stream[cursor] as number) * 16777216 +
+      (stream[cursor + 1] as number) * 65536 +
+      (stream[cursor + 2] as number) * 256 +
+      (stream[cursor + 3] as number);
+    cursor += 4;
+    return x;
+  };
+}
+
+/** A uniform number in [0, n) from the words, discarding those at or above the largest multiple of n. */
+async function below(n: number, next: () => Promise<number>): Promise<number> {
+  const limit = Math.floor(4294967296 / n) * n;
+  for (;;) {
+    const x = await next();
+    if (x < limit) return x % n;
+  }
+}
+
+/**
+ * Recomputes the deck of a hand from its published ingredients.
+ * Returns 52 card numbers; index 0 is the first card dealt.
+ */
+export async function recomputeDeck(recipe: DeckRecipe): Promise<number[]> {
+  const next = await wordsOf(recipe, SUPPORTED_DECK_PROTOCOL);
+  const deck = Array.from({ length: CARDS }, (_, card) => card);
+  for (let i = CARDS - 1; i >= 1; i -= 1) {
+    const r = await below(i + 1, next);
     const swapped = deck[i] as number;
     deck[i] = deck[r] as number;
     deck[r] = swapped;
   }
   return deck;
+}
+
+/**
+ * The random bomb pot's draw (stage D5): 0..99 from the same ingredients as the deck under the label bph-bomb-v1.
+ * The hand is a bomb pot when the draw is under the chance.
+ */
+export async function recomputeBombDraw(recipe: DeckRecipe): Promise<number> {
+  return below(100, await wordsOf(recipe, BOMB_PROTOCOL));
 }
 
 // ---------------------------------------------------------------------------
@@ -315,6 +339,7 @@ interface Hand extends Attempt {
   secondRun: { from: AllInStreet; cards: string[] } | null;
   discarded: Map<number, string> | null;
   rabbit: string[][] | null;
+  bomb: { chance: number; played: boolean } | null;
   voided: Attempt[];
 }
 
@@ -384,6 +409,18 @@ function readHand(raw: Json, errors: string[]): Hand | null {
     if (rabbit === null) errors.push('rabbit: нужен список бордов, каждый — список карт');
   }
 
+  let bomb: Hand['bomb'] = null;
+  if (raw.bomb !== undefined) {
+    const entry = raw.bomb;
+    const chance = isObject(entry) ? entry.chance : undefined;
+    const played = isObject(entry) ? entry.played : undefined;
+    if (typeof chance === 'number' && Number.isInteger(chance) && chance >= 0 && chance <= 100 && typeof played === 'boolean') {
+      bomb = { chance, played };
+    } else {
+      errors.push('bomb: нужны chance (целое от 0 до 100) и played (true или false)');
+    }
+  }
+
   const voided: Attempt[] = [];
   if (raw.voided !== undefined) {
     if (!Array.isArray(raw.voided) || !raw.voided.every(isObject)) {
@@ -408,6 +445,7 @@ function readHand(raw: Json, errors: string[]): Hand | null {
     secondRun,
     discarded,
     rabbit,
+    bomb,
     voided,
   };
 }
@@ -650,6 +688,18 @@ export async function verifyHand(tableId: string, rawHand: unknown): Promise<Han
         }
       });
       if (hand.rabbit.every((cards) => cards.length === 0)) fail('rabbit-mismatch', 'Rabbit без карт: борд был выложен до конца');
+    }
+  }
+
+  // 11. The random bomb pot: the draw from the same ingredients, under its own label; a bomb pot when under the chance.
+  if (hand.bomb !== null) {
+    const draw = await recomputeBombDraw({ serverSecret: hand.serverSecret, tableId, handNo: hand.handNo, variant: hand.variant, keys: keysOfSet });
+    const played = draw < hand.bomb.chance;
+    if (played !== hand.bomb.played) {
+      fail(
+        'bomb-mismatch',
+        `бомб-пот: жребий ${draw} при вероятности ${hand.bomb.chance} % — ${played ? 'должен быть бомб-пот' : 'бомб-пота быть не должно'}, а в файле ${hand.bomb.played ? 'он есть' : 'его нет'}`,
+      );
     }
   }
 

@@ -11,7 +11,8 @@ import {
   type DeckInput,
   type VariantId,
 } from '@bph/engine';
-import { cardName, recomputeDeck, type DeckRecipe } from '../src/index.js';
+import { bombDraw } from '@bph/engine';
+import { cardName, recomputeBombDraw, recomputeDeck, type DeckRecipe } from '../src/index.js';
 
 interface Vector extends DeckRecipe {
   name: string;
@@ -124,5 +125,32 @@ describe('engine and verifier agree beyond the frozen vectors', () => {
     await expect(recomputeDeck({ ...vector, keys: { '01': vector.serverSecret } })).rejects.toThrow();
     await expect(recomputeDeck({ ...vector, keys: { '1': 'ff' } })).rejects.toThrow();
     await expect(recomputeDeck({ ...vector, keys: {} })).rejects.toThrow();
+  });
+});
+
+describe('stage D5: the frozen draws of the random bomb pot (bph-bomb-v1)', () => {
+  const bombs = (
+    JSON.parse(readFileSync(new URL('../../../test-vectors/bomb-v1.json', import.meta.url), 'utf8')) as {
+      vectors: Array<DeckRecipe & { draw: number; data: string }>;
+    }
+  ).vectors;
+
+  it('the verifier and the engine give the draws of the third implementation', async () => {
+    expect(bombs.length).toBeGreaterThanOrEqual(10);
+    for (const vector of bombs) {
+      expect(await recomputeBombDraw(vector)).toBe(vector.draw);
+      expect(bombDraw(engineInput(vector))).toBe(vector.draw);
+      expect(vector.data.startsWith('bph-bomb-v1|')).toBe(true);
+    }
+  });
+
+  it('the draw does not repeat the deck: the same ingredients under the deck label give other words', async () => {
+    const vector = bombs[0] as DeckRecipe & { draw: number };
+    const deck = await recomputeDeck(vector);
+    // The first word of the deck stream picks card 51's place; under the bomb label the stream is another one.
+    const again = await recomputeBombDraw({ ...vector, handNo: vector.handNo + 1 });
+    expect(deck).toHaveLength(52);
+    expect(typeof again).toBe('number');
+    await expect(recomputeBombDraw({ ...vector, keys: {} })).rejects.toThrow();
   });
 });

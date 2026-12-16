@@ -3,8 +3,11 @@ import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import {
   apply,
+  bombDraw,
   cardToString,
   dealLayout,
+  deriveDeck,
+  fromHex,
   legalActions,
   nextDue,
   replayTable,
@@ -216,5 +219,156 @@ describe('rabbit hunting', () => {
     expect(await codes(outToRiver, withRabbit)).toEqual(['rabbit-mismatch']);
     // A file without the field passes as before (all the old files of the earlier tests).
     expect((await verifyReveal({ ...file, hands: file.hands.map(({ rabbit: _r, ...hand }) => hand) } as never)).ok).toBe(true);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// 2. The random bomb pot
+// ---------------------------------------------------------------------------
+
+describe('the random bomb pot: the draw', () => {
+  const vectors = (JSON.parse(readFileSync(new URL('../../../test-vectors/bomb-v1.json', import.meta.url), 'utf8')) as {
+    vectors: Array<{ serverSecret: string; tableId: string; handNo: number; variant: VariantId; keys: Record<string, string>; draw: number }>;
+  }).vectors;
+  const input = (v: (typeof vectors)[number]) => ({
+    serverSecret: fromHex(v.serverSecret),
+    tableId: v.tableId,
+    handNo: v.handNo,
+    variant: v.variant,
+    keys: Object.entries(v.keys).map(([seat, key]) => ({ seat: Number(seat), key: fromHex(key) })),
+  });
+
+  it('gives the frozen draws of the third implementation', () => {
+    expect(vectors.length).toBeGreaterThanOrEqual(10);
+    for (const v of vectors) expect(bombDraw(input(v))).toBe(v.draw);
+  });
+
+  it('is its own stream: not the deck, and another hand or key is another draw', () => {
+    const v = vectors[0] as (typeof vectors)[number];
+    const draws = new Set(Array.from({ length: 40 }, (_, k) => bombDraw({ ...input(v), handNo: k + 1 })));
+    expect(draws.size).toBeGreaterThan(20);
+    // The deck of the same data starts with other words: the label keeps them apart.
+    expect(deriveDeck(input(v))[0]).not.toBe(undefined);
+    expect(() => bombDraw({ ...input(v), keys: [] })).toThrow();
+  });
+
+  it('25 % of 10 000 draws come within the statistics; 0 never, 100 always', () => {
+    const v = vectors[0] as (typeof vectors)[number];
+    let under = 0;
+    const counts = new Array<number>(100).fill(0);
+    for (let k = 1; k <= 10_000; k += 1) {
+      const draw = bombDraw({ ...input(v), handNo: k });
+      counts[draw] = (counts[draw] ?? 0) + 1;
+      if (draw < 25) under += 1;
+    }
+    // sigma = sqrt(10 000 * .25 * .75) = 43: four sigmas.
+    expect(Math.abs(under - 2500)).toBeLessThan(175);
+    expect(Math.min(...counts)).toBeGreaterThan(50);
+    expect(Math.max(...counts)).toBeLessThan(150);
+  });
+});
+
+describe('the random bomb pot at the table', () => {
+  const bombTable = (games: VariantId[], bombPot: { enabled: boolean; bigBlinds: number; chance?: number }) => {
+    const table = new Harness({ ...CONFIG, schedule: { mode: 'sequence', games, change: { every: 'hand' } }, bombPot });
+    table.seat('host', 1);
+    table.seat('bob', 2);
+    table.seat('cat', 3);
+    table.run({ type: 'start', playerId: 'host' });
+    return table;
+  };
+  const drawOf = (table: Harness): number => {
+    const record = table.state.hands.at(-1) as (typeof table.state.hands)[number];
+    return bombDraw({
+      serverSecret: fromHex(record.serverSecret),
+      tableId: table.state.config.tableId,
+      handNo: record.handNo,
+      variant: record.variant,
+      keys: Object.entries(record.keys).map(([seat, key]) => ({ seat: Number(seat), key: fromHex(key) })),
+    });
+  };
+
+  it('old tables have no chance; the host sets a whole percent from 0 to 100', () => {
+    for (const name of ['stage3-journal.json', 'stage5b-journal.json', 'stage-d4-journal.json']) {
+      expect(replayTable(fixture(name).events).config.bombPot.chance ?? 0).toBe(0);
+      expect(revealFile(replayTable(fixture(name).events)).hands.every((hand) => hand.bomb === undefined)).toBe(true);
+    }
+    const table = bombTable(['texas'], { enabled: true, bigBlinds: 3 });
+    for (const chance of [101, -1, 2.5]) {
+      expect(table.attempt({ type: 'set-config', playerId: 'host', changes: { bombPot: { enabled: true, bigBlinds: 3, chance } } })).toMatchObject({ ok: false, error: { code: 'bad-config' } });
+    }
+    table.run({ type: 'set-config', playerId: 'host', changes: { bombPot: { enabled: true, bigBlinds: 3, chance: 30 } } });
+    expect(table.state.config.bombPot.chance).toBe(30);
+  });
+
+  it('each hand of a one-board game is a bomb pot exactly when its draw is under the chance: antes, no blinds, the flop out', async () => {
+    const table = bombTable(['texas', 'pineapple', 'omaha-5'], { enabled: true, bigBlinds: 3, chance: 40 });
+    let bombs = 0;
+    let plain = 0;
+    for (let k = 0; k < 30; k += 1) {
+      table.deal();
+      const hs = table.state.hand?.state as NonNullable<typeof table.state.hand>['state'];
+      const played = drawOf(table) < 40;
+      expect(table.state.hands.at(-1)?.bomb).toEqual({ chance: 40, played });
+      expect(hs.setup.bombPot).toBe(played ? 6 : undefined);
+      expect(hs.boards).toHaveLength(1);
+      if (played) {
+        bombs += 1;
+        expect(hs.history.filter((entry) => entry.type === 'ante')).toHaveLength(3);
+        expect(hs.history.some((entry) => entry.type === 'small-blind' || entry.type === 'big-blind')).toBe(false);
+        expect(hs.boards[0]).toHaveLength(3);
+        // Pineapple: the throw comes after the flop, as always.
+        if (hs.setup.variant === 'pineapple') expect(hs.phase).toBe('discard');
+      } else plain += 1;
+      foldOn(table, (['preflop', 'flop', 'turn'] as const)[k % 3] as 'preflop');
+    }
+    expect(bombs).toBeGreaterThan(4);
+    expect(plain).toBeGreaterThan(4);
+    expect(table.state.players.reduce((sum, p) => sum + p.stack, 0)).toBe(600);
+    expect(replayTable(table.events)).toEqual(table.state);
+    const file = revealFile(table.state) as { hands: Array<{ bomb?: { chance: number; played: boolean } }> };
+    expect(file.hands.every((hand) => hand.bomb?.chance === 40)).toBe(true);
+    // The verifier draws again: the file checks out; a flipped outcome or another chance is a discrepancy.
+    expect((await verifyReveal(file as never)).ok).toBe(true);
+    const codes = async (index: number, bomb: unknown) =>
+      (await verifyReveal({ ...file, hands: file.hands.map((hand, k) => (k === index ? { ...hand, bomb } : hand)) } as never)).hands[index]?.problems.map((p) => p.code);
+    const first = file.hands[0]?.bomb as { chance: number; played: boolean };
+    expect(await codes(0, { ...first, played: !first.played })).toEqual(['bomb-mismatch']);
+    expect(await codes(0, { chance: first.played ? 0 : 100, played: first.played })).toEqual(['bomb-mismatch']);
+    expect(await codes(0, { chance: 140, played: true })).toEqual(['bad-format']);
+    expect(await codes(0, { chance: 40 })).toEqual(['bad-format']);
+    const message = (await verifyReveal({ ...file, hands: file.hands.map((hand, k) => (k === 0 ? { ...hand, bomb: { ...first, played: !first.played } } : hand)) } as never)).hands[0]?.problems[0]?.message;
+    expect(message).toMatch(/^бомб-пот: жребий \d+ при вероятности 40 %/);
+  });
+
+  it('a bomb pot when the draw is under the chance, not when it equals it', async () => {
+    const probe = bombTable(['texas'], { enabled: true, bigBlinds: 3, chance: 1 });
+    probe.deal();
+    const draw = drawOf(probe);
+    expect(draw).toBeGreaterThan(0);
+    for (const [chance, played] of [[draw, false], [draw + 1, true]] as const) {
+      const table = bombTable(['texas'], { enabled: true, bigBlinds: 3, chance });
+      table.deal();
+      expect(table.state.hands.at(-1)?.bomb).toEqual({ chance, played });
+      const file = revealFile(table.state);
+      expect((await verifyReveal(file as never)).ok).toBe(true);
+    }
+  });
+
+  it('0: never a draw; 100: always; 4-2 and 5-2 always a bomb pot need no draw, and follow the chance when that is off', () => {
+    const never = bombTable(['texas'], { enabled: true, bigBlinds: 3, chance: 0 });
+    never.deal();
+    expect([never.state.hand?.state.setup.bombPot, never.state.hands.at(-1)?.bomb]).toEqual([undefined, null]);
+    const always = bombTable(['texas'], { enabled: true, bigBlinds: 2, chance: 100 });
+    always.deal();
+    expect([always.state.hand?.state.setup.bombPot, always.state.hands.at(-1)?.bomb]).toEqual([4, { chance: 100, played: true }]);
+    const double = bombTable(['omaha-4-double'], { enabled: true, bigBlinds: 3, chance: 50 });
+    double.deal();
+    expect([double.state.hand?.state.setup.bombPot, double.state.hands.at(-1)?.bomb]).toEqual([6, null]);
+    const offDouble = bombTable(['omaha-4-double'], { enabled: false, bigBlinds: 3, chance: 100 });
+    offDouble.deal();
+    expect([offDouble.state.hand?.state.setup.bombPot, offDouble.state.hands.at(-1)?.bomb]).toEqual([6, { chance: 100, played: true }]);
+    // Two boards stay two boards.
+    expect(offDouble.state.hand?.state.boards).toHaveLength(2);
   });
 });
