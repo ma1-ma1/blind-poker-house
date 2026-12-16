@@ -1988,3 +1988,73 @@ export function straddleSwitch(view: TableView): { on: boolean } | null {
   if (view.config.straddle !== true || view.closed !== null || you === null || you.seat === null) return null;
   return { on: you.straddle === true };
 }
+
+// ---------------------------------------------------------------------------
+// Stage D6: cards v2 — the hand as a row or a fan. All sizes in W, the width of one card.
+// ---------------------------------------------------------------------------
+
+/** A card is W wide and 1.22 W high; a raised card moves 0.1 W up along its own axis. */
+export const CARD_RATIO = 1.22;
+export const CARD_LIFT = 0.1;
+
+/** Where one card of a hand lies: the left and top of its box, and its turn about its centre, in degrees. */
+export interface CardPlace {
+  x: number;
+  y: number;
+  rotate: number;
+}
+
+export interface HandLayout {
+  /** The box the turned cards fill, from its left and top edges. */
+  width: number;
+  height: number;
+  cards: CardPlace[];
+}
+
+/**
+ * The hands of the design (Cards.dc.html): two cards overlap by 0.3 W, turned −3° and +3°; three lie in a row
+ * overlapping by 0.07 W, straight, easy to touch; four and five open as a fan, a step of 0.3 W, turned 16° a card,
+ * the outer cards lower. The right card lies on top.
+ */
+const HANDS: Record<number, { step: number; rotate: number[]; drop: number[] }> = {
+  1: { step: 0, rotate: [0], drop: [0] },
+  2: { step: 0.7, rotate: [-3, 3], drop: [0, 0] },
+  3: { step: 0.93, rotate: [0, 0, 0], drop: [0, 0, 0] },
+  4: { step: 0.3, rotate: [-24, -8, 8, 24], drop: [0.085, 0, 0, 0.085] },
+  5: { step: 0.3, rotate: [-32, -16, 0, 16, 32], drop: [0.148, 0.055, 0, 0.055, 0.148] },
+};
+
+const round3 = (value: number): number => Math.round(value * 1000) / 1000 + 0;
+
+/** The corners of a card at a place, turned about its centre. */
+export function cardCorners(place: CardPlace): Array<[number, number]> {
+  const turn = (place.rotate * Math.PI) / 180;
+  const cx = place.x + 0.5;
+  const cy = place.y + CARD_RATIO / 2;
+  return (
+    [
+      [0, 0],
+      [1, 0],
+      [1, CARD_RATIO],
+      [0, CARD_RATIO],
+    ] as Array<[number, number]>
+  ).map(([u, v]) => {
+    const dx = u - 0.5;
+    const dy = v - CARD_RATIO / 2;
+    return [cx + dx * Math.cos(turn) - dy * Math.sin(turn), cy + dx * Math.sin(turn) + dy * Math.cos(turn)];
+  });
+}
+
+/** A hand of n cards (1 to 5): each card's place and the box they fill, from 0. */
+export function handLayout(count: number): HandLayout {
+  const rule = HANDS[Math.min(5, Math.max(1, count))] as (typeof HANDS)[number];
+  const raw = rule.rotate.map((rotate, k) => ({ x: rule.step * k, y: rule.drop[k] as number, rotate }));
+  const corners = raw.flatMap(cardCorners);
+  const left = Math.min(...corners.map(([x]) => x));
+  const top = Math.min(...corners.map(([, y]) => y));
+  return {
+    width: round3(Math.max(...corners.map(([x]) => x)) - left),
+    height: round3(Math.max(...corners.map(([, y]) => y)) - top),
+    cards: raw.map((place) => ({ x: round3(place.x - left), y: round3(place.y - top), rotate: place.rotate })),
+  };
+}
