@@ -29,10 +29,10 @@ import {
   type TableConfigInput,
   type TableState,
   type VariantId,
-  runoutEquity,
   runoutSteps,
   type HandState,
 } from '@bph/engine';
+import { EquityWorker } from './equity.js';
 import { checkPin, hashPin, PIN_PATTERN } from './pin.js';
 import type { Store } from './store.js';
 
@@ -195,20 +195,20 @@ class TableRunner {
   /**
    * An all-in hand that ran out: everyone's share of the pot at each step of the show.
    * After the view has gone out, so the hand is never held up; not journaled. By now
-   * every card it uses is turned up on the table.
+   * every card it uses is turned up on the table. Worked out in a thread of its own:
+   * up to two seconds in 5-2 with many players, when no table would be answered.
    */
   private sendEquity(handNo: number, state: HandState): void {
     if (runoutSteps(state) === 0) return;
-    setImmediate(() => {
-      try {
-        const steps = runoutEquity(state, this.hub.random(4).readUInt32BE(0));
+    this.hub.equity
+      .compute(state, this.hub.random(4).readUInt32BE(0))
+      .then((steps) => {
+        if (this.hub.closed) return;
         const text = JSON.stringify({ type: 'equity', handNo, steps: steps.map((step) => Object.fromEntries(step.map(({ seat, percent }) => [seat, percent]))) });
         this.equity = { handNo, text };
         for (const peer of this.peers.values()) peer.send(text);
-      } catch (error) {
-        this.hub.log(`table ${this.tableId}: equity failed`, error);
-      }
-    });
+      })
+      .catch((error: unknown) => this.hub.log(`table ${this.tableId}: equity failed`, error));
   }
 
   /** Who comes in during a show gets its shares too. */
@@ -293,6 +293,8 @@ export class TableHub {
   readonly log: (message: string, error?: unknown) => void;
   closed = false;
   readonly timing: Timing;
+  /** The shares of all-in run-outs, off the main thread. */
+  readonly equity: EquityWorker;
   private readonly ownerHash: Buffer | null;
   private readonly runners = new Map<string, TableRunner>();
   private readonly reacted = new Map<string, number>();
@@ -304,6 +306,7 @@ export class TableHub {
     this.log = options.log ?? ((message, error) => console.error(message, error));
     this.timing = { ...DEFAULT_TIMING, ...options.timing };
     this.ownerHash = options.ownerCode ? Buffer.from(sha256(options.ownerCode), 'hex') : null;
+    this.equity = new EquityWorker(undefined, this.log);
   }
 
   /** Replays every table's journal; voids attempts a restart cut short; sets the timers. */
@@ -550,6 +553,7 @@ export class TableHub {
 
   close(): void {
     this.closed = true;
+    void this.equity.close();
     for (const runner of this.runners.values()) {
       runner.stop();
       for (const peer of runner.peers.values()) peer.close(1001, 'сервер перезапускается');
