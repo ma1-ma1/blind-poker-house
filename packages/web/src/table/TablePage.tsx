@@ -66,6 +66,9 @@ import {
   settingsChanges,
   settingsForm,
   settingsParts,
+  pickShowdown,
+  shownShowdown,
+  SHOWDOWN_SECONDS,
   settingsSaveable,
   showdownMarks,
   showPanel,
@@ -333,6 +336,7 @@ function TableScreen({ tableId, session, onSignedOut }: { tableId: string; sessi
   const [prefs, setPrefs] = useState<Prefs>(loadPrefs);
   const [seen, setSeen] = useState(() => loadSeen(tableId));
   const ended = useRef<{ handNo: number; at: number } | null>(null);
+  const rabbitSeen = useRef<{ handNo: number; at: number } | null>(null);
   // Away: did I press it, or did the table put me there (two turns without an answer, or no key in time)?
   const pressedAway = useRef(0);
   const before = useRef<TableView | null>(null);
@@ -345,6 +349,9 @@ function TableScreen({ tableId, session, onSignedOut }: { tableId: string; sessi
   // When the hand ended, by this screen's clock: the countdown to the next one, and the show of an all-in run-out.
   if (view?.hand?.phase === 'complete' && ended.current?.handNo !== view.hand.handNo) ended.current = { handNo: view.hand.handNo, at: now };
   const sinceEnd = ended.current !== null && ended.current.handNo === view?.hand?.handNo ? now - ended.current.at : 0;
+  // When the rabbit's cards came: the next hand waits for them too (stage D7).
+  if (view?.hand?.rabbit != null && rabbitSeen.current?.handNo !== view.hand.handNo) rabbitSeen.current = { handNo: view.hand.handNo, at: now };
+  const sinceRabbit = rabbitSeen.current !== null && rabbitSeen.current.handNo === view?.hand?.handNo && view?.hand?.rabbit != null ? now - rabbitSeen.current.at : null;
   const plan = view === null ? null : runoutPlan(view.hand);
   const stepMs = view?.config.runoutStepMs ?? RUNOUT_STEP_MS;
   const showStep = plan !== null ? Math.floor(sinceEnd / Math.max(1, stepMs)) : -1;
@@ -563,6 +570,7 @@ function TableScreen({ tableId, session, onSignedOut }: { tableId: string; sessi
             zone={zone}
             elapsed={elapsed}
             sinceEnd={sinceEnd - showMs}
+            sinceRabbit={sinceRabbit}
             runoutStep={showStep}
             send={send}
             raising={raising}
@@ -1353,6 +1361,7 @@ function Zone({
   zone,
   elapsed,
   sinceEnd,
+  sinceRabbit,
   send,
   raising,
   onRaise,
@@ -1369,6 +1378,7 @@ function Zone({
   zone: ZoneKind;
   elapsed: number;
   sinceEnd: number;
+  sinceRabbit: number | null;
   runoutStep: number;
   send: Send;
   awayBy: 'turns' | 'key' | null;
@@ -1436,7 +1446,7 @@ function Zone({
     return (
       <footer className="zone" aria-label="Итог раздачи">
         {sideCards}
-        <ResultBox view={view} sinceEnd={sinceEnd} send={send} />
+        <ResultBox view={view} sinceEnd={sinceEnd} sinceRabbit={sinceRabbit} send={send} />
         {bottom}
       </footer>
     );
@@ -1444,7 +1454,7 @@ function Zone({
   return (
     <footer className="zone" aria-label="Действия">
         {sideCards}
-      <ZoneBody view={view} zone={zone} elapsed={elapsed} sinceEnd={sinceEnd} send={send} onRaise={() => onRaise(true)} picked={picked} onClosed={onClosed} awayBy={awayBy} />
+      <ZoneBody view={view} zone={zone} elapsed={elapsed} sinceEnd={sinceEnd} sinceRabbit={sinceRabbit} send={send} onRaise={() => onRaise(true)} picked={picked} onClosed={onClosed} awayBy={awayBy} />
       {bottom}
     </footer>
   );
@@ -1477,6 +1487,7 @@ function ZoneBody({
   zone,
   elapsed,
   sinceEnd,
+  sinceRabbit,
   send,
   onRaise,
   picked,
@@ -1487,6 +1498,7 @@ function ZoneBody({
   zone: ZoneKind;
   elapsed: number;
   sinceEnd: number;
+  sinceRabbit: number | null;
   send: Send;
   onRaise: () => void;
   picked: string | null;
@@ -1587,7 +1599,7 @@ function ZoneBody({
     case 'requests':
       return <RequestPanel view={view} send={send} />;
     case 'show':
-      return <ShowPanel view={view} send={send} sinceEnd={sinceEnd} />;
+      return <ShowPanel view={view} send={send} sinceEnd={sinceEnd} sinceRabbit={sinceRabbit} />;
     case 'closed':
       return (
         <>
@@ -1834,10 +1846,10 @@ function RequestPanel({ view, send }: { view: TableView; send: Send }) {
   );
 }
 
-function nextLine(view: TableView, sinceEnd: number): { text: string; seconds: number | null; game: string | null } {
+function nextLine(view: TableView, sinceEnd: number, sinceRabbit: number | null): { text: string; seconds: number | null; game: string | null } {
   const stalled = waitingForPlayers(view);
   if (stalled !== null) return { text: stalled, seconds: null, game: null };
-  const seconds = view.attempt !== null ? null : nextHandSeconds(view, sinceEnd);
+  const seconds = view.attempt !== null ? null : nextHandSeconds(view, sinceEnd, sinceRabbit);
   const next = headerTitle(view).next;
   return {
     text: view.attempt !== null ? 'Сдаём следующую раздачу' : 'Следующая раздача',
@@ -1846,13 +1858,13 @@ function nextLine(view: TableView, sinceEnd: number): { text: string; seconds: n
   };
 }
 
-function ShowPanel({ view, send, sinceEnd }: { view: TableView; send: Send; sinceEnd: number }) {
+function ShowPanel({ view, send, sinceEnd, sinceRabbit }: { view: TableView; send: Send; sinceEnd: number; sinceRabbit: number | null }) {
   const panel = showPanel(view);
   const [picked, setPicked] = useState<string[]>([]);
   const handNo = view.hand?.handNo;
   useEffect(() => setPicked([]), [handNo]);
   if (panel === null) return null;
-  const line = nextLine(view, sinceEnd);
+  const line = nextLine(view, sinceEnd, sinceRabbit);
   const some = picked.length > 0 && picked.length < panel.cards.length;
   return (
     <>
@@ -1889,9 +1901,9 @@ function RabbitButton({ send }: { send: Send }) {
   );
 }
 
-function ResultBox({ view, sinceEnd, send }: { view: TableView; sinceEnd: number; send: Send }) {
+function ResultBox({ view, sinceEnd, sinceRabbit, send }: { view: TableView; sinceEnd: number; sinceRabbit: number | null; send: Send }) {
   const rows = resultRows(view);
-  const line = nextLine(view, sinceEnd);
+  const line = nextLine(view, sinceEnd, sinceRabbit);
   return (
     <>
       <div className={`result-line ${canRabbit(view) ? 'result-rabbit' : ''}`}>
@@ -2527,18 +2539,24 @@ function HostSettings({ view, send }: { view: TableView; send: (message: ClientM
 
       <fieldset className="door-group">
         <legend>Время</legend>
+        <div className="door-field">
+          <span id="set-show">Показ вскрытия</span>
+          <div className="door-seg door-seg-4" role="group" aria-labelledby="set-show">
+            {SHOWDOWN_SECONDS.map((seconds) => (
+              <button key={seconds} type="button" aria-pressed={shownShowdown(form) === seconds} onClick={() => setForm(pickShowdown(form, base, seconds))}>
+                {seconds} с
+              </button>
+            ))}
+          </div>
+        </div>
+        <p className="door-note-line">
+          Сколько стол показывает итог вскрытия до следующей раздачи.{base.foldPauseMs != null && ' Без вскрытия — 3 с'}
+        </p>
         <div className="door-stakes">
           <label className="door-field">
             <span>На ход</span>
             <div className="door-unit">
               <input {...field('turnSeconds')} />
-              <small>с</small>
-            </div>
-          </label>
-          <label className="door-field">
-            <span>Пауза после раздачи</span>
-            <div className="door-unit">
-              <input {...field('pauseSeconds')} />
               <small>с</small>
             </div>
           </label>

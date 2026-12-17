@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { settingsParts, settingsSaveable, typeSetting, type SettingsForm } from '../src/table/state.js';
+import { SHOWDOWN_SECONDS, pickShowdown, settingsChanges, settingsForm, settingsParts, settingsSaveable, shownShowdown, typeSetting, type SettingsForm } from '../src/table/state.js';
+import { view } from './fixtures.js';
 
 const FORM: SettingsForm = {
   smallBlind: 5, bigBlind: 10, buyIn: 500, turnSeconds: 25, pauseSeconds: 6, timeSeconds: 20, timePrice: 10,
@@ -36,5 +37,31 @@ describe('the host’s settings, as the front door’s sheet', () => {
     expect(settingsParts({ ...FORM, bombPot: true })).toMatchObject({ fee: true, chanceIn: false });
     expect(settingsParts({ ...FORM, bombChance: 10 })).toMatchObject({ fee: true, chanceIn: true });
     expect(settingsParts({ ...FORM, timeSeconds: 30, timePrice: 25 }).timeButton).toBe('+30 с за 25');
+  });
+
+  it('the show of a showdown is one of four buttons, 6 s on a new table (stage D7)', () => {
+    expect(SHOWDOWN_SECONDS).toEqual([3, 6, 9, 12]);
+    const config = { ...view().config, pauseMs: 6000 };
+    const form = settingsForm(config);
+    expect(shownShowdown(form)).toBe(6);
+    const nine = pickShowdown(form, config, 9);
+    expect(nine.pauseSeconds).toBe(9);
+    expect(settingsChanges(nine, config)).toEqual({ pauseMs: 9000 });
+    expect(settingsChanges(pickShowdown(nine, config, 6), config)).toEqual({});
+  });
+
+  it('a number saved before shows as the nearest button and stays until the host presses another', () => {
+    for (const [ms, shown] of [[0, 3], [4000, 3], [5000, 6], [7000, 6], [8000, 9], [11_000, 12], [30_000, 12]] as const) {
+      const config = { ...view().config, pauseMs: ms };
+      const form = settingsForm(config);
+      expect(shownShowdown(form)).toBe(shown);
+      // Pressing the button already shown changes nothing.
+      expect(settingsChanges(pickShowdown(form, config, shown), config)).toEqual({});
+    }
+    const config = { ...view().config, pauseMs: 7000 };
+    const twelve = pickShowdown(settingsForm(config), config, 12);
+    expect(settingsChanges(twelve, config)).toEqual({ pauseMs: 12_000 });
+    // And back: the number it had.
+    expect(pickShowdown(twelve, config, 6).pauseSeconds).toBe(7);
   });
 });

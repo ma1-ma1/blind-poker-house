@@ -53,6 +53,8 @@ export interface Timing {
   runoutStepMs: number;
   /** New tables pause by how a hand ended: 3 s, 6 s, 7.5 s on two boards (stage D3). */
   pauseByHand: boolean;
+  /** New tables wait this long after a pot without a showdown, whatever the host's pause (stage D7). */
+  foldPauseMs: number;
   /** After a rabbit the next hand waits at least this long (stage D5). */
   rabbitMs: number;
 }
@@ -73,6 +75,7 @@ export const DEFAULT_TIMING: Timing = {
   idleMs: 30 * 60_000,
   runoutStepMs: 4000,
   pauseByHand: true,
+  foldPauseMs: 3000,
   rabbitMs: 2500,
 };
 

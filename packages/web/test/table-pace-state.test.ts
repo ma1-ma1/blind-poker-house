@@ -195,3 +195,36 @@ describe('the countdown to the next hand follows the pause of the table (stage D
     expect(handPauseMs(view({ config: { ...config, pauseByHand: undefined }, hand: done({ result: { ...(done().result as never), wonByFold: true } }) }))).toBe(6000);
   });
 });
+
+describe('the countdown to the next hand, stage D7', () => {
+  it('3 s after a pot without a showdown on a new table, the host\'s pause after one', async () => {
+    const { handPauseMs } = await import('../src/table/state.js');
+    const { done, view } = await import('./fixtures.js');
+    const config = { ...view().config, pauseMs: 12_000, pauseByHand: true, foldPauseMs: 3000 };
+    const fold = view({ config, hand: done({ result: { ...(done().result as never), wonByFold: true } }) });
+    const two = view({ config, hand: done({ boards: [['Kd', 'Kh', '7c', '4s', '2d'], ['Qd', 'Qh', '3c', '5s', '9d']] }) });
+    expect([handPauseMs(fold), handPauseMs(view({ config, hand: done() })), handPauseMs(two)]).toEqual([3000, 12_000, 15_000]);
+    expect(handPauseMs(view({ config: { ...config, pauseMs: 0 }, hand: fold.hand }))).toBe(0);
+    // A table from before D7: half the pause.
+    expect(handPauseMs(view({ config: { ...config, foldPauseMs: null }, hand: fold.hand }))).toBe(6000);
+    expect(handPauseMs(view({ config: { ...config, foldPauseMs: undefined }, hand: fold.hand }))).toBe(6000);
+  });
+
+  it('counts the wait after a rabbit, as the table does (point 3 of stage D5)', async () => {
+    const { nextHandSeconds } = await import('../src/table/state.js');
+    const { done, view } = await import('./fixtures.js');
+    const config = { ...view().config, pauseMs: 6000, pauseByHand: true, foldPauseMs: 3000, rabbitMs: 2500 };
+    const fold = view({ config, hand: done({ result: { ...(done().result as never), wonByFold: true } }) });
+    // The rabbit came 2 s after the end: the next hand at 4.5 s, not 3.
+    expect(nextHandSeconds(fold, 2500, 500)).toBe(2);
+    expect(nextHandSeconds(fold, 3500, 1500)).toBe(1);
+    expect(nextHandSeconds(fold, 4500, 2500)).toBeNull();
+    // A rabbit early in the pause adds nothing.
+    expect(nextHandSeconds(fold, 1000, 1000)).toBe(2);
+    // No rabbit: as before.
+    expect(nextHandSeconds(fold, 2500, null)).toBe(1);
+    expect(nextHandSeconds(fold, 2500)).toBe(1);
+    // Older servers did not send the rabbit's wait: 2.5 s.
+    expect(nextHandSeconds(view({ config: { ...config, rabbitMs: undefined }, hand: fold.hand }), 2500, 500)).toBe(2);
+  });
+});

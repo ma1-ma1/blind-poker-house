@@ -638,13 +638,26 @@ export function settingsForm(config: TableConfigView): SettingsForm {
   };
 }
 
+/** The show of a showdown, in seconds: the host's four buttons (stage D7, as PokerNow's 3, 6 and 9, and 12). */
+export const SHOWDOWN_SECONDS = [3, 6, 9, 12] as const;
+
+/** The button shown for the pause the form holds: the nearest one, for a number saved before D7. */
+export function shownShowdown(form: SettingsForm): number {
+  return SHOWDOWN_SECONDS.reduce((best, one) => (Math.abs(one - form.pauseSeconds) < Math.abs(best - form.pauseSeconds) ? one : best));
+}
+
+/** The host pressed a button: the number changes only for another button than the one the table shows. */
+export function pickShowdown(form: SettingsForm, config: TableConfigView, seconds: number): SettingsForm {
+  const was = settingsForm(config).pauseSeconds;
+  return { ...form, pauseSeconds: seconds === shownShowdown({ ...form, pauseSeconds: was }) ? was : seconds };
+}
+
 /** The number fields of the host's settings. */
 export type SettingsNumber =
   | 'smallBlind'
   | 'bigBlind'
   | 'buyIn'
   | 'turnSeconds'
-  | 'pauseSeconds'
   | 'timeSeconds'
   | 'timePrice'
   | 'bombBigBlinds'
@@ -1233,16 +1246,25 @@ export function resultRows(view: TableView): Array<{ boards: string | null; nick
  * pot won without a showdown, the whole after a showdown, a quarter more on two boards; otherwise the one pause.
  */
 export function handPauseMs(view: TableView): number {
-  const { pauseMs } = view.config;
+  const { pauseMs, foldPauseMs } = view.config;
   const hand = view.hand;
   if (view.config.pauseByHand !== true || hand === null) return pauseMs;
-  if (hand.result === null || hand.result.wonByFold) return Math.round(pauseMs / 2);
+  // Since D7 new tables wait 3 s after a pot without a showdown, never longer than after one.
+  if (hand.result === null || hand.result.wonByFold) return foldPauseMs == null ? Math.round(pauseMs / 2) : Math.min(foldPauseMs, pauseMs);
   return hand.boards.length > 1 ? Math.round(pauseMs * 1.25) : pauseMs;
 }
 
-/** Seconds to the next hand, counted from when this screen saw the hand end. */
-export function nextHandSeconds(view: TableView, sinceEndMs: number): number | null {
-  const left = Math.ceil((handPauseMs(view) - sinceEndMs) / 1000);
+/** After a rabbit the table waits at least this long; older servers did not send it (stage D5: 2.5 s). */
+const RABBIT_MS = 2500;
+
+/**
+ * Seconds to the next hand, counted from when this screen saw the hand end, and from when it saw the rabbit's cards if
+ * there were any: the table waits for whichever comes later (stage D7).
+ */
+export function nextHandSeconds(view: TableView, sinceEndMs: number, sinceRabbitMs: number | null = null): number | null {
+  const pause = handPauseMs(view) - sinceEndMs;
+  const rabbit = sinceRabbitMs === null ? 0 : (view.config.rabbitMs ?? RABBIT_MS) - sinceRabbitMs;
+  const left = Math.ceil(Math.max(pause, rabbit) / 1000);
   return left > 0 ? left : null;
 }
 

@@ -24,6 +24,15 @@ const three = (base: string) =>
 const views = (client: ProgramClient) =>
   client.frames.map((raw) => JSON.parse(raw) as ServerMessage).flatMap((message) => (message.type === 'view' ? [message.view] : []));
 
+describe('the pause after a hand on a new table (stage D7)', () => {
+  it('3 s after a pot without a showdown, the host\'s pause after a showdown', async () => {
+    running = await startServer({ timing: { keyWindowMs: 1000, turnMs: 60_000, pauseMs: 6000 } });
+    const { clients } = await openTable(running.base, { nick: 'Alice', pin: '1111', seat: 1, buyIn: 400 }, [], {}, false);
+    const view = await (clients[0] as ProgramClient).waitFor((one) => one.you?.seat === 1, 'seated', 10_000);
+    expect(view.config).toMatchObject({ pauseMs: 6000, pauseByHand: true, foldPauseMs: 3000 });
+  });
+});
+
 describe('rabbit hunting over the network', () => {
   it('Bob asks after every hand won before the river: the cards reach everyone only after the hand, the verifier takes them', async () => {
     running = await startServer({ timing: FAST });

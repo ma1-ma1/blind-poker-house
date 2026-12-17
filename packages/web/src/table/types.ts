@@ -145,6 +145,10 @@ export interface TableConfigView {
   rabbit?: boolean;
   /** The pause after a hand by how it ended (stage D3); older servers did not send it. */
   pauseByHand?: boolean;
+  /** With it, the pause after a pot without a showdown (stage D7): 3 s; null or not sent (older tables): half the pause. */
+  foldPauseMs?: number | null;
+  /** After a rabbit the next hand waits at least this long (stage D5); older servers did not send it. */
+  rabbitMs?: number;
   /** The straddle is allowed (stage D5). */
   straddle?: boolean;
 }

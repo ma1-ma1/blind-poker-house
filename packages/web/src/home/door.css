@@ -361,6 +361,11 @@
   grid-template-columns: repeat(3, minmax(0, 1fr));
 }
 
+/* Four in a row: the show of a showdown, 3 / 6 / 9 / 12 s (stage D7). */
+.door-seg-4 {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+}
+
 .door-note-line {
   margin: 0;
   color: var(--muted);

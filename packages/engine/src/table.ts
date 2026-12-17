@@ -113,6 +113,11 @@ export interface TableConfig {
    */
   pauseByHand: boolean;
   /**
+   * With the pause by hand, the pause after a pot won without a showdown (stage D7): new tables 3 s whatever the host
+   * sets for the showdown, never longer than that; null (tables from before D7): half of pauseMs.
+   */
+  foldPauseMs: number | null;
+  /**
    * Rabbit hunting (stage D5): after a hand that ended before the river, any player dealt in may have the board cards
    * that would have come shown to the table, once a hand.
    */
@@ -137,6 +142,7 @@ export const TABLE_DEFAULTS: Pick<
   | 'idleMs'
   | 'runoutStepMs'
   | 'pauseByHand'
+  | 'foldPauseMs'
   | 'rabbit'
   | 'rabbitMs'
   | 'straddle'
@@ -156,6 +162,8 @@ export const TABLE_DEFAULTS: Pick<
   runoutStepMs: RUNOUT_STEP_MS,
   // An older table keeps one pause after every hand; new tables get the pause by hand from the server.
   pauseByHand: false,
+  // An older table keeps half the pause after a pot without a showdown; new tables get 3 s from the server.
+  foldPauseMs: null,
   // Older tables have no rabbit hunting; new tables get it from the server.
   rabbit: false,
   rabbitMs: 2500,
@@ -559,6 +567,10 @@ export function validateConfig(config: TableConfig): void {
     if (key !== 'idleMs' && config[key] > MAX_WAIT_MS) throw new RangeError(`${key} is an hour at most`);
   }
   if (typeof config.pauseByHand !== 'boolean') throw new RangeError('the pause by hand is on or off');
+  const { foldPauseMs } = config;
+  if (foldPauseMs !== null && (!Number.isSafeInteger(foldPauseMs) || foldPauseMs < 0 || foldPauseMs > MAX_WAIT_MS)) {
+    throw new RangeError('the pause after a pot without a showdown is a whole number of ms, an hour at most');
+  }
   if (typeof config.rabbit !== 'boolean') throw new RangeError('rabbit hunting is on or off');
   if (typeof config.straddle !== 'boolean') throw new RangeError('the straddle is allowed or not');
 }
@@ -566,10 +578,13 @@ export function validateConfig(config: TableConfig): void {
 /**
  * The pause between the end of a hand and the next deal, before any run-out show is added (stage D3, as measured at
  * PokerNow: 3 s after a pot without a showdown, 6 s after one, 7.7 on two boards — with pauseMs 6000: 3, 6 and 7.5 s).
+ * Since D7 the host's pause is the showdown's alone: after a pot without one, new tables wait foldPauseMs.
  */
 export function pauseAfter(config: TableConfig, hand: HandState): number {
   if (!config.pauseByHand) return config.pauseMs;
-  if (hand.result === null || hand.result.wonByFold) return Math.round(config.pauseMs / 2);
+  if (hand.result === null || hand.result.wonByFold) {
+    return config.foldPauseMs === null ? Math.round(config.pauseMs / 2) : Math.min(config.foldPauseMs, config.pauseMs);
+  }
   return hand.boards.length > 1 ? Math.round(config.pauseMs * 1.25) : config.pauseMs;
 }
 

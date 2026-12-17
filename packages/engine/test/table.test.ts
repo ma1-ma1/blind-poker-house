@@ -9,6 +9,8 @@ import {
   nextButton,
   nextDue,
   pauseAfter,
+  validateConfig,
+  MAX_WAIT_MS,
   replayTable,
   revealFile,
   viewFor,
@@ -228,6 +230,37 @@ describe('the fairness protocol at the table', () => {
     expect(play({}, 'fold').wait).toBe(6000);
     expect(play({ pauseByHand: false }, 'showdown').wait).toBe(6000);
     expect(pauseAfter({ ...withDefaults(CONFIG), pauseMs: 5000, pauseByHand: true }, { boards: [[], []], result: { wonByFold: false } } as never)).toBe(6250);
+  });
+
+  it('the pause after a pot without a showdown is 3 s on new tables, whatever the showdown pause (stage D7)', () => {
+    const play = (config: Partial<typeof CONFIG>, end: 'fold' | 'showdown') => {
+      const table = threeSeated({ ...CONFIG, runoutStepMs: 0, pauseByHand: true, foldPauseMs: 3000, ...config });
+      table.deal();
+      while (table.state.hand !== null && table.state.hand.state.phase !== 'complete') {
+        const legal = legalActions(table.state.hand.state);
+        if (legal === null) throw new Error('nobody to act');
+        const id = table.state.players.find((p) => p.seat === legal.seat)?.playerId as string;
+        const action = end === 'fold' ? { type: 'fold' as const } : legal.canCheck ? { type: 'check' as const } : { type: 'call' as const };
+        table.run({ type: 'act', playerId: id, action });
+      }
+      return (nextDue(table.state)?.at ?? 0) - table.now;
+    };
+    expect([3000, 6000, 9000, 12_000].map((pauseMs) => play({ pauseMs }, 'fold'))).toEqual([3000, 3000, 3000, 3000]);
+    expect([3000, 6000, 9000, 12_000].map((pauseMs) => play({ pauseMs }, 'showdown'))).toEqual([3000, 6000, 9000, 12_000]);
+    // Never longer than the pause after a showdown (the tests' tables pause 0).
+    expect(play({ pauseMs: 0 }, 'fold')).toBe(0);
+    expect(play({ pauseMs: 2000 }, 'fold')).toBe(2000);
+    // A table from before D7 keeps half the pause.
+    expect(play({ pauseMs: 12_000, foldPauseMs: null }, 'fold')).toBe(6000);
+    expect(withDefaults(CONFIG).foldPauseMs).toBeNull();
+  });
+
+  it('the pause after a pot without a showdown is null or a whole number of ms, an hour at most', () => {
+    for (const foldPauseMs of [-1, 1.5, MAX_WAIT_MS + 1, '3000' as never]) {
+      expect(() => validateConfig({ ...withDefaults(CONFIG), foldPauseMs })).toThrow(RangeError);
+    }
+    expect(() => validateConfig({ ...withDefaults(CONFIG), foldPauseMs: 3000 })).not.toThrow();
+    expect(() => validateConfig({ ...withDefaults(CONFIG), foldPauseMs: null })).not.toThrow();
   });
 
   it('a restart voids an attempt not yet dealt and puts nobody away', () => {
