@@ -136,7 +136,7 @@ describe('the page plays its side of the fairness protocol', () => {
 
     // The file at the end: as announced it passes; with another server commitment it does not.
     const published = { hands: [{ handNo: 7, serverCommitment: SERVER, commitments: set, keys: { '3': kept?.key, '5': 'e'.repeat(64) } }] };
-    expect(ownKeysCheck(published, connection.ownKeys())).toEqual({ matched: 1, mismatched: [], missing: 0, changed: [], hidden: [] });
+    expect(ownKeysCheck(published, connection.ownKeys())).toEqual({ matched: 1, mismatched: [], missing: 0, changed: [], hidden: [], terms: [] });
     (published.hands[0] as { serverCommitment: string }).serverCommitment = 'f'.repeat(64);
     expect(ownKeysCheck(published, connection.ownKeys()).changed).toEqual([7]);
     connection.stop();

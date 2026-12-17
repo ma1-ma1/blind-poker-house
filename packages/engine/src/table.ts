@@ -254,6 +254,19 @@ export interface Attempt {
   /** The game, announced before the protocol, and where the rotation goes with it. */
   variant: VariantId;
   rotation: GameRotation;
+  /** Fixed when the attempt started (17.12.2026); null in older journals, whose deal reads the table as it is then. */
+  terms: AttemptTerms | null;
+}
+
+/**
+ * What an attempt deals under, fixed when it starts and announced with it, before any key: during the exchange of keys
+ * the server may already know the deck, so nothing done then may change the hand (the list "for a chat on Opus", 4).
+ */
+export interface AttemptTerms {
+  /** The chance the random bomb pot is drawn at, in percent; 0: no draw (off, not this game, or a bomb pot by the rule). */
+  bombChance: number;
+  /** The seat that straddles unless the hand is a bomb pot; null: nobody. */
+  straddle: number | null;
 }
 
 export type VoidReason = 'no-keys' | 'key-missing' | 'key-mismatch' | 'restart';
@@ -401,6 +414,8 @@ export type TableEvent =
       /** Missing in stage 3 journals: texas. */
       variant?: VariantId;
       rotation?: GameRotation;
+      /** Missing before 17.12.2026: the deal reads the chance and the switches as they are then. */
+      terms?: AttemptTerms;
     }
   | { type: 'committed'; at: number; seat: number; commitment: string }
   | { type: 'commitments-fixed'; at: number }
@@ -1051,6 +1066,7 @@ function decideStartAttempt(state: TableState, serverSecret: string, now: number
   const seats = eligibleSeats(state);
   const handNo = state.handNo + 1;
   const attemptNo = state.voided.filter((attempt) => attempt.handNo === handNo).length + 1;
+  const button = nextButton(seats, state.button);
   return ok({
     variant: plan.game,
     rotation: plan.rotation,
@@ -1059,10 +1075,23 @@ function decideStartAttempt(state: TableState, serverSecret: string, now: number
     handNo,
     attemptNo,
     seats,
-    button: nextButton(seats, state.button),
+    button,
     serverSecret,
     serverCommitment: commitmentOf(fromHex(serverSecret)),
+    terms: attemptTerms(state, plan.game, seats, button),
   });
+}
+
+/** The terms an attempt deals under, as the table stands when it starts. */
+function attemptTerms(state: TableState, variant: VariantId, seats: readonly number[], button: number): AttemptTerms {
+  const { config } = state;
+  const chance = config.bombPot.chance ?? 0;
+  const drawn = bombPotAnte(variant, config.bigBlind, config.bombPot) === null && chance > 0 && bombChanceApplies(variant, config.bombPot);
+  // The straddle: blinds, at least three dealt in, the first after the big blind has his switch on and more than 2 BB.
+  const order = dealOrder([...seats], button);
+  const utg = order.length >= 3 ? playerAt(state, order[2] as number) : undefined;
+  const straddles = config.straddle && utg !== undefined && utg.straddle && utg.stack > 2 * config.bigBlind;
+  return { bombChance: drawn ? chance : 0, straddle: straddles ? (order[2] as number) : null };
 }
 
 function attemptSeatOf(state: TableState, playerId: string, handNo: number, attemptNo: number): number | TableError {
@@ -1263,7 +1292,13 @@ function copy(state: TableState): TableState {
     attempt:
       state.attempt === null
         ? null
-        : { ...state.attempt, seats: [...state.attempt.seats], commitments: { ...state.attempt.commitments }, keys: { ...state.attempt.keys } },
+        : {
+            ...state.attempt,
+            seats: [...state.attempt.seats],
+            commitments: { ...state.attempt.commitments },
+            keys: { ...state.attempt.keys },
+            terms: state.attempt.terms === null ? null : { ...state.attempt.terms },
+          },
     choosing: state.choosing === null ? null : { ...state.choosing, options: [...state.choosing.options] },
     hand: state.hand === null ? null : { ...state.hand, actions: [...state.hand.actions] },
     // Records of finished hands never change; the current one is replaced, not edited.
@@ -1340,6 +1375,7 @@ export function apply(state: TableState, event: TableEvent): TableState {
         keys: {},
         variant: event.variant ?? TABLE_VARIANT,
         rotation: event.rotation ?? next.rotation,
+        terms: event.terms === undefined ? null : { ...event.terms },
       };
       break;
     case 'choice-started':
@@ -1553,18 +1589,16 @@ function applyDealt(next: TableState, at: number): void {
   };
   const deck = deriveDeck(input);
   let bomb = bombPotAnte(attempt.variant, config.bigBlind, config.bombPot);
+  // The terms fixed when the attempt started; an older journal has none and reads the table as it is now, as it did.
+  const terms = attempt.terms ?? attemptTerms(next, attempt.variant, attempt.seats, attempt.button);
   // The random bomb pot: a draw from the same keys and secret, under its own label; the table learns it with the deal.
-  const chance = config.bombPot.chance ?? 0;
   let drawn: HandRecord['bomb'] = null;
-  if (bomb === null && chance > 0 && bombChanceApplies(attempt.variant, config.bombPot)) {
-    const played = bombDraw(input) < chance;
-    drawn = { chance, played };
+  if (bomb === null && terms.bombChance > 0) {
+    const played = bombDraw(input) < terms.bombChance;
+    drawn = { chance: terms.bombChance, played };
     if (played) bomb = config.bombPot.bigBlinds * config.bigBlind;
   }
-  // The straddle: blinds, at least three dealt in, the first after the big blind has his switch on and more than 2 BB.
-  const order = dealOrder(attempt.seats, attempt.button);
-  const utg = order.length >= 3 ? playerAt(next, order[2] as number) : undefined;
-  const straddle = config.straddle && bomb === null && utg !== undefined && utg.straddle && utg.stack > 2 * config.bigBlind;
+  const straddle = bomb === null && terms.straddle !== null;
   const setup: HandSetup = {
     variant: attempt.variant,
     button: attempt.button,
@@ -1753,6 +1787,9 @@ export interface AttemptView {
   /** The fixed set, once fixed. */
   commitments: Record<string, string> | null;
   revealed: number[];
+  /** The terms it deals under, fixed at its start: the chance of the random bomb pot, the seat that straddles. */
+  bombChance?: number;
+  straddle?: number | null;
 }
 
 export interface PlayerView {
@@ -1865,6 +1902,7 @@ export function viewFor(state: TableState, playerId: string, connected: Readonly
             committed: seatsOf(attempt.commitments),
             commitments: attempt.phase === 'reveal' ? { ...attempt.commitments } : null,
             revealed: seatsOf(attempt.keys),
+            ...(attempt.terms === null ? {} : { bombChance: attempt.terms.bombChance, straddle: attempt.terms.straddle }),
           },
     hand: state.hand === null ? null : handView(state, state.hand, playerId),
     handsPlayed: state.hands.length,

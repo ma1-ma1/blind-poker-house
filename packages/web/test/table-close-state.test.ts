@@ -86,8 +86,8 @@ describe('the end of the game', () => {
       '2:2': { handNo: 2, attemptNo: 2, seat: 1, key: k('e'), commitment: '', serverCommitment: '' },
       '3:1': { handNo: 3, attemptNo: 1, seat: 1, key: k('f'), commitment: '', serverCommitment: '' },
     };
-    expect(ownKeysCheck(file, ring)).toEqual({ matched: 2, mismatched: [2], missing: 1, changed: [], hidden: [] });
-    expect(ownKeysCheck({ nonsense: true }, ring)).toEqual({ matched: 0, mismatched: [], missing: 4, changed: [], hidden: [] });
+    expect(ownKeysCheck(file, ring)).toEqual({ matched: 2, mismatched: [2], missing: 1, changed: [], hidden: [], terms: [] });
+    expect(ownKeysCheck({ nonsense: true }, ring)).toEqual({ matched: 0, mismatched: [], missing: 4, changed: [], hidden: [], terms: [] });
   });
 
   describe('what the server announced before the keys against what it published', () => {
@@ -125,7 +125,7 @@ describe('the end of the game', () => {
 
     it('an honest file: every key as it was sent, every attempt as it was announced', () => {
       const result = ownKeysCheck(honest(), ring);
-      expect(result).toEqual({ matched: 3, mismatched: [], missing: 1, changed: [], hidden: [] });
+      expect(result).toEqual({ matched: 3, mismatched: [], missing: 1, changed: [], hidden: [], terms: [] });
       expect(keysVerdict(result)).toEqual({ ok: true, lines: ['Ваши ключи совпали с опубликованными: 3. Обязательства сервера и наборы обязательств — те же, что были объявлены до раскрытия ключей.'] });
     });
 
@@ -164,21 +164,21 @@ describe('the end of the game', () => {
     it('an attempt voided after the last dealt hand is in no file, and is not held against the server', () => {
       const later = { ...ring, '4:1': mine(4, 1, 'e', '5') };
       const result = ownKeysCheck(honest(), later);
-      expect(result).toEqual({ matched: 3, mismatched: [], missing: 2, changed: [], hidden: [] });
+      expect(result).toEqual({ matched: 3, mismatched: [], missing: 2, changed: [], hidden: [], terms: [] });
       // Had I seen hand 4 dealt, its absence would be.
       expect(ownKeysCheck(honest(), { ...ring, '4:1': mine(4, 1, 'e', '5', { set, revealed: true, dealt: true }) }).hidden).toEqual([4]);
     });
 
     it('keys kept by an older version of the page, without the set: checked as far as they go', () => {
       const old = { '1:1': mine(1, 1, 'a', '7', {}), '2:2': mine(2, 2, 'c', '9', {}) };
-      expect(ownKeysCheck(honest(), old)).toEqual({ matched: 2, mismatched: [], missing: 0, changed: [], hidden: [] });
+      expect(ownKeysCheck(honest(), old)).toEqual({ matched: 2, mismatched: [], missing: 0, changed: [], hidden: [], terms: [] });
       const file = honest();
       (file.hands[0] as { serverCommitment: string }).serverCommitment = k('f');
       expect(ownKeysCheck(file, old).changed).toEqual([1]);
     });
 
     it('the words: several troubles at once, and nothing of mine in the file', () => {
-      expect(keysVerdict({ matched: 1, mismatched: [3, 5], missing: 0, changed: [2], hidden: [4, 6] })).toEqual({
+      expect(keysVerdict({ matched: 1, mismatched: [3, 5], missing: 0, changed: [2], hidden: [4, 6], terms: [] })).toEqual({
         ok: false,
         lines: [
           'Обязательство сервера или набор обязательств в файле не те, что были объявлены до раскрытия вашего ключа: раздача 2. Колоду этих раздач сервер мог выбрать.',
@@ -186,7 +186,7 @@ describe('the end of the game', () => {
           'Ваш ключ не совпал с опубликованным в раздачах: 3, 5',
         ],
       });
-      expect(keysVerdict({ matched: 0, mismatched: [], missing: 0, changed: [], hidden: [] })).toEqual({ ok: true, lines: ['Ключей этого устройства в файле нет'] });
+      expect(keysVerdict({ matched: 0, mismatched: [], missing: 0, changed: [], hidden: [], terms: [] })).toEqual({ ok: true, lines: ['Ключей этого устройства в файле нет'] });
     });
   });
 });

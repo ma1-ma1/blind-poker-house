@@ -93,6 +93,9 @@ export interface AttemptView {
   committed: number[];
   commitments: Record<string, string> | null;
   revealed: number[];
+  /** Fixed when the attempt started (the list "for a chat on Opus", point 4); older servers did not send them. */
+  bombChance?: number;
+  straddle?: number | null;
 }
 
 export interface PlayerView {

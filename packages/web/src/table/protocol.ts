@@ -10,6 +10,8 @@
  * dealt, so that at the end of the game it can hold the published file to
  * that: a server secret or another player's key picked after the keys were
  * in, or an attempt left out of the file, would otherwise pass every check.
+ * With the key it keeps the chance of the random bomb pot the attempt was
+ * announced with: a chance written into the file afterwards is another draw.
  * For every hand it marks whether its key went into the deck: the guarantee
  * holds for the hands where it did.
  *
@@ -34,6 +36,8 @@ export interface KeyEntry {
   revealed?: boolean;
   /** The hand dealt from this attempt was seen on the table. */
   dealt?: boolean;
+  /** The chance of the random bomb pot the attempt announced before the key left; older servers announced none. */
+  bombChance?: number;
 }
 
 /** Keys by attempt: `${handNo}:${attemptNo}`. */
@@ -89,7 +93,7 @@ function mySeatIn(view: TableView, attempt: AttemptView): number | null {
  * `commit` asks the caller to make a key with newKey and store it first.
  */
 export type ProtocolStep =
-  | { kind: 'commit'; handNo: number; attemptNo: number; seat: number; serverCommitment: string }
+  | { kind: 'commit'; handNo: number; attemptNo: number; seat: number; serverCommitment: string; bombChance?: number }
   | { kind: 'reveal'; message: Extract<ClientMessage, { type: 'reveal' }>; set: Record<string, string> }
   | null;
 
@@ -101,7 +105,14 @@ export function protocolStep(view: TableView, keys: Readonly<KeyRing>): Protocol
   const mine = keys[attemptKey(attempt.handNo, attempt.attemptNo)];
   if (attempt.phase === 'commit') {
     if (mine !== undefined || attempt.committed.includes(seat)) return null;
-    return { kind: 'commit', handNo: attempt.handNo, attemptNo: attempt.attemptNo, seat, serverCommitment: attempt.serverCommitment };
+    return {
+      kind: 'commit',
+      handNo: attempt.handNo,
+      attemptNo: attempt.attemptNo,
+      seat,
+      serverCommitment: attempt.serverCommitment,
+      ...(attempt.bombChance === undefined ? {} : { bombChance: attempt.bombChance }),
+    };
   }
   if (mine === undefined || attempt.revealed.includes(seat) || attempt.commitments === null) return null;
   // Never reveal into a set that does not carry my own commitment.
@@ -136,7 +147,15 @@ export async function commitFor(
 ): Promise<{ entry: KeyEntry; message: Extract<ClientMessage, { type: 'commit' }> }> {
   const { key, commitment } = await newKey();
   return {
-    entry: { handNo: step.handNo, attemptNo: step.attemptNo, seat: step.seat, key, commitment, serverCommitment: step.serverCommitment },
+    entry: {
+      handNo: step.handNo,
+      attemptNo: step.attemptNo,
+      seat: step.seat,
+      key,
+      commitment,
+      serverCommitment: step.serverCommitment,
+      ...(step.bombChance === undefined ? {} : { bombChance: step.bombChance }),
+    },
     message: { type: 'commit', handNo: step.handNo, attemptNo: step.attemptNo, commitment },
   };
 }

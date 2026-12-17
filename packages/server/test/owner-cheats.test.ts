@@ -171,3 +171,42 @@ describe('a file made up after the game', () => {
     for (const client of clients) expect(ownKeysCheck(cut, client.keys).hidden).toEqual(gone);
   }, 120_000);
 });
+
+describe('the chance of the random bomb pot written into the file afterwards (the list "for a chat on Opus", point 4)', () => {
+  it('passes the verifier and fails on the devices: the chance was announced with the attempt, before the keys', async () => {
+    running = await startServer({ timing: { keyWindowMs: 400, turnMs: 60_000, pauseMs: 0, runoutStepMs: 0, rabbitMs: 0 } });
+    const base = running.base;
+    const created = await post(base, '/api/tables', { ownerCode: OWNER, nick: 'Owner', pin: '1111', smallBlind: 1, bigBlind: 2, buyIn: 5000, runItTwice: false, rabbit: false });
+    const tableId = created.json.tableId as string;
+    const owner = new ProgramClient(base, tableId, 'Owner', '1111', 1);
+    owner.token = created.json.token;
+    owner.playerId = created.json.playerId;
+    const bob = new ProgramClient(base, tableId, 'Bob', '2222', 2);
+    await bob.join();
+    for (const client of [owner, bob]) await client.connect();
+    owner.send({ type: 'request-seat', seat: 1, buyIn: 5000 });
+    bob.send({ type: 'request-seat', seat: 2, buyIn: 5000 });
+    await owner.waitFor((view) => view.players.some((player) => player.playerId === bob.playerId && player.request !== null), 'a request');
+    owner.send({ type: 'approve', playerId: bob.playerId });
+    owner.send({ type: 'set-config', changes: { bombPot: { enabled: false, bigBlinds: 3, chance: 50 } } });
+    await owner.waitFor((view) => view.config.bombPot.chance === 50 && view.players.filter((p) => p.seat !== null).length === 2, 'the chance set');
+    owner.send({ type: 'start' });
+    // Every attempt announces its chance to the table before any key.
+    await bob.waitFor((view) => view.attempt?.bombChance === 50, 'the chance announced', 30_000);
+    await owner.waitFor((view) => view.handsPlayed >= 6, 'six hands', 30_000);
+    owner.send({ type: 'close-table' });
+    await owner.waitFor((view) => view.closed !== null, 'the table closed', 30_000);
+    for (const client of [owner, bob]) client.behaviour.act = false;
+    const file = (await (await fetch(`${base}/api/tables/${tableId}/reveal`)).json()) as File & { hands: Array<Published & { bomb?: { chance: number; played: boolean } }> };
+    expect(file.hands.every((hand) => hand.bomb?.chance === 50)).toBe(true);
+    expect(keysVerdict(ownKeysCheck(file, bob.keys)).ok).toBe(true);
+    // A chance moved after the keys, as far as the draw still agrees with it: the verifier sees nothing wrong.
+    const made = JSON.parse(JSON.stringify(file)) as typeof file;
+    const target = made.hands[1] as (typeof made.hands)[number];
+    const bomb = target.bomb as { chance: number; played: boolean };
+    bomb.chance = bomb.played ? 51 : 49;
+    expect((await verifyReveal(JSON.parse(JSON.stringify(made)))).ok).toBe(true);
+    expect(ownKeysCheck(made, bob.keys).terms).toEqual([target.handNo]);
+    expect(keysVerdict(ownKeysCheck(made, bob.keys)).ok).toBe(false);
+  }, 60_000);
+});

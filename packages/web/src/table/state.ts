@@ -772,12 +772,15 @@ export interface KeysCheck {
   changed: number[];
   /** Hands with an attempt my key took part in that the file leaves out. */
   hidden: number[];
+  /** Hands dealt at another chance of the random bomb pot than the one announced before my key left (point 4). */
+  terms: number[];
 }
 
 interface PublishedAttempt {
   serverCommitment?: unknown;
   commitments?: unknown;
   keys?: Record<string, string>;
+  bomb?: { chance?: unknown };
 }
 
 const sameSeats = (mine: Readonly<Record<string, string>>, published: unknown): boolean => {
@@ -805,6 +808,7 @@ export function ownKeysCheck(file: unknown, ring: KeyRing): KeysCheck {
   const mismatched = new Set<number>();
   const changed = new Set<number>();
   const hidden = new Set<number>();
+  const terms = new Set<number>();
   for (const entry of Object.values(ring)) {
     const hand = hands.get(entry.handNo) as PublishedAttempt | undefined;
     const voided = Array.isArray((hand as { voided?: unknown } | undefined)?.voided) ? ((hand as { voided: PublishedAttempt[] }).voided ?? []) : [];
@@ -826,9 +830,11 @@ export function ownKeysCheck(file: unknown, ring: KeyRing): KeysCheck {
     else if (published === entry.key) matched += 1;
     else mismatched.add(entry.handNo);
     if (entry.set !== undefined && !sameSeats(entry.set, found.commitments)) changed.add(entry.handNo);
+    // The hand dealt from this attempt was drawn at the chance announced with it: none announced, no draw.
+    if (entry.bombChance !== undefined && found === hand && (hand.bomb?.chance ?? 0) !== entry.bombChance) terms.add(entry.handNo);
   }
   const sorted = (set: Set<number>): number[] => [...set].sort((a, b) => a - b);
-  return { matched, mismatched: sorted(mismatched), missing, changed: sorted(changed), hidden: sorted(hidden) };
+  return { matched, mismatched: sorted(mismatched), missing, changed: sorted(changed), hidden: sorted(hidden), terms: sorted(terms) };
 }
 
 /** The check of my keys in words: what is wrong first; ok is false when the file is not what the server announced. */
@@ -840,6 +846,9 @@ export function keysVerdict(check: KeysCheck): { ok: boolean; lines: string[] } 
   }
   if (check.hidden.length > 0) {
     lines.push(`В файле нет попытки сдачи, в которой участвовал ваш ключ: ${handsOf(check.hidden)}. Так сервер мог выбирать между колодами.`);
+  }
+  if (check.terms.length > 0) {
+    lines.push(`Процент случайного бомб-пота в файле не тот, что был объявлен до раскрытия вашего ключа: ${handsOf(check.terms)}. Бомб-пот этих раздач сервер мог выбрать.`);
   }
   if (check.mismatched.length > 0) lines.push(`Ваш ключ не совпал с опубликованным в раздачах: ${check.mismatched.join(', ')}`);
   if (lines.length > 0) return { ok: false, lines };
