@@ -130,6 +130,8 @@ describe('the host', () => {
     for (const code of ['bad-config', 'already-bought', 'cannot-afford', 'not-seated', 'in-hand', 'already-asked', 'not-owner', 'table-full', 'too-many']) {
       expect(errorText(code)).not.toBe(errorText('no-such-code'));
     }
+     // The limits are one number each: no line breaks inside a million.
+    for (const code of ['bad-amount', 'bad-config']) expect(errorText(code)).toContain('1\u00a0000\u00a0000');
   });
 });
 
