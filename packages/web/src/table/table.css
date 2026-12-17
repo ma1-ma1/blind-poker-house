@@ -1488,6 +1488,32 @@ html.table-page body {
   margin-left: auto;
 }
 
+/* On a phone the row of reactions in the zone is empty: they wait under a button in the foot (18:03). */
+.reacts-zone {
+  visibility: hidden;
+}
+
+.zone-foot {
+  position: relative;
+}
+
+.react-box {
+  flex: none;
+}
+
+.react-toggle-on {
+  outline: 2px solid var(--brass);
+}
+
+/* Opened, they take the row they had, over the zone's empty row of buttons. */
+.react-pop {
+  position: absolute;
+  z-index: 20;
+  left: 0;
+  right: 0;
+  bottom: calc(100% + 8px);
+}
+
 .zone-whole {
   justify-content: flex-end;
 }
@@ -2489,6 +2515,10 @@ html.table-page body {
 @media (min-width: 900px) and (min-height: 560px) {
   .only-laptop {
     display: inline-flex !important;
+  }
+
+  .reacts-zone {
+    visibility: visible;
   }
 
   /* The same by where the seat sits on the laptop. */

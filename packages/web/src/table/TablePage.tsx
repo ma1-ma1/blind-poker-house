@@ -1479,6 +1479,8 @@ function Zone({
         </span>
         {unread > 0 && <span className="unread">{unread}</span>}
       </button>
+      {/* On a phone the reactions wait under a button: the row they took is the cards' and the stacks' (18:03). */}
+      {canReact(view) && (zone === 'wait' || zone === 'runout') && <ReactButton send={send} />}
       {you?.seat != null && view.closed === null && zone !== 'away' && <AwayButton away={you.away} send={send} className="zone-away" />}
     </div>
   );
@@ -1504,7 +1506,7 @@ function Zone({
       <footer className="zone" aria-label="Олл-ин">
         {sideCards}
         <StatusRow text={status.text} right={status.right} />
-        {canReact(view) ? <Reactions send={send} /> : <div className="acts acts-empty" />}
+        {canReact(view) ? <Reactions send={send} className="reacts-zone" /> : <div className="acts acts-empty" />}
         {bottom}
       </footer>
     );
@@ -1722,7 +1724,7 @@ function WaitPanel({ view, send, seconds }: { view: TableView; send: Send; secon
       {buttons.length > 0 ? (
         <div className={`acts acts-${buttons.length}`}>{buttons}</div>
       ) : canReact(view) ? (
-        <Reactions send={send} />
+        <Reactions send={send} className="reacts-zone" />
       ) : (
         <div className="acts acts-empty" />
       )}
@@ -1730,14 +1732,45 @@ function WaitPanel({ view, send, seconds }: { view: TableView; send: Send; secon
   );
 }
 
-function Reactions({ send }: { send: Send }) {
+function Reactions({ send, className = '', onSent }: { send: Send; className?: string; onSent?: () => void }) {
   return (
-    <div className="reacts" aria-label="Реакции">
+    <div className={`reacts ${className}`} aria-label="Реакции">
       {REACTIONS.map((emoji) => (
-        <button key={emoji} className="react" type="button" aria-label={`Реакция ${emoji}`} onClick={() => send({ type: 'react', emoji })}>
+        <button
+          key={emoji}
+          className="react"
+          type="button"
+          aria-label={`Реакция ${emoji}`}
+          onClick={() => {
+            send({ type: 'react', emoji });
+            onSent?.();
+          }}
+        >
           {emoji}
         </button>
       ))}
+    </div>
+  );
+}
+
+/** The phone's button for the quick reactions: they open over the bottom zone and close once one is sent. */
+function ReactButton({ send }: { send: Send }) {
+  const [open, setOpen] = useState(false);
+  useEffect(() => {
+    if (!open) return;
+    const timer = window.setTimeout(() => setOpen(false), 6000);
+    return () => window.clearTimeout(timer);
+  }, [open]);
+  return (
+    <div className="react-box only-phone">
+      <button className={`rb rb-icon react-toggle ${open ? 'react-toggle-on' : ''}`} type="button" aria-label="Реакции" aria-expanded={open} onClick={() => setOpen(!open)}>
+        😊
+      </button>
+      {open && (
+        <div className="react-pop">
+          <Reactions send={send} onSent={() => setOpen(false)} />
+        </div>
+      )}
     </div>
   );
 }
