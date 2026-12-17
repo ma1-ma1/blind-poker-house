@@ -197,7 +197,7 @@ describe('the chance of the random bomb pot written into the file afterwards (th
     owner.send({ type: 'close-table' });
     await owner.waitFor((view) => view.closed !== null, 'the table closed', 30_000);
     for (const client of [owner, bob]) client.behaviour.act = false;
-    const file = (await (await fetch(`${base}/api/tables/${tableId}/reveal`)).json()) as File & { hands: Array<Published & { bomb?: { chance: number; played: boolean } }> };
+    const file = (await (await fetch(`${base}/api/tables/${tableId}/reveal`)).json()) as Omit<File, 'hands'> & { hands: Array<Published & { bomb?: { chance: number; played: boolean } }> };
     expect(file.hands.every((hand) => hand.bomb?.chance === 50)).toBe(true);
     expect(keysVerdict(ownKeysCheck(file, bob.keys)).ok).toBe(true);
     // A chance moved after the keys, as far as the draw still agrees with it: the verifier sees nothing wrong.

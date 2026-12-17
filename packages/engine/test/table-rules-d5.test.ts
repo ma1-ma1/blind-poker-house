@@ -433,7 +433,9 @@ function straddled(variant: VariantId = 'texas', stacks = [200, 200, 200, 200], 
   });
 }
 
-const step = (state: HandState, seat: number, action: Omit<HandAction, 'seat'>): HandState => {
+/** An action without its seat, for every kind of action. */
+type Move<T = HandAction> = T extends unknown ? Omit<T, 'seat'> : never;
+const step = (state: HandState, seat: number, action: Move): HandState => {
   const result = act(state, { ...action, seat } as HandAction);
   if (!result.ok) throw new Error(`${seat} ${action.type}: ${result.error.code}`);
   return result.state;

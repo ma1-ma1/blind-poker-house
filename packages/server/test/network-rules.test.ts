@@ -63,7 +63,7 @@ describe('rabbit hunting over the network', () => {
       // Nothing was refused (a message that crossed the close of the table aside).
       expect(client.errors.filter((error) => error.code !== 'closed')).toEqual([]);
     }
-    const file = await (await fetch(`${running.base}/api/tables/${tableId}/reveal`)).json();
+    const file = (await (await fetch(`${running.base}/api/tables/${tableId}/reveal`)).json()) as { hands: unknown[] };
     const report = await verifyReveal(file);
     expect(report.hands.filter((hand) => !hand.ok)).toEqual([]);
     expect((file.hands as Array<{ rabbit?: unknown }>).filter((hand) => hand.rabbit !== undefined).length).toBeGreaterThanOrEqual(5);
@@ -113,7 +113,7 @@ describe('stage D5 over the network: rabbit hunting, the random bomb pot and the
       // The host's program approves a rebuy for every view that shows it: the later answers find it gone.
       expect(client.errors.filter((error) => error.code !== 'closed' && error.code !== 'no-request')).toEqual([]);
     }
-    const file = await (await fetch(`${running.base}/api/tables/${tableId}/reveal`)).json();
+    const file = (await (await fetch(`${running.base}/api/tables/${tableId}/reveal`)).json()) as { hands: unknown[] };
     const report = await verifyReveal(file);
     expect(report.hands.length).toBeGreaterThanOrEqual(200);
     expect(report.hands.filter((hand) => !hand.ok)).toEqual([]);

@@ -187,12 +187,12 @@ describe('the countdown to the next hand follows the pause of the table (stage D
     const { done, view } = await import('./fixtures.js');
     const config = { ...view().config, pauseMs: 6000, pauseByHand: true };
     const showdown = view({ config, hand: done() });
-    const fold = view({ config, hand: done({ result: { ...(done().result as never), wonByFold: true } }) });
+    const fold = view({ config, hand: done({ result: { ...(done().result as NonNullable<HandView['result']>), wonByFold: true } }) });
     const two = view({ config, hand: done({ boards: [['Kd', 'Kh', '7c', '4s', '2d'], ['Qd', 'Qh', '3c', '5s', '9d']] }) });
     expect([handPauseMs(fold), handPauseMs(showdown), handPauseMs(two)]).toEqual([3000, 6000, 7500]);
     expect(nextHandSeconds(fold, 1000)).toBe(2);
     expect(nextHandSeconds(two, 1000)).toBe(7);
-    expect(handPauseMs(view({ config: { ...config, pauseByHand: undefined }, hand: done({ result: { ...(done().result as never), wonByFold: true } }) }))).toBe(6000);
+    expect(handPauseMs(view({ config: { ...config, pauseByHand: undefined }, hand: done({ result: { ...(done().result as NonNullable<HandView['result']>), wonByFold: true } }) }))).toBe(6000);
   });
 });
 
@@ -201,7 +201,7 @@ describe('the countdown to the next hand, stage D7', () => {
     const { handPauseMs } = await import('../src/table/state.js');
     const { done, view } = await import('./fixtures.js');
     const config = { ...view().config, pauseMs: 12_000, pauseByHand: true, foldPauseMs: 3000 };
-    const fold = view({ config, hand: done({ result: { ...(done().result as never), wonByFold: true } }) });
+    const fold = view({ config, hand: done({ result: { ...(done().result as NonNullable<HandView['result']>), wonByFold: true } }) });
     const two = view({ config, hand: done({ boards: [['Kd', 'Kh', '7c', '4s', '2d'], ['Qd', 'Qh', '3c', '5s', '9d']] }) });
     expect([handPauseMs(fold), handPauseMs(view({ config, hand: done() })), handPauseMs(two)]).toEqual([3000, 12_000, 15_000]);
     expect(handPauseMs(view({ config: { ...config, pauseMs: 0 }, hand: fold.hand }))).toBe(0);
@@ -214,7 +214,7 @@ describe('the countdown to the next hand, stage D7', () => {
     const { nextHandSeconds } = await import('../src/table/state.js');
     const { done, view } = await import('./fixtures.js');
     const config = { ...view().config, pauseMs: 6000, pauseByHand: true, foldPauseMs: 3000, rabbitMs: 2500 };
-    const fold = view({ config, hand: done({ result: { ...(done().result as never), wonByFold: true } }) });
+    const fold = view({ config, hand: done({ result: { ...(done().result as NonNullable<HandView['result']>), wonByFold: true } }) });
     // The rabbit came 2 s after the end: the next hand at 4.5 s, not 3.
     expect(nextHandSeconds(fold, 2500, 500)).toBe(2);
     expect(nextHandSeconds(fold, 3500, 1500)).toBe(1);

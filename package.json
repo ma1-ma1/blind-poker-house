@@ -13,6 +13,7 @@
   "scripts": {
     "build": "npm run build --workspaces --if-present",
     "test": "vitest run",
+    "typecheck": "tsc -p packages/engine/tsconfig.test.json && tsc -p packages/verifier/tsconfig.test.json && tsc -p packages/server/tsconfig.test.json && tsc -p packages/web/tsconfig.test.json",
     "start": "node packages/server/dist/index.js",
     "verify": "npm run build --silent -w @bph/verifier && node packages/verifier/dist/cli.js"
   },

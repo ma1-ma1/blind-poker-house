@@ -25,6 +25,7 @@ A closed poker table for a group of friends: dealer's choice games with a deck t
 ```
 npm install
 npm test
+npm run typecheck
 npm run build
 npm start
 ```

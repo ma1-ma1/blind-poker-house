@@ -1,7 +1,7 @@
 /** Stage D5 on the screen: rabbit hunting (later the random bomb pot and the straddle). */
 import { describe, expect, it } from 'vitest';
 import { bombChanceApplies, canRabbit, headerTitle, lastActions, logText, rabbitRows, rabbitWords, replaySteps, settingsChanges, settingsForm, straddleSwitch } from '../src/table/state.js';
-import type { LogEntryView } from '../src/table/types.js';
+import type { HandView, LogEntryView } from '../src/table/types.js';
 import { done, hand, view } from './fixtures.js';
 
 /** Аня (me, seat 1) bet the flop and everyone folded. */
@@ -21,15 +21,15 @@ describe('rabbit hunting on the screen', () => {
     const base = wonOnFlop();
     expect(canRabbit({ ...base, config: { ...base.config, rabbit: false } })).toBe(false);
     expect(canRabbit({ ...base, config: { ...base.config, rabbit: undefined } })).toBe(false);
-    expect(canRabbit({ ...base, hand: { ...(base.hand as never), phase: 'betting' } })).toBe(false);
-    expect(canRabbit({ ...base, hand: { ...(base.hand as never), boards: [['Kd', 'Kh', '7c', '4s', '2d']] } })).toBe(false);
-    expect(canRabbit({ ...base, hand: { ...(base.hand as never), rabbit: { seat: 4, boards: [['4s', '2d']] } } })).toBe(false);
+    expect(canRabbit({ ...base, hand: { ...(base.hand as HandView), phase: 'betting' } })).toBe(false);
+    expect(canRabbit({ ...base, hand: { ...(base.hand as HandView), boards: [['Kd', 'Kh', '7c', '4s', '2d']] } })).toBe(false);
+    expect(canRabbit({ ...base, hand: { ...(base.hand as HandView), rabbit: { seat: 4, boards: [['4s', '2d']] } } })).toBe(false);
     expect(canRabbit({ ...base, attempt: { handNo: 4 } as never })).toBe(false);
     expect(canRabbit({ ...base, closed: { at: 1, reason: 'host' } })).toBe(false);
     // Not dealt in: the plain watcher has no button.
-    expect(canRabbit(view({ ...base, you: { ...(base.you as never), seat: 9 } }))).toBe(false);
+    expect(canRabbit(view({ ...base, you: { ...(base.you as NonNullable<typeof base.you>), seat: 9 } }))).toBe(false);
     // Two boards, one short: the button is there.
-    expect(canRabbit({ ...base, hand: { ...(base.hand as never), boards: [['Kd', 'Kh', '7c', '4s', '2d'], ['Qd', 'Qh', '3c', '5s']] } })).toBe(true);
+    expect(canRabbit({ ...base, hand: { ...(base.hand as HandView), boards: [['Kd', 'Kh', '7c', '4s', '2d'], ['Qd', 'Qh', '3c', '5s']] } })).toBe(true);
     expect(canRabbit({ ...base, hand: hand() })).toBe(false);
   });
 
