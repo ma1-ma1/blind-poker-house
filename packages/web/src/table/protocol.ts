@@ -71,9 +71,10 @@ export async function newKey(): Promise<{ key: string; commitment: string }> {
 /**
  * D10: whether my key went into a hand's deck. `included` — the fixed set has
  * my commitment; `missing` — the set has nothing from my seat; `replaced` — it
- * has a commitment from my seat that is not mine.
+ * has a commitment from my seat that is not mine; `changed` — my commitment is
+ * there, but the hand was dealt from another set than the one my key went into.
  */
-export type KeyMark = 'included' | 'missing' | 'replaced';
+export type KeyMark = 'included' | 'missing' | 'replaced' | 'changed';
 
 export function keyMark(commitments: Readonly<Record<string, string>>, seat: number, mine: string | undefined): KeyMark {
   const inSet = commitments[String(seat)];
@@ -169,6 +170,6 @@ export function handKeyMark(view: TableView, keys: Readonly<KeyRing>): KeyMark |
   const mine = Object.values(keys).find((entry) => entry.handNo === hand.handNo && entry.serverCommitment === hand.serverCommitment);
   const mark = keyMark(hand.commitments, seat, mine?.commitment);
   // The hand is dealt from the set the key was revealed into, to the last commitment: a set changed afterwards is another deck.
-  if (mark === 'included' && mine?.set !== undefined && !sameSet(mine.set, hand.commitments)) return 'replaced';
+  if (mark === 'included' && mine?.set !== undefined && !sameSet(mine.set, hand.commitments)) return 'changed';
   return mark;
 }

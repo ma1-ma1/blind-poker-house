@@ -464,6 +464,8 @@ export function keyNotice(mark: KeyMark | null): string | null {
       return 'Ваш ключ не успел в колоду этой раздачи';
     case 'replaced':
       return 'В колоде не ваш ключ с вашего места';
+    case 'changed':
+      return 'Раздача сдана не из того набора ключей, в который ушёл ваш: колоду мог выбрать сервер';
     default:
       return null;
   }
@@ -803,6 +805,9 @@ export function ownKeysCheck(file: unknown, ring: KeyRing): KeysCheck {
     for (const hand of list) if (typeof hand === 'object' && hand !== null) hands.set(Number((hand as { handNo?: unknown }).handNo), hand as Record<string, unknown>);
   }
   const last = Math.max(0, ...[...hands.keys()].filter((handNo) => Number.isFinite(handNo)));
+  // The attempts voided after the last hand, which files have since 17.12.2026: no hand came after them.
+  const afterList = typeof file === 'object' && file !== null ? (file as { voided?: unknown }).voided : undefined;
+  const after = Array.isArray(afterList) ? (afterList.filter((attempt) => typeof attempt === 'object' && attempt !== null) as Array<PublishedAttempt & { handNo?: unknown }>) : [];
   let matched = 0;
   let missing = 0;
   const mismatched = new Set<number>();
@@ -815,7 +820,8 @@ export function ownKeysCheck(file: unknown, ring: KeyRing): KeysCheck {
     // Attempts 1..n-1 were voided, in order; the last one was dealt.
     const attempts = hand === undefined ? [] : [...voided, hand];
     const byNumber = hand === undefined ? undefined : entry.attemptNo <= voided.length ? voided[entry.attemptNo - 1] : hand;
-    const found = entry.serverCommitment === '' ? byNumber : attempts.find((attempt) => attempt?.serverCommitment === entry.serverCommitment);
+    const later = entry.handNo > last ? after.find((attempt) => attempt.handNo === entry.handNo && attempt.serverCommitment === entry.serverCommitment) : undefined;
+    const found = entry.serverCommitment === '' ? byNumber : (attempts.find((attempt) => attempt?.serverCommitment === entry.serverCommitment) ?? later);
     const seat = String(entry.seat);
     if (found === undefined) {
       // My key is there under another server commitment: the commitment was changed after the keys were in.
@@ -852,13 +858,20 @@ export function keysVerdict(check: KeysCheck): { ok: boolean; lines: string[] } 
   }
   if (check.mismatched.length > 0) lines.push(`Ваш ключ не совпал с опубликованным в раздачах: ${check.mismatched.join(', ')}`);
   if (lines.length > 0) return { ok: false, lines };
+  // Attempts of mine that could not be in the file with my key: it never left this device.
+  const unrevealed =
+    check.missing === 0
+      ? []
+      : [
+          `Ещё в ${check.missing} ${check.missing % 10 === 1 && check.missing % 100 !== 11 ? 'попытке' : 'попытках'} ваш ключ не раскрывался: обязательство опоздало, попытку отменили раньше или устройство было не на связи. Сверять ${check.missing === 1 ? 'её' : 'их'} не с чем.`,
+        ];
   if (check.matched > 0) {
     return {
       ok: true,
-      lines: [`Ваши ключи совпали с опубликованными: ${check.matched}. Обязательства сервера и наборы обязательств — те же, что были объявлены до раскрытия ключей.`],
+      lines: [`Ваши ключи совпали с опубликованными: ${check.matched}. Обязательства сервера и наборы обязательств — те же, что были объявлены до раскрытия ключей.`, ...unrevealed],
     };
   }
-  return { ok: true, lines: ['Ключей этого устройства в файле нет'] };
+  return { ok: true, lines: ['Ключей этого устройства в файле нет', ...unrevealed] };
 }
 
 const STREETS: Record<string, string> = { preflop: 'Префлоп', flop: 'Флоп', turn: 'Тёрн', river: 'Ривер' };

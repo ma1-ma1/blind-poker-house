@@ -746,7 +746,7 @@ function menuNote(view: TableView): string {
 // The header
 // ---------------------------------------------------------------------------
 
-const KEY_WORDS: Record<string, string> = { included: 'Ключ в колоде', missing: 'Ключ не успел', replaced: 'Не ваш ключ' };
+const KEY_WORDS: Record<string, string> = { included: 'Ключ в колоде', missing: 'Ключ не успел', replaced: 'Не ваш ключ', changed: 'Набор изменён' };
 
 function Header({
   view,
@@ -2966,7 +2966,10 @@ function LogBlock({
 }
 
 
-type CheckResult = { state: 'checking' } | { state: 'done'; headline: string; lines: string[]; keys: { ok: boolean; lines: string[] } } | { state: 'failed'; text: string };
+type CheckResult =
+  | { state: 'checking' }
+  | { state: 'done'; ok: boolean; headline: string; lines: string[]; keys: { ok: boolean; lines: string[] } }
+  | { state: 'failed'; text: string };
 
 function ClosedPanel({ view, ownKeys }: { view: TableView; ownKeys: () => KeyRing }) {
   const rows = tableChart(view);
@@ -2990,7 +2993,7 @@ function ClosedPanel({ view, ownKeys }: { view: TableView; ownKeys: () => KeyRin
         setCheck(
           screen.kind === 'error'
             ? { state: 'failed', text: screen.title }
-            : { state: 'done', headline: screen.headline, lines: screen.lines, keys },
+            : { state: 'done', ok: screen.ok, headline: screen.headline, lines: screen.lines, keys },
         );
       } catch {
         if (live) setCheck({ state: 'failed', text: 'Не удалось проверить файл раскрытия' });
@@ -3027,7 +3030,8 @@ function ClosedPanel({ view, ownKeys }: { view: TableView; ownKeys: () => KeyRin
         {check.state === 'failed' && <p className="check-bad">{check.text}</p>}
         {check.state === 'done' && (
           <>
-            <p className="check-ok">{check.headline}</p>
+            {/* The verifier's verdict on the file itself: red when a hand or the file as a whole did not pass. */}
+            <p className={check.ok ? 'check-ok' : 'check-bad'}>{check.headline}</p>
             {check.lines.map((line) => (
               <p className="menu-note" key={line}>
                 {line}

@@ -150,10 +150,10 @@ describe('what the client keeps to hold the server to its word', () => {
   it('D10 goes red when the hand was dealt from another set than the one the key was revealed into', () => {
     const keys: KeyRing = { [attemptKey(4, 2)]: revealedEntry(entry, set) };
     expect(handKeyMark(view(3, null, { commitments: set }), keys)).toBe('included');
-    // Another player's commitment was changed after the keys were in: my own is still there.
-    expect(handKeyMark(view(3, null, { commitments: { ...set, 5: 'e'.repeat(64) } }), keys)).toBe('replaced');
-    expect(handKeyMark(view(3, null, { commitments: { ...set, 7: 'e'.repeat(64) } }), keys)).toBe('replaced');
-    expect(handKeyMark(view(3, null, { commitments: { 3: 'a'.repeat(64) } }), keys)).toBe('replaced');
+    // Another player's commitment was changed after the keys were in: my own is still there, the set is another one.
+    expect(handKeyMark(view(3, null, { commitments: { ...set, 5: 'e'.repeat(64) } }), keys)).toBe('changed');
+    expect(handKeyMark(view(3, null, { commitments: { ...set, 7: 'e'.repeat(64) } }), keys)).toBe('changed');
+    expect(handKeyMark(view(3, null, { commitments: { 3: 'a'.repeat(64) } }), keys)).toBe('changed');
     // The server commitment of the hand is not the one announced before the keys: the key of this attempt is not found.
     expect(handKeyMark(view(3, null, { commitments: set, serverCommitment: 'f'.repeat(64) }), keys)).toBe('replaced');
   });

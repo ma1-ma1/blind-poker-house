@@ -493,7 +493,8 @@ html.table-page body {
   color: var(--brass);
 }
 
-.shield-replaced {
+.shield-replaced,
+.shield-changed {
   color: var(--red-text);
 }
 

@@ -318,6 +318,7 @@ describe('what the table says', () => {
     expect(keyNotice('included')).toBe('Ваш ключ в колоде этой раздачи');
     expect(keyNotice('missing')).toBe('Ваш ключ не успел в колоду этой раздачи');
     expect(keyNotice('replaced')).toBe('В колоде не ваш ключ с вашего места');
+    expect(keyNotice('changed')).toBe('Раздача сдана не из того набора ключей, в который ушёл ваш: колоду мог выбрать сервер');
     expect(keyNotice(null)).toBeNull();
   });
 
