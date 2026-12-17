@@ -3514,6 +3514,25 @@ html.table-page body {
   visibility: hidden;
 }
 
+/*
+ * A short phone held upright with eight or nine players: the side seats lie so close that an open hand peeping over its
+ * plate covered the stack of the seat above (the "Известно" of stages D1b and D6). There the open hands of the side
+ * seats with a seat close above them hang under their plates instead, where the felt is free, ranks up.
+ */
+@media (max-height: 740px) and (orientation: portrait) {
+  .table:is([data-seats='8'], [data-seats='9']) :is(.spot-LL, .spot-RL, .spot-LH, .spot-RH) .shown {
+    z-index: 4;
+    top: calc(var(--plate-h) / 2 + 1px);
+    bottom: auto;
+  }
+  /* Their percent of an all-in show goes inside the plate, at its right end: the text is at the left, the hand under it. */
+  .table:is([data-seats='8'], [data-seats='9']) :is(.spot-LL, .spot-RL, .spot-LH, .spot-RH) .eq {
+    top: -11px;
+    left: auto;
+    right: calc(var(--plate-w) / -2 + 8px);
+  }
+}
+
 @media (max-height: 740px) and (orientation: portrait) {
   .eq {
     top: calc(var(--plate-h) / -2 - 26px);

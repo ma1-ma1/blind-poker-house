@@ -1445,6 +1445,16 @@ export function tableSpots(count: number, layout: Layout | boolean): Spot[] {
   return [{ ...(points.me as Spot), name: 'me' }, ...order.map((name) => ({ ...(points[name] as Spot), name }))];
 }
 
+/**
+ * The order the seats are painted in: from the lowest on the table to the highest, as tall seats tie in the order they
+ * have. A seat's cards peep up over its plate, into the plate of the seat above it where the side seats lie close (a low
+ * phone, eight or nine players): painted later, that plate covers them. Clockwise, as before, the lower seat on the
+ * right came last and its backs lay over its neighbour's plate. An open hand still goes over the plate above (CSS).
+ */
+export function paintOrder(spots: readonly Spot[]): number[] {
+  return spots.map((spot, k) => ({ y: spot.y, k })).sort((a, b) => b.y - a.y || a.k - b.k).map(({ k }) => k);
+}
+
 // ---------------------------------------------------------------------------
 // The player's own settings, kept on the device
 // ---------------------------------------------------------------------------

@@ -66,6 +66,8 @@ import {
   settingsChanges,
   settingsForm,
   settingsParts,
+  paintOrder,
+  type Layout,
   amount,
   chipsTitle,
   sumBlind,
@@ -680,17 +682,31 @@ function TableScreen({ tableId, session, onSignedOut }: { tableId: string; sessi
 }
 
 const LAPTOP_QUERY = '(min-width: 900px) and (min-height: 560px)';
+/** A phone on its side, as table.css lays it out. */
+const SIDE_QUERY = '(max-height: 512px) and (orientation: landscape)';
 
-function useLaptop(): boolean {
-  const [laptop, setLaptop] = useState(() => typeof window.matchMedia === 'function' && window.matchMedia(LAPTOP_QUERY).matches);
+function useMedia(text: string): boolean {
+  const [matches, setMatches] = useState(() => typeof window.matchMedia === 'function' && window.matchMedia(text).matches);
   useEffect(() => {
     if (typeof window.matchMedia !== 'function') return;
-    const query = window.matchMedia(LAPTOP_QUERY);
-    const change = () => setLaptop(query.matches);
+    const query = window.matchMedia(text);
+    const change = () => setMatches(query.matches);
+    change();
     query.addEventListener('change', change);
     return () => query.removeEventListener('change', change);
-  }, []);
-  return laptop;
+  }, [text]);
+  return matches;
+}
+
+function useLaptop(): boolean {
+  return useMedia(LAPTOP_QUERY);
+}
+
+/** Which of the three layouts of the table the screen is in now. */
+function useLayout(): Layout {
+  const laptop = useMedia(LAPTOP_QUERY);
+  const side = useMedia(SIDE_QUERY);
+  return side ? 'side' : laptop ? 'laptop' : 'phone';
 }
 
 /** Laptop keys: F, C, R for Fold, Call or Check, Raise or Bet. Not while typing. */
@@ -981,6 +997,7 @@ function Felt({
   const phone = tableSpots(seats.length, 'phone');
   const laptop = tableSpots(seats.length, 'laptop');
   const side = tableSpots(seats.length, 'side');
+  const layout = useLayout();
   const hand = view.hand;
   const actions = hand === null ? {} : lastActions(hand);
   const marks = showdownMarks(view);
@@ -1023,6 +1040,7 @@ function Felt({
       data-hand={hand?.handNo ?? 0}
       data-phase={hand?.phase ?? 'none'}
       data-pace={pace}
+      data-seats={seats.length}
     >
       <div className="rail">
         <div className="felt">
@@ -1074,7 +1092,10 @@ function Felt({
           ))}
         </div>
       </div>
-      {seats.map((seat, k) => (
+      {/* Lowest first: a higher plate covers the cards that peep up into it from the seat below. */}
+      {paintOrder(layout === 'laptop' ? laptop : layout === 'side' ? side : phone).map((k) => {
+        const seat = seats[k] as SeatModel;
+        return (
         <Seat
           key={seat.seat}
           view={view}
@@ -1099,7 +1120,8 @@ function Felt({
             return at !== undefined && clockNow - at < PACE.fold;
           })()}
         />
-      ))}
+        );
+      })}
     </section>
   );
 }
