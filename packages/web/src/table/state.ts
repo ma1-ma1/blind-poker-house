@@ -115,6 +115,41 @@ const GAME_TITLES: Record<string, string> = {
 
 export const gameTitle = (variant: string): string => GAME_TITLES[variant] ?? variant;
 
+/**
+ * The most players a game can be dealt to: 52 cards, five for each board — as the engine's maxPlayers (web does not
+ * import engine). 5-2 serves eight: nine would need 45 cards in the hands and 10 on the boards.
+ */
+export function gameMaxPlayers(variant: string): number {
+  const boards = variant.endsWith('-double') ? 2 : 1;
+  return Math.floor((52 - 5 * boards) / (HOLE_CARDS[variant] ?? 2));
+}
+
+/** The games of a list the deck cannot deal to this many players, each once, with the most it can. */
+export function gamesTooBig(games: readonly string[], players: number): Array<{ game: string; max: number }> {
+  return [...new Set(games)].filter((game) => gameMaxPlayers(game) < players).map((game) => ({ game, max: gameMaxPlayers(game) }));
+}
+
+/** The line under the games in the host's settings when the deck cannot deal some of them to everyone at the table. */
+export function settingsGameNote(games: readonly string[], players: number): string | null {
+  const big = gamesTooBig(games, players);
+  if (big.length === 0) return null;
+  const all = big.length === new Set(games).size;
+  const list = big.map(({ game, max }) => `${gameTitle(game)} — до ${max}`).join(', ');
+  const fate = all ? 'раздач не будет' : big.length === 1 ? 'её пропускают' : 'их пропускают';
+  return `${list} игроков: пока за столом ${players}, ${fate}`;
+}
+
+/**
+ * How many the next hand is dealt to, as the server counts them: seated, not away, with chips; and whoever is still in
+ * the hand being played, though all in with nothing behind for now — he may win it.
+ */
+export function nextHandPlayers(view: TableView): number {
+  const hand = view.hand;
+  const live = hand !== null && hand.phase !== 'complete';
+  const stillIn = new Set(live ? hand.seats.filter((seat) => !seat.folded).map((seat) => seat.seat) : []);
+  return view.players.filter((player) => player.seat !== null && !player.away && (player.stack > 0 || stillIn.has(player.seat))).length;
+}
+
 /** Whether the random bomb pot is drawn in a game: as the engine's bombChanceApplies (web does not import engine). */
 export function bombChanceApplies(variant: string, scope: BombChanceGames | undefined): boolean {
   if (scope === 'two-boards') return variant.endsWith('-double');
@@ -410,7 +445,13 @@ export function statusLine(view: TableView): string {
     return hand.pending.includes(you.seat) ? 'Run it twice?' : 'Ждём ответа: Run it twice';
   }
   if (view.choosing !== null) return view.choosing.chooser === you.seat ? 'Выберите игру' : `${nickAt(view, view.choosing.chooser)} выбирает игру`;
-  if (view.noGame) return 'Ни одна игра из списка не подходит к столу';
+  if (view.noGame) {
+    const players = nextHandPlayers(view);
+    const big = gamesTooBig(view.config.schedule.games, players);
+    if (big.length === 0) return 'Ни одна игра из списка не подходит к столу';
+    // One line on a phone: why, in short.
+    return `За столом ${players}, а ${big.map(({ game, max }) => `${gameTitle(game)} — до ${max}`).join(', ')} игроков`;
+  }
   const playing = live && hand.seats.some((seat) => seat.seat === you.seat && !seat.folded);
   if (!playing && you.rebuyRequest !== null) return `Ждём, когда хост подтвердит докуп ${you.rebuyRequest}`;
   if (!playing && you.stack === 0) {
@@ -1192,7 +1233,13 @@ function nextGame(view: TableView): string | null {
   if (schedule.games.length < 2 || schedule.change.every !== 'hand' || hand === null) return null;
   const at = schedule.games.indexOf(hand.variant);
   if (at < 0) return null;
-  return name(schedule.games[(at + 1) % schedule.games.length] as string);
+  // As the server plans it: the next game of the list the deck can deal to everyone (5-2 is skipped with nine).
+  const players = nextHandPlayers(view);
+  for (let k = 1; k <= schedule.games.length; k += 1) {
+    const game = schedule.games[(at + k) % schedule.games.length] as string;
+    if (gameMaxPlayers(game) >= players) return name(game);
+  }
+  return null;
 }
 
 /** The small line on a plate: the nick, and Fold or Away after it. */

@@ -42,6 +42,7 @@ import {
   logPages,
   logText,
   myHandTags,
+  nextHandPlayers,
   nextHandSeconds,
   keysVerdict,
   ownKeysCheck,
@@ -65,6 +66,7 @@ import {
   sessionKey,
   settingsChanges,
   settingsForm,
+  settingsGameNote,
   settingsParts,
   paintOrder,
   type Layout,
@@ -2544,6 +2546,7 @@ function HostSettings({ view, send }: { view: TableView; send: (message: ClientM
   const toggle = (game: string) =>
     setForm({ ...form, games: ALL_GAMES.filter((one) => (one === game ? !form.games.includes(game) : form.games.includes(one))) });
   const buyInBlinds = form.bigBlind > 0 ? inBigBlinds(form.buyIn, form.bigBlind) : '';
+  const gameNoteLine = settingsGameNote(form.games, nextHandPlayers(view));
   return (
     <form
       className="menu-block settings sheet-form"
@@ -2599,6 +2602,7 @@ function HostSettings({ view, send }: { view: TableView; send: (message: ClientM
           </div>
         )}
         {form.games.length === 0 && <p className="door-hint-line">Выберите хотя бы одну игру.</p>}
+        {gameNoteLine !== null && <p className="door-note-line">{gameNoteLine}</p>}
       </fieldset>
 
       <fieldset className="door-group">
