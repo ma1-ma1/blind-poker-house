@@ -106,6 +106,34 @@ describe('closing the table', () => {
     expect(table.attempt({ type: 'close-table', playerId: 'host' })).toMatchObject({ ok: true, events: [] });
   });
 
+  it('after voided attempts: they are in the file after the last hand, and the verifier checks them (list for Opus, point 3)', async () => {
+    const table = seated();
+    table.deal();
+    playOut(table);
+    // Hand 2 never comes: Cat holds his key twice, then the table is closed.
+    table.deal({ reveal: ['cat'] });
+    table.tick(table.state.config.keyWindowMs);
+    table.run({ type: 'back', playerId: 'cat' });
+    table.deal({ reveal: ['cat'] });
+    table.tick(table.state.config.keyWindowMs);
+    expect(table.state.voided).toHaveLength(2);
+    table.run({ type: 'close-table', playerId: 'host' });
+    const file = revealFile(table.state) as Record<string, unknown> & { voided?: Array<{ handNo: number }> };
+    expect(file.voided?.map((attempt) => attempt.handNo)).toEqual([2, 2]);
+    const report = await verifyReveal(file);
+    expect(report.ok).toBe(true);
+    expect(report.after).toEqual({ handNo: 2, attempts: 2, problems: [] });
+    expect(report.withheld).toEqual([{ seat: seatOf(table, 'cat'), times: 2 }]);
+  });
+
+  it('a file with no attempts after the last hand has no such field, as before', () => {
+    const table = seated();
+    table.deal();
+    playOut(table);
+    table.run({ type: 'close-table', playerId: 'host' });
+    expect(Object.keys(revealFile(table.state))).toEqual(['format', 'tableId', 'hands']);
+  });
+
   it('by the host during a hand: the hand is played to its end, then the table closes', () => {
     const table = seated();
     table.deal();

@@ -6,7 +6,7 @@
 
 import { readFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
-import { SUPPORTED_DECK_PROTOCOL, verifyReveal, type HandReport } from './index.js';
+import { SUPPORTED_DECK_PROTOCOL, verifyReveal, type HandReport, type RevealReport } from './index.js';
 
 export const EXIT_OK = 0;
 export const EXIT_FAILED = 1;
@@ -34,6 +34,36 @@ const USAGE = [
 function gameName(variant: string | null): string {
   if (variant === null) return 'игра не указана';
   return Object.hasOwn(GAME_NAMES, variant) ? (GAME_NAMES[variant] as string) : variant;
+}
+
+/** Russian plural: 1 раз, 2 раза, 5 раз. */
+function plural(n: number, one: string, few: string, many: string): string {
+  const tens = n % 100;
+  const units = n % 10;
+  if (tens >= 11 && tens <= 14) return many;
+  if (units === 1) return one;
+  if (units >= 2 && units <= 4) return few;
+  return many;
+}
+
+/** The file as a whole: the attempts after the last hand, missing hand numbers, whose key was not revealed. */
+export function fileLines(report: RevealReport): string[] {
+  const lines: string[] = [];
+  const { after } = report;
+  if (after !== null) {
+    const attempts = `${after.attempts} ${plural(after.attempts, 'аннулированная попытка', 'аннулированные попытки', 'аннулированных попыток')}`;
+    lines.push(`${after.problems.length === 0 ? '✓' : '✗'} После последней раздачи: ${attempts} раздачи ${after.handNo}`);
+    for (const problem of after.problems) lines.push(`    ${problem.message}`);
+  }
+  if (report.missingHands.length > 0) {
+    const numbers = report.missingHands.join(', ');
+    lines.push(`✗ В файле нет ${report.missingHands.length === 1 ? 'раздачи' : 'раздач'} ${numbers}: номера раздач идут с пропуском`);
+  }
+  if (report.withheld.length > 0) {
+    const seats = report.withheld.map(({ seat, times }) => `место ${seat} — ${times} ${plural(times, 'раз', 'раза', 'раз')}`);
+    lines.push(`Ключ не раскрыт: ${seats.join(', ')}.`);
+  }
+  return lines;
 }
 
 function handLines(hand: HandReport, withDecks: boolean): string[] {
@@ -92,6 +122,9 @@ export async function run(
   for (const hand of report.hands) {
     for (const line of handLines(hand, withDecks)) print(line);
   }
+  const whole = fileLines(report);
+  if (whole.length > 0) print('');
+  for (const line of whole) print(line);
 
   const passed = report.hands.filter((hand) => hand.ok).length;
   const total = report.hands.length;
@@ -104,6 +137,13 @@ export async function run(
     print(`Итог: проверено ${passed} из ${total}. Расхождений нет.`);
     return EXIT_OK;
   }
-  print(`Итог: проверено ${passed} из ${total}. Не прошли проверку: ${total - passed}.`);
+  const missing = report.missingHands.length > 0 ? `в файле не хватает раздач: ${report.missingHands.join(', ')}` : null;
+  const afterBad = (report.after?.problems.length ?? 0) > 0 ? 'попытки после последней раздачи не прошли проверку' : null;
+  const also = [missing, afterBad].filter((part) => part !== null).join('; ');
+  if (passed === total) {
+    print(`Итог: проверено ${passed} из ${total}, но ${also}.`);
+  } else {
+    print(`Итог: проверено ${passed} из ${total}. Не прошли проверку: ${total - passed}.${also === '' ? '' : ` Кроме того, ${also}.`}`);
+  }
   return EXIT_FAILED;
 }

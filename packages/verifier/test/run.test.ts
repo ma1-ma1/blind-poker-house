@@ -51,6 +51,24 @@ describe('verifier script', () => {
     expect(text).toContain('Итог: проверено 5 из 6. Не прошли проверку: 1.');
   });
 
+  it('says whose key was not revealed, which hand numbers are missing, and checks the attempts after the last hand', async () => {
+    const file = JSON.parse(readFileSync(examplePath, 'utf8')) as Record<string, unknown> & { hands: Array<Record<string, unknown>> };
+    const { code, text } = await runWith(examplePath);
+    expect(code).toBe(EXIT_OK);
+    expect(text).toContain('Ключ не раскрыт: место 5 — 1 раз.');
+    const attempt = (file.hands[3]?.voided as unknown[])[0] as Record<string, unknown>;
+    file.voided = [{ handNo: 7, ...attempt }, { handNo: 7, ...attempt }];
+    file.hands = file.hands.filter((hand) => hand.handNo !== 2);
+    const changed = join(scratch, 'gap.json');
+    writeFileSync(changed, JSON.stringify(file));
+    const second = await runWith('gap.json');
+    expect(second.code).toBe(EXIT_FAILED);
+    expect(second.text).toContain('✓ После последней раздачи: 2 аннулированные попытки раздачи 7');
+    expect(second.text).toContain('Ключ не раскрыт: место 5 — 3 раза.');
+    expect(second.text).toContain('✗ В файле нет раздачи 2: номера раздач идут с пропуском');
+    expect(second.text).toContain('Итог: проверено 5 из 5, но в файле не хватает раздач: 2.');
+  });
+
   it('resolves a relative path against the directory it was started from', async () => {
     const code = await run([basename(examplePath)], () => {}, dirname(examplePath));
     expect(code).toBe(EXIT_OK);

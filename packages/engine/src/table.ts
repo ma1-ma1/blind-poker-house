@@ -1984,7 +1984,17 @@ export function revealFile(state: TableState): {
   format: 'bph-reveal-v1';
   tableId: string;
   hands: Array<Record<string, unknown>>;
+  voided?: Array<Record<string, unknown>>;
 } {
+  // Attempts voided since the last deal: no hand came after them, they go after the hands (17.12.2026). Before, they
+  // were left out; a file without them has no such field.
+  const after = state.voided.map((voided) => ({
+    handNo: voided.handNo,
+    serverCommitment: voided.serverCommitment,
+    serverSecret: voided.serverSecret,
+    commitments: { ...voided.commitments },
+    keys: { ...voided.keys },
+  }));
   return {
     format: 'bph-reveal-v1',
     tableId: state.config.tableId,
@@ -2019,5 +2029,6 @@ export function revealFile(state: TableState): {
             })),
           }),
     })),
+    ...(after.length === 0 ? {} : { voided: after }),
   };
 }

@@ -68,6 +68,7 @@ describe('every hand of the example', () => {
     expect(screen.lines).toEqual([
       'Стол demo-table-1. Расхождений нет.',
       '1 аннулированная попытка: раздача 4.',
+      'Ключ не раскрыт: место 5 — 1 раз.',
     ]);
     expect(screen.hands.map((row) => [row.title, row.game, row.ok, row.status, row.reasons, row.voided])).toEqual([
       ['Раздача 1', 'Техас', true, 'проверено', [], null],
@@ -261,6 +262,24 @@ describe('a tampered file', () => {
       'ключ не сошёлся с обязательством',
     ]);
     expect(screen.lines).toContain('2 аннулированные попытки: раздача 4.');
+  });
+
+  it('the file as a whole: attempts after the last hand, a missing hand, the keys held back (list for Opus, point 3)', async () => {
+    const file = example() as ReturnType<typeof example> & { voided?: unknown[] };
+    file.voided = [{ handNo: 7, ...(hand(file, 4).voided?.[0] as object) }];
+    file.hands = file.hands.filter((entry) => entry.handNo !== 3);
+    const screen = report(await check(file));
+    expect(screen.ok).toBe(false);
+    expect(screen.headline).toBe('Расхождения в файле');
+    expect(screen.lines).toEqual([
+      'Проверено 5 из 5 раздач. Стол demo-table-1.',
+      '1 аннулированная попытка: раздача 4.',
+      'После последней раздачи: 1 аннулированная попытка раздачи 7.',
+      'В файле нет раздачи 3: номера раздач идут с пропуском.',
+      'Ключ не раскрыт: место 5 — 2 раза.',
+    ]);
+    file.voided = [{ handNo: 2, ...(hand(file, 4).voided?.[0] as object) }];
+    expect(report(await check(file)).lines).toContain('Попытка 1 после последней раздачи: она для раздачи 2, а после последней раздачи идёт 7');
   });
 
   it('counts voided attempts over several hands', async () => {

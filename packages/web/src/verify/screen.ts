@@ -358,11 +358,29 @@ export function screenOf(file: unknown, report: RevealReport): Screen {
     const where = numbers.length === 1 ? `раздача ${numbers[0]}` : `раздачи ${numbers.join(', ')}`;
     lines.push(`${voidedWords(count)}: ${where}.`);
   }
+  // The file as a whole (17.12.2026): the attempts after the last hand, the missing numbers, the keys held back.
+  const { after } = report;
+  if (after !== null) {
+    lines.push(`После последней раздачи: ${voidedWords(after.attempts).toLowerCase()} раздачи ${after.handNo}.`);
+    for (const problem of after.problems) lines.push(sentence(problem.message));
+  }
+  if (report.missingHands.length > 0) {
+    const numbers = report.missingHands.join(', ');
+    lines.push(`В файле нет ${report.missingHands.length === 1 ? 'раздачи' : 'раздач'} ${numbers}: номера раздач идут с пропуском.`);
+  }
+  if (report.withheld.length > 0) {
+    const seats = report.withheld.map(({ seat, times }) => `место ${seat} — ${times} ${plural(times, 'раз', 'раза', 'раз')}`);
+    lines.push(`Ключ не раскрыт: ${seats.join(', ')}.`);
+  }
 
   return {
     kind: 'report',
     ok: report.ok,
-    headline: report.ok ? `Проверено ${total} ${ofHands(total)}` : `Расхождения в ${total - passed} ${ofHands(total)}`,
+    headline: report.ok
+      ? `Проверено ${total} ${ofHands(total)}`
+      : passed === total
+        ? 'Расхождения в файле'
+        : `Расхождения в ${total - passed} ${ofHands(total)}`,
     lines,
     hands,
   };

@@ -24,6 +24,11 @@ export interface RevealFile {
   format: typeof REVEAL_FORMAT;
   tableId: string;
   hands: RevealHand[];
+  /**
+   * Attempts voided after the last dealt hand: the table closed before the next deal. Their number is the hand they
+   * were for. Files written before 17.12.2026 leave them out.
+   */
+  voided?: Array<VoidedAttempt & { handNo: number }>;
 }
 
 /** Maps a seat number, written in decimal, to a value. */
@@ -91,7 +96,8 @@ export type ProblemCode =
   | 'discard-mismatch'
   | 'rabbit-mismatch'
   | 'bomb-mismatch'
-  | 'voided-without-cause';
+  | 'voided-without-cause'
+  | 'voided-out-of-place';
 
 export interface Problem {
   code: ProblemCode;
@@ -114,14 +120,23 @@ export interface HandReport {
   /** Seats that got cards while their key was not in the set. */
   seatsWithoutKey: number[];
   voidedAttempts: number;
+  /** Seats whose key was the cause of a voided attempt of this hand: a seat once for every such attempt. */
+  withheld: number[];
 }
 
 export interface RevealReport {
+  /** Every hand passed, no hand number is missing, and the attempts after the last hand passed. */
   ok: boolean;
   tableId: string | null;
-  /** Problems of the file as a whole. Problems of a hand are in its own report. */
+  /** Problems that keep the file from being read. Problems of a hand are in its own report. */
   problems: Problem[];
   hands: HandReport[];
+  /** Hand numbers from 1 to the last one that the file does not have: a table deals hand after hand. */
+  missingHands: number[];
+  /** The attempts voided after the last hand, and what was wrong with them; null when the file has none. */
+  after: { handNo: number; attempts: number; problems: Problem[] } | null;
+  /** Seats whose committed key was not revealed, or did not match, in voided attempts: how many times. */
+  withheld: Array<{ seat: number; times: number }>;
 }
 
 // ---------------------------------------------------------------------------
@@ -458,6 +473,31 @@ const ascending = (a: number, b: number): number => a - b;
 const show = (cards: readonly string[]): string => (cards.length > 0 ? cards.join(' ') : 'нет карт');
 
 /**
+ * Checks an attempt voided before the deal: its server secret, and that it had a cause — a committed key not revealed
+ * or not matching, or no commitment at all. Gives back the seats whose key was the cause.
+ */
+async function checkVoided(attempt: Attempt, label: string, fail: (code: ProblemCode, message: string) => void): Promise<number[]> {
+  if ((await sha256OfHex(attempt.serverSecret)) !== attempt.serverCommitment) {
+    fail('server-commitment-mismatch', `${label}: SHA-256 от секрета сервера не совпадает с обязательством`);
+  }
+  // No commitment at all is a reason by itself: such an attempt is never played.
+  const withheld: number[] = [];
+  for (const [seat, commitment] of [...attempt.commitments].sort(([a], [b]) => a - b)) {
+    const key = attempt.keys.get(seat);
+    if (key === undefined || (await sha256OfHex(key)) !== commitment) withheld.push(seat);
+  }
+  if (attempt.commitments.size > 0 && withheld.length === 0) {
+    fail('voided-without-cause', `${label}: все ключи набора раскрыты и сходятся — причины аннулировать раздачу не было`);
+  }
+  for (const seat of attempt.keys.keys()) {
+    if (!attempt.commitments.has(seat)) {
+      fail('key-without-commitment', `${label}, место ${seat}: ключ без обязательства в наборе`);
+    }
+  }
+  return withheld;
+}
+
+/**
  * Checks one hand of a reveal file: commitments, keys, the recomputed deck
  * and every published card against its fixed position in that deck.
  */
@@ -476,6 +516,7 @@ export async function verifyHand(tableId: string, rawHand: unknown): Promise<Han
     keySeats: [],
     seatsWithoutKey: [],
     voidedAttempts: 0,
+    withheld: [],
   };
   const done = (): HandReport => {
     report.ok = problems.length === 0;
@@ -549,27 +590,7 @@ export async function verifyHand(tableId: string, rawHand: unknown): Promise<Han
 
   // 3. Attempts cancelled before the deal.
   for (const [index, attempt] of hand.voided.entries()) {
-    const label = `аннулированная попытка ${index + 1}`;
-    if ((await sha256OfHex(attempt.serverSecret)) !== attempt.serverCommitment) {
-      fail('server-commitment-mismatch', `${label}: SHA-256 от секрета сервера не совпадает с обязательством`);
-    }
-    // No commitment at all is a reason by itself: such an attempt is never played.
-    let cause = attempt.commitments.size === 0;
-    for (const [seat, commitment] of attempt.commitments) {
-      const key = attempt.keys.get(seat);
-      if (key === undefined || (await sha256OfHex(key)) !== commitment) cause = true;
-    }
-    if (!cause) {
-      fail(
-        'voided-without-cause',
-        `${label}: все ключи набора раскрыты и сходятся — причины аннулировать раздачу не было`,
-      );
-    }
-    for (const seat of attempt.keys.keys()) {
-      if (!attempt.commitments.has(seat)) {
-        fail('key-without-commitment', `${label}, место ${seat}: ключ без обязательства в наборе`);
-      }
-    }
+    report.withheld.push(...(await checkVoided(attempt, `аннулированная попытка ${index + 1}`, fail)));
   }
 
   // 4. The game is known and fits the deck.
@@ -713,7 +734,7 @@ export async function verifyHand(tableId: string, rawHand: unknown): Promise<Han
 /** Checks every hand of a reveal file. Never throws on bad input: problems go into the report. */
 export async function verifyReveal(rawFile: unknown): Promise<RevealReport> {
   const problems: Problem[] = [];
-  const report: RevealReport = { ok: false, tableId: null, problems, hands: [] };
+  const report: RevealReport = { ok: false, tableId: null, problems, hands: [], missingHands: [], after: null, withheld: [] };
 
   if (!isObject(rawFile)) {
     problems.push({ code: 'bad-format', message: 'файл должен быть объектом JSON' });
@@ -735,6 +756,24 @@ export async function verifyReveal(rawFile: unknown): Promise<RevealReport> {
   }
   if (problems.length > 0 || tableId === null || !Array.isArray(rawFile.hands)) return report;
 
+  // The attempts voided after the last hand are read before any check: a list that is not one is a file not read.
+  const trailing: Array<{ handNo: number; attempt: Attempt }> = [];
+  if (rawFile.voided !== undefined) {
+    const errors: string[] = [];
+    if (!Array.isArray(rawFile.voided) || !rawFile.voided.every(isObject)) {
+      errors.push('voided: нужен список попыток после последней раздачи');
+    } else {
+      (rawFile.voided as Json[]).forEach((entry, index) => {
+        const no = entry.handNo;
+        if (typeof no !== 'number' || !Number.isSafeInteger(no) || no < 1) errors.push(`voided[${index}].handNo: нужно целое число от 1`);
+        const attempt = readAttempt(entry, errors, `voided[${index}].`);
+        if (attempt !== null && typeof no === 'number') trailing.push({ handNo: no, attempt });
+      });
+    }
+    for (const message of errors) problems.push({ code: 'bad-format', message });
+    if (errors.length > 0) return report;
+  }
+
   const seen = new Set<number>();
   for (const rawHand of rawFile.hands as unknown[]) {
     const hand = await verifyHand(tableId, rawHand);
@@ -751,6 +790,27 @@ export async function verifyReveal(rawFile: unknown): Promise<RevealReport> {
     report.hands.push(hand);
   }
 
-  report.ok = report.hands.every((hand) => hand.ok);
+  // A table deals hand after hand from 1: a number missing up to the last hand is a hand taken out of the file.
+  const last = Math.max(0, ...seen);
+  for (let no = 1; no <= last; no += 1) if (!seen.has(no)) report.missingHands.push(no);
+
+  const withheld = report.hands.flatMap((hand) => hand.withheld);
+  if (trailing.length > 0) {
+    const after: NonNullable<RevealReport['after']> = { handNo: last + 1, attempts: trailing.length, problems: [] };
+    const fail = (code: ProblemCode, message: string): void => {
+      after.problems.push({ code, message });
+    };
+    for (const [index, { handNo, attempt }] of trailing.entries()) {
+      const label = `попытка ${index + 1} после последней раздачи`;
+      if (handNo !== last + 1) fail('voided-out-of-place', `${label}: она для раздачи ${handNo}, а после последней раздачи идёт ${last + 1}`);
+      withheld.push(...(await checkVoided(attempt, label, fail)));
+    }
+    report.after = after;
+  }
+  const times = new Map<number, number>();
+  for (const seat of withheld) times.set(seat, (times.get(seat) ?? 0) + 1);
+  report.withheld = [...times].sort(([a], [b]) => a - b).map(([seat, count]) => ({ seat, times: count }));
+
+  report.ok = report.hands.every((hand) => hand.ok) && report.missingHands.length === 0 && (report.after?.problems.length ?? 0) === 0;
   return report;
 }
