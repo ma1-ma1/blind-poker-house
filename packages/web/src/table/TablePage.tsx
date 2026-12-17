@@ -1869,7 +1869,15 @@ function RequestPanel({ view, send }: { view: TableView; send: Send }) {
   const total = seats.length + rebuys.length;
   const rebuy = rebuys[0];
   const seat = seats[0];
-  const text = rebuy !== undefined ? `${rebuy.nick} просит докуп ${chips(rebuy.amount)}` : seat !== undefined ? `${seat.nick} просит место ${seat.seat}, закуп ${chips(seat.buyIn)}` : '';
+  const back = seat !== undefined && view.players.find((one) => one.playerId === seat.playerId)?.left === true;
+  const text =
+    rebuy !== undefined
+      ? `${rebuy.nick} просит докуп ${chips(rebuy.amount)}`
+      : seat !== undefined
+        ? back
+          ? `${seat.nick} просит вернуться на место ${seat.seat} со стеком ${chips(seat.buyIn)}`
+          : `${seat.nick} просит место ${seat.seat}, закуп ${chips(seat.buyIn)}`
+        : '';
   return (
     <>
       <StatusRow text={text} hot right={total > 1 ? `ещё ${total - 1}` : undefined} />
@@ -2040,7 +2048,11 @@ function SeatRequest({ view, seat, onCancel, onSend }: { view: TableView; seat: 
   if (view.you?.left === true) {
     return (
       <div className="form-block">
-        <p>Вы вернётесь со стеком {chips(view.you.stack)}, хост для этого не нужен.</p>
+        <p>
+          {view.you.benched === true
+            ? `Хост убрал вас с места. Вы вернётесь со стеком ${chips(view.you.stack)}, когда хост подтвердит.`
+            : `Вы вернётесь со стеком ${chips(view.you.stack)}, хост для этого не нужен.`}
+        </p>
         <div className="row-2">
           <button className="act act-quiet" type="button" onClick={onCancel}>
             Отмена
@@ -2254,6 +2266,12 @@ function TableMenu({
                       {you.host && player.seat !== null && (
                         <button className="mb" type="button" onClick={() => send({ type: 'transfer-host', playerId: player.playerId })}>
                           Передать право
+                        </button>
+                      )}
+                      {/* A player who keeps holding his key back: off his seat, back only when the host seats him. */}
+                      {you.host && player.seat !== null && (
+                        <button className="mb" type="button" onClick={() => send({ type: 'unseat', playerId: player.playerId })}>
+                          Убрать с места
                         </button>
                       )}
                     </div>

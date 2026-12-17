@@ -897,6 +897,8 @@ function noteWords(event: string, nick: string, detail: Record<string, unknown>)
       return `${nick} сел за стол`;
     case 'seat-left':
       return `${nick} вышел из-за стола`;
+    case 'seat-cleared':
+      return `Хост убрал с места: ${nick}`;
     case 'seat-returned':
       return `${nick} вернулся за стол`;
     case 'away':

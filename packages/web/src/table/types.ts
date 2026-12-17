@@ -109,6 +109,8 @@ export interface PlayerView {
   request: { seat: number; buyIn: number } | null;
   buyIns: number;
   left: boolean;
+  /** Taken off his seat by the host (the list "for a chat on Opus", point 2); older servers did not send it. */
+  benched?: boolean;
   rebuyRequest: number | null;
   rebuyUntil: number | null;
   lastBuyIn: number | null;
@@ -212,6 +214,7 @@ export type ClientMessage =
   | { type: 'set-straddle'; on: boolean }
   | { type: 'close-table' }
   | { type: 'get-log' }
+  | { type: 'unseat'; playerId: string }
   | { type: 'chat'; text: string }
   | { type: 'react'; emoji: string };
 

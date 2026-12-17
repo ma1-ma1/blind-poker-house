@@ -27,6 +27,20 @@ const three = (base: string, buyIn = 200) =>
 const hostOf = (view: ProgramClient['view']) => view?.players.find((p) => p.host)?.nick;
 
 describe('the host over the network', () => {
+  it('takes a player off his seat: the stack waits, he is back when the host seats him', async () => {
+    running = await startServer({ timing: FAST });
+    const { clients } = await three(running.base);
+    const [alice, bob, cat] = clients as [ProgramClient, ProgramClient, ProgramClient];
+    cat.send({ type: 'unseat', playerId: bob.playerId });
+    await cat.waitFor(() => cat.errors.some((e) => e.code === 'not-host'), 'not the host');
+    alice.send({ type: 'unseat', playerId: bob.playerId });
+    await bob.waitFor((view) => view.you?.seat === null && view.you.benched === true && view.you.stack === 200, 'off his seat');
+    bob.send({ type: 'request-seat', seat: 5, buyIn: 1 });
+    await alice.waitFor((view) => view.players.some((p) => p.nick === 'Bob' && p.request?.seat === 5 && p.request.buyIn === 200), 'asks to come back');
+    alice.send({ type: 'approve', playerId: bob.playerId });
+    await bob.waitFor((view) => view.you?.seat === 5 && view.you.benched === false && view.you.stack === 200 && view.you.buyIns === 200, 'back');
+  });
+
   it('resets a pin: the player chooses a new one, the old one no longer opens the table', async () => {
     running = await startServer({ timing: FAST });
     const { tableId, clients } = await three(running.base);

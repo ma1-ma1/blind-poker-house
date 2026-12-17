@@ -87,6 +87,7 @@ export function toCommand(playerId: string, message: Record<string, unknown>): T
     case 'decline-rebuy':
     case 'reset-pin':
     case 'transfer-host':
+    case 'unseat':
       return typeof message.playerId === 'string' ? { type: message.type, playerId, target: message.playerId } : null;
     case 'vote-host':
       // Who is in touch is filled in by the hub.

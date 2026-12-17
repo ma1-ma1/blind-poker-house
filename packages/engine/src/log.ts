@@ -48,6 +48,7 @@ export type LogEntry = LogHand | LogNote;
 const NOTED = new Set<TableEvent['type']>([
   'seat-approved',
   'seat-left',
+  'seat-cleared',
   'seat-returned',
   'away',
   'rebought',

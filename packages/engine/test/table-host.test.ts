@@ -303,6 +303,53 @@ describe('leaving the seat', () => {
   });
 });
 
+describe('the host takes a player off his seat (the list "for a chat on Opus", point 2)', () => {
+  it('a player who keeps holding his key: away, back, away again; the host clears the seat, the stack waits, the host seats him again', () => {
+    const table = seated(3, 200);
+    table.deal({ reveal: ['cat'] });
+    table.tick(table.state.config.keyWindowMs);
+    expect(table.state.attempt).toBeNull();
+    expect(player(table, 'cat')?.away).toBe(true);
+    table.run({ type: 'back', playerId: 'cat' });
+    // Not while he is in the attempt or the hand.
+    table.startAttempt();
+    for (const id of table.inAttempt()) table.commit(id);
+    expect(table.attempt({ type: 'unseat', playerId: 'host', target: 'cat' })).toMatchObject({ ok: false, error: { code: 'in-hand' } });
+    table.reveal('host');
+    table.reveal('bob');
+    table.tick(table.state.config.keyWindowMs);
+    expect(player(table, 'cat')?.away).toBe(true);
+    // The host alone, and only a seated player.
+    expect(table.attempt({ type: 'unseat', playerId: 'bob', target: 'cat' })).toMatchObject({ ok: false, error: { code: 'not-host' } });
+    expect(table.attempt({ type: 'unseat', playerId: 'host', target: 'nobody' })).toMatchObject({ ok: false, error: { code: 'unknown-player' } });
+    expect(table.attempt({ type: 'unseat', playerId: 'host', target: 'host' })).toMatchObject({ ok: false, error: { code: 'refused' } });
+    const stack = player(table, 'cat')?.stack as number;
+    const events = table.run({ type: 'unseat', playerId: 'host', target: 'cat' });
+    expect(events).toEqual([{ type: 'seat-cleared', at: table.now, playerId: 'cat', by: 'host' }]);
+    expect(player(table, 'cat')).toMatchObject({ seat: null, stack, left: true, away: false, benched: true });
+    expect(table.attempt({ type: 'unseat', playerId: 'host', target: 'cat' })).toMatchObject({ ok: false, error: { code: 'not-seated' } });
+    // Back only through the host, with the same stack and no new buy-in.
+    table.run({ type: 'request-seat', playerId: 'cat', seat: 7, buyIn: 999 });
+    expect(player(table, 'cat')).toMatchObject({ seat: null, request: { seat: 7, buyIn: stack } });
+    table.run({ type: 'approve', playerId: 'host', target: 'cat' });
+    expect(player(table, 'cat')).toMatchObject({ seat: 7, stack, left: false, benched: false, buyIns: 200, request: null });
+    // Chips stay where they were.
+    expect(chips(table.state)).toBe(600);
+    // The journal plays into the same table.
+    expect(replayTable(table.events)).toEqual(table.state);
+  });
+
+  it('a player off his seat is taken out of the hand that waits for him: nothing waits for his chips or his vote', () => {
+    const table = seated(4, 200);
+    table.run({ type: 'vote-host', playerId: 'cat', candidate: 'dan', connected: ['cat', 'dan', 'bob'] });
+    table.run({ type: 'unseat', playerId: 'host', target: 'dan' });
+    expect(table.state.votes).toEqual({});
+    expect(table.view('host').players.find((p) => p.playerId === 'dan')).toMatchObject({ seat: null, left: true });
+    table.deal();
+    expect(table.state.hand?.state.order).not.toContain(4);
+  });
+});
+
 describe('the pin', () => {
   it('the host resets a pin: the journal has it', () => {
     const table = seated();

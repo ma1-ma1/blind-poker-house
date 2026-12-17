@@ -231,6 +231,7 @@ describe('the log in words', () => {
   it('a note', () => {
     expect(logText({ kind: 'note', at: 0, event: 'rebought', nick: 'Боб', detail: { amount: 100 } })).toEqual({ title: null, lines: ['Боб докупил 100'] });
     expect(logText({ kind: 'note', at: 0, event: 'time-bought', nick: 'Боб', detail: { price: 10 } }).lines).toEqual(['Боб купил время за 10']);
+    expect(logText({ kind: 'note', at: 0, event: 'seat-cleared', nick: 'Боб', detail: { playerId: 'bob', by: 'ann' } }).lines).toEqual(['Хост убрал с места: Боб']);
     expect(logText({ kind: 'note', at: 0, event: 'table-closed', nick: null, detail: { reason: 'idle' } }).lines).toEqual(['Стол закрыт: долго ничего не происходило']);
     // A deal cancelled before the cards (stage 9): everybody sees that it happened and whose key was not in.
     const voided = (detail: Record<string, unknown>) => logText({ kind: 'note', at: 0, event: 'attempt-voided', nick: null, detail }).lines;

@@ -207,6 +207,8 @@ export interface TablePlayer {
   rebuys: number;
   /** Straddle when I am the first after the big blind (stage D5): my switch, used at the deal. */
   straddle: boolean;
+  /** The host took him off his seat: his stack waits, and he sits again only when the host seats him. */
+  benched: boolean;
 }
 
 const newPlayer = (playerId: string, nick: string): TablePlayer => ({
@@ -226,6 +228,7 @@ const newPlayer = (playerId: string, nick: string): TablePlayer => ({
   wins: 0,
   rebuys: 0,
   straddle: false,
+  benched: false,
 });
 
 export type AttemptPhase = 'commit' | 'reveal';
@@ -414,6 +417,8 @@ export type TableEvent =
   | { type: 'rebought'; at: number; playerId: string; amount: number; by: string | null }
   | { type: 'rebuy-declined'; at: number; playerId: string; by: string }
   | { type: 'seat-left'; at: number; playerId: string }
+  /** The host took a player off his seat (between his hands): as if he left it, but back only through the host. */
+  | { type: 'seat-cleared'; at: number; playerId: string; by: string }
   | { type: 'seat-returned'; at: number; playerId: string; seat: number }
   | { type: 'pin-reset'; at: number; by: string; target: string }
   | { type: 'host-changed'; at: number; to: string; reason: Exclude<HostReason, 'owner'>; by: string | null }
@@ -460,6 +465,7 @@ export type TableCommand =
   | { type: 'approve-rebuy'; playerId: string; target: string }
   | { type: 'decline-rebuy'; playerId: string; target: string }
   | { type: 'leave-seat'; playerId: string }
+  | { type: 'unseat'; playerId: string; target: string }
   | { type: 'reset-pin'; playerId: string; target: string }
   | { type: 'transfer-host'; playerId: string; target: string }
   | { type: 'take-host'; playerId: string }
@@ -753,6 +759,16 @@ export function decide(state: TableState, command: TableCommand, now: number): D
       if (dealtIn(state, player.seat)) return fail('in-hand', 'leave the seat when the hand is over');
       return ok({ type: 'seat-left', at: now, playerId: player.playerId });
     }
+    case 'unseat': {
+      // A player who keeps holding his key back holds the table on voided attempts: the host takes him off his seat.
+      if (command.playerId !== state.actingHostId) return fail('not-host', 'only the host takes a player off his seat');
+      const target = playerOf(state, command.target);
+      if (target === undefined) return fail('unknown-player', 'no such player at this table');
+      if (target.playerId === command.playerId) return fail('refused', 'the host leaves his seat himself');
+      if (target.seat === null) return fail('not-seated', 'this player has no seat');
+      if (dealtIn(state, target.seat)) return fail('in-hand', 'take him off when his hand is over');
+      return ok({ type: 'seat-cleared', at: now, playerId: target.playerId, by: command.playerId });
+    }
     case 'reset-pin': {
       // The creator of the table alone, not whoever has the host's right now: with a reset pin anybody signs in under
       // that nick, sees its cards and plays its chips, and a temporary host is a player like the others.
@@ -840,7 +856,13 @@ function decideRequestSeat(
   if (!Number.isInteger(seat) || seat < 1 || seat > state.config.seats) return fail('bad-seat', `seats are 1 to ${state.config.seats}`);
   if (playerAt(state, seat) !== undefined) return fail('seat-taken', `seat ${seat} is taken`);
   // Back after leaving the seat: the same stack, any free seat, no host needed.
-  if (player.left) return ok({ type: 'seat-returned', at: now, playerId: player.playerId, seat });
+  if (player.left && !player.benched) return ok({ type: 'seat-returned', at: now, playerId: player.playerId, seat });
+  // Taken off by the host: the same stack, but the host seats him.
+  if (player.benched) {
+    const events: TableEvent[] = [{ type: 'seat-requested', at: now, playerId: player.playerId, seat, buyIn: player.stack }];
+    if (player.playerId === state.actingHostId) events.push({ type: 'seat-approved', at: now, playerId: player.playerId });
+    return ok(...events);
+  }
   if (!isAmount(buyIn)) return fail('bad-amount', `a buy-in is a whole number of chips, 1 to ${MAX_CHIPS}`);
   const events: TableEvent[] = [{ type: 'seat-requested', at: now, playerId: player.playerId, seat, buyIn }];
   // The host needs nobody's approval but his own.
@@ -1269,9 +1291,15 @@ export function apply(state: TableState, event: TableEvent): TableState {
       const seated = player(event.playerId);
       const request = must(seated.request, 'seat request');
       seated.seat = request.seat;
-      seated.stack = request.buyIn;
-      seated.buyIns += request.buyIn;
-      seated.lastBuyIn = request.buyIn;
+      if (seated.benched) {
+        // Back with the stack he had: no buy-in.
+        seated.benched = false;
+        seated.left = false;
+      } else {
+        seated.stack = request.buyIn;
+        seated.buyIns += request.buyIn;
+        seated.lastBuyIn = request.buyIn;
+      }
       seated.request = null;
       // Another request for the same seat can no longer be granted.
       for (const other of next.players) if (other.request?.seat === request.seat) other.request = null;
@@ -1386,10 +1414,12 @@ export function apply(state: TableState, event: TableEvent): TableState {
     case 'rebuy-declined':
       player(event.playerId).rebuyRequest = null;
       break;
-    case 'seat-left': {
+    case 'seat-left':
+    case 'seat-cleared': {
       const leaving = player(event.playerId);
       leaving.seat = null;
       leaving.left = true;
+      leaving.benched = event.type === 'seat-cleared';
       leaving.away = false;
       leaving.timeouts = 0;
       leaving.request = null;
@@ -1747,6 +1777,8 @@ export interface PlayerView {
   rebuys: number;
   /** The player's straddle switch (stage D5). */
   straddle: boolean;
+  /** Taken off his seat by the host: back only when the host seats him. */
+  benched: boolean;
 }
 
 export interface TableView {
@@ -1804,6 +1836,7 @@ export function viewFor(state: TableState, playerId: string, connected: Readonly
     wins: player.wins,
     rebuys: player.rebuys,
     straddle: player.straddle,
+    benched: player.benched,
   }));
   const votes: Record<string, number> = {};
   for (const candidate of Object.values(state.votes)) votes[candidate] = (votes[candidate] ?? 0) + 1;
