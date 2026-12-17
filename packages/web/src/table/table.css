@@ -3620,6 +3620,100 @@ html.table-page body {
   }
 }
 
+/*
+ * A phone held upright, an all-in show: the two top seats sit close together, and their percents, each over the end of
+ * its plate towards the middle, met there («33% 37%» one over the other, 5-2 with eight). Theirs go inside the plate,
+ * at its right end, as the short phone's side seats; the plate's text leaves them room.
+ */
+@media (max-width: 899px) and (orientation: portrait) {
+  :is(.spot-TL, .spot-TR) .eq {
+    top: -13px;
+    left: auto;
+    right: calc(var(--plate-w) / -2 + 8px);
+  }
+
+  .seat-eq:is(.spot-TL, .spot-TR) .plate {
+    padding-right: 52px;
+  }
+
+  /*
+   * The winnings of a showdown hung under the plate's lower edge, where the open hand of the seat below, peeping over
+   * its own plate, or that plate itself covered them («+210» under Жора's cards, «+300» under Зоя's plate; 5-2 with
+   * eight). Other seats' winnings go inside the plate, small, on the nick's line at its right end: the stack under them
+   * stays whole, and the nick gives them room.
+   */
+  .seat:not(.seat-me) .gain {
+    top: calc(var(--plate-h) / -2 + 4px);
+    left: auto;
+    right: calc(var(--plate-w) / -2 + 5px);
+    transform: none;
+    height: 18px;
+    padding: 0 7px;
+    border-radius: 9px;
+    font-size: 12px;
+    line-height: 18px;
+  }
+
+  .seat:not(.seat-me):has(.gain) .plate b {
+    padding-right: 54px;
+  }
+
+  /* The seat at my left, low beside my cards: five of them cover the inner end of its plate, so its winnings go to the outer one. */
+  .seat.spot-LL:not(.seat-me) .gain {
+    left: calc(var(--plate-w) / -2 + 5px);
+    right: auto;
+  }
+
+  .seat.spot-LL:not(.seat-me):has(.gain) .plate b {
+    padding-right: 0;
+    padding-left: 54px;
+  }
+
+  /*
+   * Eight or nine seats, an all-in show: the seats at my left and right (LL, RL) sit low beside my cards, whose fan
+   * covers the inner ends of their plates and their percents over them, and my percent over my plate's right end lay
+   * on RL's plate («9% n» for «All-in»). All three go inside their plates: mine and RL's at the right end, LL's at the
+   * outer, left one; the text of the plate leaves them room.
+   */
+  .table:is([data-seats='8'], [data-seats='9']) :is(.spot-LL, .spot-RL, .seat-me) .eq {
+    top: 0;
+    bottom: auto;
+    left: auto;
+    right: calc(var(--plate-w) / -2 + 8px);
+    transform: translateY(-50%);
+  }
+
+  .table:is([data-seats='8'], [data-seats='9']) .spot-LL .eq {
+    left: calc(var(--plate-w) / -2 + 8px);
+    right: auto;
+  }
+
+  .table:is([data-seats='8'], [data-seats='9']) .seat-eq:is(.spot-RL, .seat-me) .plate {
+    padding-right: 52px;
+  }
+
+  .table:is([data-seats='8'], [data-seats='9']) .seat-eq.spot-LL .plate {
+    padding-right: 10px;
+    padding-left: 52px;
+  }
+}
+
+/*
+ * A short phone held upright: the names of my hand stand in the middle over my cards, where the percents of the side
+ * seats, over their plates towards the middle, lay under them. Every other seat's percent goes inside its plate.
+ */
+@media (max-height: 740px) and (orientation: portrait) {
+  .seat:not(.seat-me) .eq {
+    top: -11px;
+    left: auto;
+    right: calc(var(--plate-w) / -2 + 8px);
+  }
+
+  .seat-eq:not(.seat-me) .plate {
+    padding-right: 48px;
+  }
+}
+
 @media (min-width: 900px) and (min-height: 560px) {
   .lside-right .eq {
     left: auto;
