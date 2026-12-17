@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type FormEvent, type ReactNode } from 'react';
+import { createContext, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type FormEvent, type ReactNode } from 'react';
 import { ApiError, joinTable, tableInfo, type TableInfo } from './api';
 import { atStyle, Card, CardBack, handStyle, SuitShapes } from './Card';
 import { DoorFelt } from '../home/DoorFelt';
@@ -66,6 +66,10 @@ import {
   settingsChanges,
   settingsForm,
   settingsParts,
+  amount,
+  chipsTitle,
+  sumBlind,
+  type Units,
   pickShowdown,
   shownShowdown,
   SHOWDOWN_SECONDS,
@@ -249,6 +253,19 @@ const LINK_TEXT: Partial<Record<ClientState['link'], string>> = {
 type Sheet = 'none' | 'menu' | 'chat' | 'log' | 'replay' | 'closed' | 'key' | { seat: number };
 
 type Send = (message: ClientMessage) => void;
+
+/** How the player sees sums on the table (stage D7): his setting, for every table drawn on this screen. */
+const UnitsContext = createContext<Units>('chips');
+
+/** Sums as the player sees them: the text, and the chips as a hint over a sum in big blinds. */
+function useSum(view: TableView) {
+  const units = useContext(UnitsContext);
+  const bigBlind = sumBlind(view);
+  return {
+    text: (value: number) => amount(value, bigBlind, units),
+    title: (value: number) => (units === 'bb' ? chipsTitle(value) : undefined),
+  };
+}
 
 function loadPrefs(): Prefs {
   try {
@@ -504,6 +521,7 @@ function TableScreen({ tableId, session, onSignedOut }: { tableId: string; sessi
   };
 
   useKeys(view, zone, raising, send, () => setRaising(true));
+  useUnitsKey(() => setPref({ ...prefs, units: prefs.units === 'bb' ? 'chips' : 'bb' }));
 
   if (state?.link === 'replaced') {
     return (
@@ -524,6 +542,7 @@ function TableScreen({ tableId, session, onSignedOut }: { tableId: string; sessi
   const toggle = (next: Sheet) => setSheet((open) => (open === next ? 'none' : next));
 
   return (
+    <UnitsContext.Provider value={prefs.units}>
     <div
       className={`room felt-${prefs.felt} deck-${prefs.deck} face-${prefs.face}`}
       data-zone={zone}
@@ -656,6 +675,7 @@ function TableScreen({ tableId, session, onSignedOut }: { tableId: string; sessi
         </ul>
       )}
     </div>
+    </UnitsContext.Provider>
   );
 }
 
@@ -691,6 +711,25 @@ function useKeys(view: TableView | null, zone: ZoneKind, raising: boolean, send:
       else if ((key === 'r' || key === 'к') && panel.raise !== null) o();
       else return;
       event.preventDefault();
+    };
+    window.addEventListener('keydown', down);
+    return () => window.removeEventListener('keydown', down);
+  }, []);
+}
+
+/** Laptop key B (И in the Russian layout): sums in chips or in big blinds, as at PokerNow (stage D7). Not while typing. */
+function useUnitsKey(flip: () => void) {
+  const latest = useRef(flip);
+  latest.current = flip;
+  useEffect(() => {
+    const down = (event: KeyboardEvent) => {
+      if (event.ctrlKey || event.metaKey || event.altKey || event.repeat) return;
+      const target = event.target as HTMLElement | null;
+      if (target !== null && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.tagName === 'SELECT' || target.isContentEditable)) return;
+      const key = event.key.toLowerCase();
+      if (key !== 'b' && key !== 'и') return;
+      event.preventDefault();
+      latest.current();
     };
     window.addEventListener('keydown', down);
     return () => window.removeEventListener('keydown', down);
@@ -951,6 +990,7 @@ function Felt({
   // Rabbit hunting: the cards that would have come lie in the empty places, dimmed (stage D5).
   const rabbit = hand === null || runout !== null ? [] : rabbitRows(hand);
   const pot = hand === null ? 0 : potAmount(hand);
+  const sum = useSum(view);
   const ref = useRef<HTMLElement>(null);
   // Board cards new since the last drawing turn over one after another; both boards together (stage D3).
   const drawn = useRef<{ handNo: number; counts: number[] } | null>(null);
@@ -993,9 +1033,9 @@ function Felt({
         </div>
       </div>
       <div className="center">
-        <div className={`pot ${pot > 0 ? '' : 'pot-none'}`}>
+        <div className={`pot ${pot > 0 ? '' : 'pot-none'}`} title={sum.title(pot)}>
           <span className="pot-word">POT</span>
-          {chips(pot)}
+          {sum.text(pot)}
         </div>
         {pace === 'bomb' && (
           <div className="bomb-word" aria-live="polite">
@@ -1128,6 +1168,7 @@ function Seat({
   picked: string | null;
   onPick: (card: string) => void;
 }) {
+  const sum = useSum(view);
   const style = {
     '--px': `${phone.x}%`,
     '--py': `${phone.y}%`,
@@ -1193,7 +1234,7 @@ function Seat({
       )}
       {pace === 'bomb' && hand?.bombPot != null && model.inHand && (
         <span className="bet bet-ante" style={{ animationDelay: `${(hand.seats.findIndex((one) => one.seat === model.seat) ?? 0) * PACE.bombAnte}ms` }}>
-          {chips(hand.bombPot)}
+          {sum.text(hand.bombPot)}
         </span>
       )}
       <div className={plateClass}>
@@ -1201,7 +1242,9 @@ function Seat({
           {plateLine(model)}
           {model.host && <span className="plate-host" title="Хост"> ★</span>}
         </b>
-        <i>{runout !== undefined ? (model.allIn ? 'All-in' : chips(runout.stack)) : model.allIn && !complete ? 'All-in' : chips(model.stack)}</i>
+        <i title={sum.title(runout !== undefined ? runout.stack : model.stack)}>
+          {runout !== undefined ? (model.allIn ? 'All-in' : sum.text(runout.stack)) : model.allIn && !complete ? 'All-in' : sum.text(model.stack)}
+        </i>
         {share !== null && (
           <span className={`timebar ${urgent ? 'timebar-urgent' : ''}`}>
             <span style={{ width: `${Math.round(share * 100)}%` }} />
@@ -1239,10 +1282,12 @@ function Seat({
       {runout?.percent != null && <span className={`eq ${runout.leader ? 'eq-lead' : ''}`}>{runout.percent}%</span>}
       {model.bet > 0 && (
         // The straddle's 2 BB say what they are until he acts (stage D5).
-        <span className={`bet ${action === 'Straddle' ? 'bet-straddle' : ''}`}>{action === 'Straddle' ? `Straddle ${chips(model.bet)}` : chips(model.bet)}</span>
+        <span className={`bet ${action === 'Straddle' ? 'bet-straddle' : ''}`} title={sum.title(model.bet)}>
+          {action === 'Straddle' ? `Straddle ${sum.text(model.bet)}` : sum.text(model.bet)}
+        </span>
       )}
       {say !== null && <span className="say">{say}</span>}
-      {won && complete && <span className="gain">+{chips(mark?.gain ?? 0)}</span>}
+      {won && complete && <span className="gain" title={sum.title(mark?.gain ?? 0)}>+{sum.text(mark?.gain ?? 0)}</span>}
       {model.button && (
         <span className="dealer" aria-label="Баттон">
           D
@@ -1506,6 +1551,7 @@ function ZoneBody({
   awayBy: 'turns' | 'key' | null;
 }) {
   const seconds = turnSecondsLeft(view, elapsed);
+  const sum = useSum(view);
   const act = (action: ClientMessage & { type: 'act' }) => send(action);
   switch (zone) {
     case 'turn': {
@@ -1537,8 +1583,8 @@ function ZoneBody({
                 <span className="key only-laptop">C</span>
               </button>
             ) : (
-              <button className="act act-call" type="button" onClick={() => act({ type: 'act', action: { type: 'call' } })}>
-                {panel.callAllIn ? `All-in ${chips(panel.call)}` : `Call ${chips(panel.call)}`}
+              <button className="act act-call" type="button" title={sum.title(panel.call)} onClick={() => act({ type: 'act', action: { type: 'call' } })}>
+                {panel.callAllIn ? `All-in ${sum.text(panel.call)}` : `Call ${sum.text(panel.call)}`}
                 <span className="key only-laptop">C</span>
               </button>
             )}
@@ -1677,6 +1723,7 @@ function Reactions({ send }: { send: Send }) {
 function RaisePanel({ view, send, onBack }: { view: TableView; send: Send; onBack: () => void }) {
   const panel = actionPanel(view);
   const presets = useMemo(() => betPresets(view), [view]);
+  const sum = useSum(view);
   const [amount, setAmount] = useState(panel?.raise?.min ?? 0);
   const [typed, setTyped] = useState<string | null>(null);
   const legal = view.hand?.legal ?? null;
@@ -1685,7 +1732,7 @@ function RaisePanel({ view, send, onBack }: { view: TableView; send: Send; onBac
   const step = Math.max(1, view.config.bigBlind);
   const span = Math.max(1, panel.raise.max - panel.raise.min);
   const confirm = () => send({ type: 'act', action: { type: 'raise', to } });
-  const label = raiseLabel(panel.raise, to);
+  const label = raiseLabel(panel.raise, to, sum.text);
   return (
     <form
       className="raise"
@@ -1709,7 +1756,7 @@ function RaisePanel({ view, send, onBack }: { view: TableView; send: Send; onBac
             }}
           >
             {preset.label}
-            <b>{chips(preset.to)}</b>
+            <b title={sum.title(preset.to)}>{sum.text(preset.to)}</b>
           </button>
         ))}
       </div>
@@ -1903,6 +1950,7 @@ function RabbitButton({ send }: { send: Send }) {
 
 function ResultBox({ view, sinceEnd, sinceRabbit, send }: { view: TableView; sinceEnd: number; sinceRabbit: number | null; send: Send }) {
   const rows = resultRows(view);
+  const sum = useSum(view);
   const line = nextLine(view, sinceEnd, sinceRabbit);
   return (
     <>
@@ -1919,7 +1967,7 @@ function ResultBox({ view, sinceEnd, sinceRabbit, send }: { view: TableView; sin
               {row.nick}
               {row.words !== '' && ` · ${row.words}`}
             </span>
-            <span className="result-sum">+{chips(row.amount)}</span>
+            <span className="result-sum" title={sum.title(row.amount)}>+{sum.text(row.amount)}</span>
           </div>
         ))}
       </div>
@@ -2272,6 +2320,15 @@ function Options({ prefs, onPrefs }: { prefs: Prefs; onPrefs: (prefs: Prefs) => 
             {SOUND_WORDS[mode]}
           </button>
         ))}
+      </div>
+      <div className="opt-title">Суммы на столе</div>
+      <div className="opt-row opt-2">
+        <button type="button" className={`seg ${prefs.units === 'chips' ? 'opt-on' : ''}`} aria-pressed={prefs.units === 'chips'} onClick={() => onPrefs({ ...prefs, units: 'chips' })}>
+          В фишках
+        </button>
+        <button type="button" className={`seg ${prefs.units === 'bb' ? 'opt-on' : ''}`} aria-pressed={prefs.units === 'bb'} onClick={() => onPrefs({ ...prefs, units: 'bb' })}>
+          В BB
+        </button>
       </div>
       <div className="opt-title">Карты</div>
       <div className="opt-row opt-2">

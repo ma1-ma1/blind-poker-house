@@ -311,10 +311,10 @@ export function actionPanel(view: TableView): ActionPanel | null {
 }
 
 /** The words on the button that makes the bet: All-in only for the whole stack; the pot-limit top is "Pot". */
-export function raiseLabel(raise: NonNullable<ActionPanel['raise']>, to: number): string {
-  if (to === raise.allIn) return `All-in ${chips(to)}`;
-  if (to === raise.max && raise.max < raise.allIn) return `Pot ${chips(to)}`;
-  return raise.word === 'Bet' ? `Bet ${chips(to)}` : `Raise to ${chips(to)}`;
+export function raiseLabel(raise: NonNullable<ActionPanel['raise']>, to: number, sum: (value: number) => string = chips): string {
+  if (to === raise.allIn) return `All-in ${sum(to)}`;
+  if (to === raise.max && raise.max < raise.allIn) return `Pot ${sum(to)}`;
+  return raise.word === 'Bet' ? `Bet ${sum(to)}` : `Raise to ${sum(to)}`;
 }
 
 /**
@@ -1095,6 +1095,35 @@ export function chips(value: number): string {
   return value < 0 ? `−${digits}` : digits;
 }
 
+/** How the player sees sums on the table (stage D7): in chips or in big blinds. */
+export type Units = 'chips' | 'bb';
+
+/** The big blind the sums are counted in: the one of the hand on the table, between hands the table's. */
+export function sumBlind(view: TableView): number {
+  return view.hand?.bigBlind ?? view.config.bigBlind;
+}
+
+/**
+ * A sum as the player sees sums: chips, or big blinds to a tenth, a half up, with a comma — 48 BB, 47,5 BB; less than a
+ * tenth is "<0,1 BB", never 0 BB. The spaces do not break, as in chips.
+ */
+export function amount(value: number, bigBlind: number, units: Units): string {
+  if (units === 'chips' || !(bigBlind > 0)) return chips(value);
+  const tenths = Math.round((Math.abs(value) * 10) / bigBlind);
+  if (tenths === 0 && value !== 0) return '<0,1\u00a0BB';
+  const whole = chips(Math.floor(tenths / 10));
+  const sign = value < 0 && tenths > 0 ? '−' : '';
+  return `${sign}${whole}${tenths % 10 === 0 ? '' : `,${tenths % 10}`}\u00a0BB`;
+}
+
+/** The hint over a sum in big blinds: the chips, "950 фишек", "1 фишка", "22 фишки". */
+export function chipsTitle(value: number): string {
+  const n = Math.abs(Math.round(value));
+  const last = n % 10;
+  const word = n % 100 >= 11 && n % 100 <= 14 ? 'фишек' : last === 1 ? 'фишка' : last >= 2 && last <= 4 ? 'фишки' : 'фишек';
+  return `${chips(value)} ${word}`;
+}
+
 /** The game on the felt now and the one after it, for the header. */
 export interface HeaderTitle {
   /** All of it in words, for screen readers and the old tests: "Texas · 1/2", "5-2 · Bomb Pot 30". */
@@ -1404,9 +1433,11 @@ export interface Prefs {
   face: 'classic' | 'jumbo';
   sound: SoundMode;
   rit: RitPref;
+  /** Sums on the table in chips or in big blinds (stage D7). */
+  units: Units;
 }
 
-export const DEFAULT_PREFS: Prefs = { felt: 'emerald', deck: 'two', face: 'classic', sound: 'all', rit: 'ask' };
+export const DEFAULT_PREFS: Prefs = { felt: 'emerald', deck: 'two', face: 'classic', sound: 'all', rit: 'ask', units: 'chips' };
 export const prefsKey = 'bph:prefs';
 
 /**
@@ -1429,6 +1460,8 @@ export function parsePrefs(text: string | null): Prefs {
       face: value.face === 'jumbo' && value.v === PREFS_VERSION ? 'jumbo' : 'classic',
       sound: value.sound === 'quiet' || value.sound === 'important' || value.sound === 'off' ? value.sound : 'all',
       rit: value.rit === 'always' || value.rit === 'never' ? value.rit : 'ask',
+
+      units: value.units === 'bb' ? 'bb' : 'chips',
     };
   } catch {
     return { ...DEFAULT_PREFS };
