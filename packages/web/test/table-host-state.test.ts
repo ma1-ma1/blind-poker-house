@@ -127,7 +127,7 @@ describe('the host', () => {
 
   it('what a change waits for, and the errors in words', () => {
     expect(statusLine(view({ hand: hand({ toAct: 2, legal: null }), configNext: { bigBlind: 10 } }))).toBe('Ходит Дэн');
-    for (const code of ['bad-config', 'already-bought', 'cannot-afford', 'not-seated', 'in-hand', 'already-asked', 'not-owner']) {
+    for (const code of ['bad-config', 'already-bought', 'cannot-afford', 'not-seated', 'in-hand', 'already-asked', 'not-owner', 'table-full', 'too-many']) {
       expect(errorText(code)).not.toBe(errorText('no-such-code'));
     }
   });

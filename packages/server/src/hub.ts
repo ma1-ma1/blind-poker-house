@@ -86,6 +86,15 @@ const MAX_TIMER_MS = 2 ** 31 - 1;
 export const REACTIONS = ['👍', '👏', '😂', '😮', '😢', '🔥'];
 const REACTION_GAP_MS = 1000;
 export const LOCK_MS = 5 * 60_000;
+/**
+ * Nicks at a table, seated or not (decided by Claude 17.12.2026, the list "for a chat on Opus", point 1): every nick is
+ * a slow pin hash and a line in every view, and a table has nine seats.
+ */
+export const MAX_NICKS = 30;
+/** Slow pin hashes a minute at one table, new nicks and known ones alike: a flood of joins cannot hold the server. */
+export const JOIN_HASHES_PER_MINUTE = 30;
+/** A player's log is read anew at most once in this long; the journal is played whole for it. */
+export const LOG_GAP_MS = 1000;
 
 /** The part of a socket the hub needs. */
 export interface Peer {
@@ -136,6 +145,12 @@ class TableRunner {
   private equity: { handNo: number; text: string } | null = null;
   private timer: NodeJS.Timeout | null = null;
   private hostTimer: NodeJS.Timeout | null = null;
+  /** New nicks whose pins are being hashed: they count against the limit of nicks already. */
+  joining = 0;
+  /** When the slow pin hashes of the last minute began. */
+  hashes: number[] = [];
+  /** The last reading of each player's log, and the table's step it was read at. */
+  readonly logs = new Map<string, { seq: number; at: number; entries: LogEntry[] }>();
 
   constructor(
     private readonly hub: TableHub,
@@ -334,9 +349,30 @@ export class TableHub {
     return null;
   }
 
-  /** The table log as this player may see it now. */
+  /**
+   * The table log as this player may see it now. Read anew only when the table moved on, and not more often than once
+   * in LOG_GAP_MS: a request sooner gets the last reading (a log comes on request, and is a moment old anyway).
+   */
   logFor(tableId: string, playerId: string): LogEntry[] {
-    return this.runners.has(tableId) ? tableLog(this.store.events(tableId), playerId) : [];
+    const runner = this.runners.get(tableId);
+    if (runner === undefined) return [];
+    const last = runner.logs.get(playerId);
+    const now = this.now();
+    if (last !== undefined && (last.seq === runner.state.seq || now - last.at < LOG_GAP_MS)) return last.entries;
+    const entries = tableLog(this.store.events(tableId), playerId);
+    runner.logs.set(playerId, { seq: runner.state.seq, at: now, entries });
+    return entries;
+  }
+
+  /** One more slow pin hash at this table, or a refusal when the minute has had its share. */
+  private countHash(runner: TableRunner): void {
+    const now = this.now();
+    runner.hashes = runner.hashes.filter((at) => now - at < 60_000);
+    const oldest = runner.hashes[0];
+    if (runner.hashes.length >= JOIN_HASHES_PER_MINUTE && oldest !== undefined) {
+      throw new HubError(429, 'too-many', 'слишком много попыток входа за минуту', { retryAfterSeconds: Math.ceil((oldest + 60_000 - now) / 1000) });
+    }
+    runner.hashes.push(now);
   }
 
   info(tableId: string): Record<string, unknown> | undefined {
@@ -406,6 +442,10 @@ export class TableHub {
     }
 
     const known = this.store.byNick(tableId, nickKey(nick));
+    if (known === undefined && runner.state.players.length + runner.joining >= MAX_NICKS) {
+      throw new HubError(409, 'table-full', `за столом уже ${MAX_NICKS} ников`);
+    }
+    this.countHash(runner);
     if (known !== undefined) {
       if (known.pinHash === '') {
         // The host reset the pin: this one is the new pin.
@@ -446,9 +486,17 @@ export class TableHub {
       return { playerId: known.playerId, token };
     }
 
-    const { salt, pinHash } = await hashPin(pin);
+    runner.joining += 1;
+    let hashed: { salt: string; pinHash: string };
+    try {
+      hashed = await hashPin(pin);
+    } finally {
+      runner.joining -= 1;
+    }
+    const { salt, pinHash } = hashed;
     const playerId = randomId(this.random, 12);
     const token = this.random(32).toString('base64url');
+    if (runner.state.players.length >= MAX_NICKS) throw new HubError(409, 'table-full', `за столом уже ${MAX_NICKS} ников`);
     // The pin hash took a while: the nick could have been taken since. The table decides.
     const result = runner.handle({ type: 'join', playerId, nick }, () =>
       this.store.addCredentials({ tableId, playerId, nickKey: nickKey(nick), salt, pinHash, tokenHash: sha256(token) }),
