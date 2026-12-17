@@ -2,7 +2,9 @@
  * The server's SQLite database: the journal of every table, and the players'
  * credentials kept apart from it. The journal holds the table's secrets (the
  * server secret of every attempt) and never leaves the server; credentials
- * hold only a slow salted hash of each pin and a hash of the session token.
+ * hold only a slow salted hash of each pin and a hash of the session token,
+ * and the count of wrong pins under each nick, so that a restart does not
+ * give a guesser five more tries.
  */
 
 import { mkdirSync } from 'node:fs';
@@ -19,6 +21,11 @@ export interface Credentials {
   pinHash: string;
   /** SHA-256 of the current session token; one device at a time. */
   tokenHash: string;
+}
+
+export interface PinFailure {
+  count: number;
+  lockedUntil: number;
 }
 
 interface CredentialsRow {
@@ -64,6 +71,13 @@ export class Store {
         token_hash TEXT NOT NULL,
         PRIMARY KEY (table_id, player_id),
         UNIQUE (table_id, nick_key)
+      );
+      CREATE TABLE IF NOT EXISTS pin_failures (
+        table_id TEXT NOT NULL,
+        nick_key TEXT NOT NULL,
+        count INTEGER NOT NULL,
+        locked_until INTEGER NOT NULL,
+        PRIMARY KEY (table_id, nick_key)
       );
     `);
   }
@@ -120,6 +134,24 @@ export class Store {
 
   setPin(tableId: string, playerId: string, salt: string, pinHash: string): void {
     this.db.prepare('UPDATE credentials SET salt = ?, pin_hash = ? WHERE table_id = ? AND player_id = ?').run(salt, pinHash, tableId, playerId);
+  }
+
+  /** Wrong pins in a row under a nick, and until when it is locked (0: not locked). Kept over a restart. */
+  failure(tableId: string, nickKey: string): PinFailure | undefined {
+    const row = this.db.prepare('SELECT count, locked_until FROM pin_failures WHERE table_id = ? AND nick_key = ?').get(tableId, nickKey) as
+      | { count: number; locked_until: number }
+      | undefined;
+    return row === undefined ? undefined : { count: row.count, lockedUntil: row.locked_until };
+  }
+
+  setFailure(tableId: string, nickKey: string, failure: PinFailure): void {
+    this.db
+      .prepare('INSERT INTO pin_failures (table_id, nick_key, count, locked_until) VALUES (?, ?, ?, ?) ON CONFLICT (table_id, nick_key) DO UPDATE SET count = excluded.count, locked_until = excluded.locked_until')
+      .run(tableId, nickKey, failure.count, failure.lockedUntil);
+  }
+
+  clearFailure(tableId: string, nickKey: string): void {
+    this.db.prepare('DELETE FROM pin_failures WHERE table_id = ? AND nick_key = ?').run(tableId, nickKey);
   }
 
   close(): void {

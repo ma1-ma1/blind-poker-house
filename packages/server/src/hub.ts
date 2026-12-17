@@ -295,7 +295,6 @@ export class TableHub {
   readonly timing: Timing;
   private readonly ownerHash: Buffer | null;
   private readonly runners = new Map<string, TableRunner>();
-  private readonly failures = new Map<string, { count: number; lockedUntil: number }>();
   private readonly reacted = new Map<string, number>();
 
   constructor(options: HubOptions) {
@@ -433,8 +432,9 @@ export class TableHub {
     const pin = body.pin;
     if (typeof pin !== 'string' || !PIN_PATTERN.test(pin)) throw new HubError(400, 'bad-pin', 'пин-код — от 4 до 12 цифр');
 
-    const lockKey = `${tableId}:${nickKey(nick)}`;
-    const failure = this.failures.get(lockKey);
+    // Wrong pins are counted in the database: a restart of the server does not start them again.
+    const lockKey = nickKey(nick);
+    const failure = this.store.failure(tableId, lockKey);
     if (failure !== undefined && failure.lockedUntil > this.now()) {
       throw new HubError(429, 'locked', 'вход под этим ником временно закрыт', {
         retryAfterSeconds: Math.ceil((failure.lockedUntil - this.now()) / 1000),
@@ -459,7 +459,7 @@ export class TableHub {
         const count = expired ? 1 : (failure?.count ?? 0) + 1;
         const lockedUntil = count >= PIN_TRIES ? this.now() + LOCK_MS : 0;
         const mine = { count, lockedUntil };
-        this.failures.set(lockKey, mine);
+        this.store.setFailure(tableId, lockKey, mine);
         if (!(await checkPin(pin, known.salt, known.pinHash))) {
           if (lockedUntil > 0) {
             runner.notify(
@@ -470,10 +470,11 @@ export class TableHub {
           }
           throw new HubError(401, 'wrong-pin', 'неверный пин-код');
         }
-        // The right pin clears the count it was itself counted in, and no later one.
-        if (this.failures.get(lockKey) === mine) this.failures.delete(lockKey);
+        // The right pin clears the count it was itself counted in, and no later one (a later try counted one more).
+        const now = this.store.failure(tableId, lockKey);
+        if (now !== undefined && now.count === mine.count && now.lockedUntil === mine.lockedUntil) this.store.clearFailure(tableId, lockKey);
       }
-      if (known.pinHash === '') this.failures.delete(lockKey);
+      if (known.pinHash === '') this.store.clearFailure(tableId, lockKey);
       const token = this.random(32).toString('base64url');
       this.store.setToken(tableId, known.playerId, sha256(token));
       // One device at a time: the old one is let go.
