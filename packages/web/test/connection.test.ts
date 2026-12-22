@@ -6,7 +6,7 @@
 import { createHash } from 'node:crypto';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { TableConnection, type ClientState } from '../src/table/connection.js';
-import { keysKey, ownKeysCheck } from '../src/table/state.js';
+import { keysKey, ownKeysCheck, shownKey } from '../src/table/state.js';
 import type { KeyRing } from '../src/table/protocol.js';
 import type { AttemptView, HandView, TableView } from '../src/table/types.js';
 
@@ -188,6 +188,33 @@ describe('the page plays its side of the fairness protocol', () => {
     calm.fileChecked({ hands: 0, wrong: [{ handNo: 7, parts: ['own'] }], unseen: [] });
     expect(states.at(-1)?.marks).toEqual({ 7: 'altered' });
     calm.stop();
+  });
+
+  it('keeps a hand shown under a number it has no key for, beside the keys, over a reload; not in the file, its shield is red', async () => {
+    const states: ClientState[] = [];
+    const seats = [{ seat: 3, playerId: 'me', cards: ['As', 'Kd'] }, { seat: 5, playerId: 'bob', cards: null }] as HandView['seats'];
+    const shown = (boards: string[][], cards = seats) => view(null, { handNo: 1007, commitments: {}, seats: cards, boards, history: [], bombPot: null });
+    const first = new TableConnection('t1', { token: 'token' } as never, (state) => states.push(state));
+    first.start();
+    (FakeSocket.last as FakeSocket).view(shown([]));
+    first.stop();
+    const again = new TableConnection('t1', { token: 'token' } as never, (state) => states.push(state));
+    again.start();
+    const socket = FakeSocket.last as FakeSocket;
+    // My cards may be gone from the screen by now: it is the same hand, and what was seen of it is still held.
+    socket.view(shown([['2h', '9s', 'Tc']], seats.map((seat) => ({ ...seat, cards: null }))));
+    const kept = { [`1007:${SERVER}`]: { handNo: 1007, seat: 3, seen: { from: SERVER, cards: { 3: ['As', 'Kd'] }, own: true, boards: [['2h', '9s', 'Tc']], bomb: false } } };
+    expect(again.shownHands()).toEqual(kept);
+    expect(JSON.parse(stored.get(shownKey('t1')) ?? '')).toEqual(kept);
+    // The keys are left alone: nothing there is a key.
+    expect(ring()).toEqual({});
+    expect(states.at(-1)).toMatchObject({ marks: { 1007: 'missing' }, wrong: {} });
+    // A card changed on the screen is red at once, with no key too.
+    socket.view(shown([['2h', '9d', 'Tc']]));
+    expect(states.at(-1)).toMatchObject({ marks: { 1007: 'altered' }, wrong: { 1007: 'Раздача 1007: по ходу раздачи на экране стало другим: борд' } });
+    again.fileChecked({ hands: 0, wrong: [{ handNo: 1007, parts: ['hand'] }], unseen: [] });
+    expect(states.at(-1)).toMatchObject({ marks: { 1007: 'altered' }, wrong: { 1007: 'Раздача 1007: на экране была раздача, которой в файле нет' } });
+    again.stop();
   });
 
   it('does not reveal into a set without its own commitment, and a reload keeps the keys', async () => {

@@ -1570,6 +1570,8 @@ export interface Session {
 
 export const sessionKey = (tableId: string): string => `bph:session:${tableId}`;
 export const keysKey = (tableId: string): string => `bph:keys:${tableId}`;
+/** The hands shown under numbers this device has no key for (seen.ts): beside the keys, not among them. */
+export const shownKey = (tableId: string): string => `bph:shown:${tableId}`;
 
 export function parseSession(text: string | null): Session | null {
   if (text === null) return null;

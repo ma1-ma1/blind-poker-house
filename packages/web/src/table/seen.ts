@@ -7,6 +7,10 @@
  * my cards as dealt, any cards turned up, the boards, the second run and the rabbit by position, and whether the hand
  * was a bomb pot. At the end every card seen must be the card of the file at the same place.
  *
+ * A hand shown under a number this device has no key for is kept too, by itself (ShownHand): a changed server could
+ * otherwise show its hands under numbers of their own, and nothing would be held to the file. An honest one is there
+ * when the device signed in in the middle of a hand; it is in the file like any other.
+ *
  * Two things need no file and are wrong at once: a card that became another one between two views, and a straddle that
  * is not the one announced with the attempt, before the keys.
  *
@@ -16,8 +20,8 @@
 import type { KeyEntry, KeyRing } from './protocol.js';
 import type { HandView, TableView } from './types.js';
 
-/** What of a hand was not as it should be; `seat-N`: the cards of seat N. */
-export type SeenPart = 'own' | 'board' | `seat-${number}` | 'second-run' | 'rabbit' | 'bomb' | 'straddle' | 'commitment';
+/** What of a hand was not as it should be; `seat-N`: the cards of seat N; `hand`: the file has no such hand at all. */
+export type SeenPart = 'own' | 'board' | `seat-${number}` | 'second-run' | 'rabbit' | 'bomb' | 'straddle' | 'commitment' | 'hand';
 
 /** What the views of one hand showed, as far as they went: a device that was away saw less. */
 export interface HandSeen {
@@ -38,6 +42,17 @@ export interface HandSeen {
   /** Wrong already on the screen, without the file. */
   wrong?: SeenPart[];
 }
+
+/** A hand shown with cards of mine under a number none of my keys has. */
+export interface ShownHand {
+  handNo: number;
+  /** My seat in it. */
+  seat: number;
+  seen: HandSeen;
+}
+
+/** Those hands by number and server commitment, as they were shown. */
+export type ShownHands = Record<string, ShownHand>;
 
 /**
  * The cards of one seat in two views. A hand is turned up card by card, or all but the thrown card, or whole: one of
@@ -71,26 +86,20 @@ function entryFor(hand: HandView, keys: Readonly<KeyRing>): [string, KeyEntry] |
   return last;
 }
 
-/** My entry with what this view shows of the hand added to it; null when there is nothing new, or no key of mine for the hand. */
-export function seenEntry(view: TableView, keys: Readonly<KeyRing>): { id: string; entry: KeyEntry } | null {
-  const hand = view.hand;
-  const found = hand === null ? null : entryFor(hand, keys);
-  // An entry an older page made does not say what was announced: nothing is added to it.
-  if (hand === null || found === null || found[1].straddle === undefined) return null;
-  const [id, entry] = found;
-  const before = entry.seen;
+/** What was seen of a hand with this view of it added, and what is wrong already between the two. */
+function addView(view: TableView, hand: HandView, seat: number, before: HandSeen | undefined): { seen: HandSeen; wrong: Set<SeenPart> } {
   const wrong = new Set<SeenPart>(before?.wrong ?? []);
   const seen: HandSeen = { from: before?.from ?? hand.serverCommitment, cards: { ...before?.cards }, boards: [...(before?.boards ?? [])] };
   if (seen.from !== hand.serverCommitment) wrong.add('commitment');
 
   if (before?.own === true) seen.own = true;
-  for (const seat of hand.seats) {
-    if (seat.cards == null || seat.cards.length === 0) continue;
-    const mine = seat.seat === entry.seat;
-    const joined = joinCards(seen.cards[String(seat.seat)], seat.cards);
-    if (joined === null) wrong.add(mine ? 'own' : `seat-${seat.seat}`);
-    else seen.cards[String(seat.seat)] = joined;
-    if (mine && view.you !== null && seat.playerId === view.you.playerId) seen.own = true;
+  for (const one of hand.seats) {
+    if (one.cards == null || one.cards.length === 0) continue;
+    const mine = one.seat === seat;
+    const joined = joinCards(seen.cards[String(one.seat)], one.cards);
+    if (joined === null) wrong.add(mine ? 'own' : `seat-${one.seat}`);
+    else seen.cards[String(one.seat)] = joined;
+    if (mine && view.you !== null && one.playerId === view.you.playerId) seen.own = true;
   }
 
   (hand.boards ?? []).forEach((board, b) => {
@@ -113,24 +122,56 @@ export function seenEntry(view: TableView, keys: Readonly<KeyRing>): { id: strin
   if (before?.bomb !== undefined && bomb !== undefined && before.bomb !== bomb) wrong.add('bomb');
   const played = before?.bomb ?? bomb;
   if (played !== undefined) seen.bomb = played;
+  return { seen, wrong };
+}
 
+const same = (a: unknown, b: unknown): boolean => JSON.stringify(a) === JSON.stringify(b);
+
+/** My entry with what this view shows of the hand added to it; null when there is nothing new, or no key of mine for the hand. */
+export function seenEntry(view: TableView, keys: Readonly<KeyRing>): { id: string; entry: KeyEntry } | null {
+  const hand = view.hand;
+  const found = hand === null ? null : entryFor(hand, keys);
+  // An entry an older page made does not say what was announced: nothing is added to it.
+  if (hand === null || found === null || found[1].straddle === undefined) return null;
+  const [id, entry] = found;
+  const { seen, wrong } = addView(view, hand, entry.seat, entry.seen);
   // The straddle was announced with the attempt this hand was dealt from; a bomb pot has none.
   if (entry.serverCommitment === hand.serverCommitment && hand.history !== undefined) {
     const straddle = hand.history.find((one) => one.type === 'straddle')?.seat ?? null;
-    if (straddle !== (played === true ? null : entry.straddle)) wrong.add('straddle');
+    if (straddle !== (seen.bomb === true ? null : entry.straddle)) wrong.add('straddle');
   }
-
   if (wrong.size > 0) seen.wrong = inOrder(wrong);
-  return JSON.stringify(seen) === JSON.stringify(before) ? null : { id, entry: { ...entry, seen } };
+  return same(seen, entry.seen) ? null : { id, entry: { ...entry, seen } };
 }
+
+/**
+ * A hand with cards of mine and no key of mine under its number, with what this view shows of it added; null when it
+ * is not one, or there is nothing new. Mine are the cards at my seat, as the screen draws them, or dealt to me.
+ */
+export function seenKeyless(view: TableView, keys: Readonly<KeyRing>, shown: Readonly<ShownHands>): { id: string; hand: ShownHand } | null {
+  const { hand, you } = view;
+  if (hand === null || you === null || entryFor(hand, keys) !== null) return null;
+  const mine = hand.seats.find((one) => one.cards != null && one.cards.length > 0 && (one.seat === you.seat || one.playerId === you.playerId));
+  const id = shownId(hand);
+  const before = shown[id];
+  if (mine === undefined && before === undefined) return null;
+  const seat = before?.seat ?? (mine as { seat: number }).seat;
+  const { seen, wrong } = addView(view, hand, seat, before?.seen);
+  if (wrong.size > 0) seen.wrong = inOrder(wrong);
+  return same(seen, before?.seen) ? null : { id, hand: { handNo: hand.handNo, seat, seen } };
+}
+const shownId = (hand: HandView): string => `${hand.handNo}:${hand.serverCommitment}`;
 
 /** What is wrong already with the hand on the table, in words; null when nothing is. */
-export function handWrong(view: TableView, keys: Readonly<KeyRing>): string | null {
-  const parts = view.hand === null ? undefined : entryFor(view.hand, keys)?.[1].seen?.wrong;
-  return view.hand === null || parts === undefined ? null : seenNow(view.hand.handNo, parts);
+export function handWrong(view: TableView, keys: Readonly<KeyRing>, shown: Readonly<ShownHands> = {}): string | null {
+  const hand = view.hand;
+  if (hand === null) return null;
+  const entry = entryFor(hand, keys)?.[1];
+  const seen = entry === undefined ? shown[shownId(hand)]?.seen : entry.seen;
+  return seenNow(hand.handNo, seen?.wrong ?? []);
 }
 
-const ORDER = ['own', 'board', 'seat', 'second-run', 'rabbit', 'bomb', 'straddle', 'commitment'];
+const ORDER = ['own', 'board', 'seat', 'second-run', 'rabbit', 'bomb', 'straddle', 'commitment', 'hand'];
 const placeOf = (part: SeenPart): number => (part.startsWith('seat-') ? ORDER.indexOf('seat') + Number(part.slice(5)) / 1000 : ORDER.indexOf(part));
 const inOrder = (parts: Iterable<SeenPart>): SeenPart[] => [...parts].sort((a, b) => placeOf(a) - placeOf(b));
 
@@ -150,11 +191,39 @@ const list = (value: unknown): unknown[] => (Array.isArray(value) ? value : []);
 /** Cards out before a second run from this street: the file has only its new cards. */
 const SHARED: Record<string, number> = { preflop: 0, flop: 3, turn: 4 };
 
+/** Every card seen of a hand against the same hand of the file: what is not the file's at the same place. */
+function against(hand: Json, seen: HandSeen, mySeat: number): SeenPart[] {
+  const wrong: SeenPart[] = [];
+  for (const [seat, cards] of Object.entries(seen.cards)) {
+    const dealt = list(isObject(hand.hole) ? hand.hole[seat] : undefined);
+    const mine = Number(seat) === mySeat;
+    if (!cards.every((card) => dealt.includes(card)) || (mine && seen.own === true && cards.length !== dealt.length)) wrong.push(mine ? 'own' : `seat-${Number(seat)}`);
+  }
+  const boards = list(hand.boards);
+  if (seen.boards.some((board, b) => board.some((card, k) => list(boards[b])[k] !== card))) wrong.push('board');
+  if (seen.secondRun !== undefined) {
+    const run = isObject(hand.secondRun) ? hand.secondRun : {};
+    const whole = [...list(boards[0]).slice(0, SHARED[String(run.from)] ?? 0), ...list(run.cards)];
+    if (seen.secondRun.some((card, k) => whole[k] !== card)) wrong.push('second-run');
+  }
+  const rabbit = list(hand.rabbit);
+  if (seen.rabbit?.some((cards, b) => cards.some((card, k) => list(rabbit[b])[k] !== card)) === true) wrong.push('rabbit');
+  // A bomb pot by the draw was one on the screen.
+  if (seen.bomb === false && drawn(hand)) wrong.push('bomb');
+  return wrong;
+}
+const drawn = (hand: Json): boolean => isObject(hand.bomb) && hand.bomb.played === true;
+
 /** Everything this device was shown against the published file: a card seen must be the file's card at the same place. */
-export function seenCheck(file: unknown, ring: Readonly<KeyRing>): SeenCheck {
+export function seenCheck(file: unknown, ring: Readonly<KeyRing>, shown: Readonly<ShownHands> = {}): SeenCheck {
   const hands = new Map<number, Json>();
   for (const hand of list(isObject(file) ? file.hands : undefined)) if (isObject(hand)) hands.set(Number(hand.handNo), hand);
   const found = new Map<number, Set<SeenPart>>();
+  const partsOf = (handNo: number): Set<SeenPart> => {
+    const parts = found.get(handNo) ?? new Set<SeenPart>();
+    found.set(handNo, parts);
+    return parts;
+  };
   const unseen = new Set<number>();
   for (const entry of Object.values(ring)) {
     const hand = hands.get(entry.handNo);
@@ -165,29 +234,18 @@ export function seenCheck(file: unknown, ring: Readonly<KeyRing>): SeenCheck {
       if (entry.revealed === true && hand.serverCommitment === entry.serverCommitment) unseen.add(entry.handNo);
       continue;
     }
-    const wrong = found.get(entry.handNo) ?? new Set<SeenPart>();
-    found.set(entry.handNo, wrong);
-    for (const part of seen.wrong ?? []) wrong.add(part);
+    const wrong = partsOf(entry.handNo);
+    for (const part of [...(seen.wrong ?? []), ...against(hand, seen, entry.seat)]) wrong.add(part);
     if (hand.serverCommitment !== seen.from) wrong.add('commitment');
-
-    for (const [seat, cards] of Object.entries(seen.cards)) {
-      const dealt = list(isObject(hand.hole) ? hand.hole[seat] : undefined);
-      const mine = Number(seat) === entry.seat;
-      if (!cards.every((card) => dealt.includes(card)) || (mine && seen.own === true && cards.length !== dealt.length)) wrong.add(mine ? 'own' : `seat-${Number(seat)}`);
-    }
-    const boards = list(hand.boards);
-    if (seen.boards.some((board, b) => board.some((card, k) => list(boards[b])[k] !== card))) wrong.add('board');
-    if (seen.secondRun !== undefined) {
-      const run = isObject(hand.secondRun) ? hand.secondRun : {};
-      const whole = [...list(boards[0]).slice(0, SHARED[String(run.from)] ?? 0), ...list(run.cards)];
-      if (seen.secondRun.some((card, k) => whole[k] !== card)) wrong.add('second-run');
-    }
-    const rabbit = list(hand.rabbit);
-    if (seen.rabbit?.some((cards, b) => cards.some((card, k) => list(rabbit[b])[k] !== card)) === true) wrong.add('rabbit');
-    // A bomb pot by the draw was one on the screen; one on the screen came from the draw, unless the table's rule makes it.
-    const drawn = isObject(hand.bomb) && hand.bomb.played === true;
-    if (seen.bomb === false && drawn) wrong.add('bomb');
-    if (seen.bomb === true && !drawn && entry.serverCommitment === seen.from && entry.bombRule !== true) wrong.add('bomb');
+    // One on the screen came from the draw, unless the table's rule makes it.
+    if (seen.bomb === true && !drawn(hand) && entry.serverCommitment === seen.from && entry.bombRule !== true) wrong.add('bomb');
+  }
+  // The hands no key of mine has the number of: the file has each of them, under that number and commitment.
+  for (const { handNo, seat, seen } of Object.values(shown)) {
+    const hand = hands.get(Number(handNo));
+    const wrong = partsOf(handNo);
+    if (hand === undefined || hand.serverCommitment !== seen.from) wrong.add('hand');
+    else for (const part of [...(seen.wrong ?? []), ...against(hand, seen, seat)]) wrong.add(part);
   }
   const wrong = [...found].filter(([, parts]) => parts.size > 0).map(([handNo, parts]) => ({ handNo, parts: inOrder(parts) }));
   return {
@@ -216,7 +274,10 @@ const handsWord = (n: number): string => {
 };
 
 /** The line of a hand whose screen and file disagree. */
-export const seenLine = (handNo: number, parts: readonly SeenPart[]): string => `Раздача ${handNo}: на экране были другие карты, чем в файле (${partWords(parts)})`;
+export function seenLine(handNo: number, parts: readonly SeenPart[]): string {
+  if (parts.includes('hand')) return `Раздача ${handNo}: на экране была раздача, которой в файле нет`;
+  return `Раздача ${handNo}: на экране были другие карты, чем в файле (${partWords(parts)})`;
+}
 
 /** The same during the game, when there is no file yet; null when nothing is wrong. */
 export function seenNow(handNo: number, parts: readonly SeenPart[]): string | null {

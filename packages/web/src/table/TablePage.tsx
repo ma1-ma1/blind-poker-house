@@ -122,7 +122,7 @@ import {
   handScale,
 } from './state';
 import type { KeyRing } from './protocol';
-import { seenCheck, seenVerdict, type SeenCheck } from './seen';
+import { seenCheck, seenVerdict, type SeenCheck, type ShownHands } from './seen';
 import { playSound, unlockSound } from './sound';
 import { REACTIONS, type BombChanceGames, type ClientMessage, type LogEntryView, type TableView } from './types';
 import '@fontsource/manrope/latin-500.css';
@@ -648,7 +648,7 @@ function TableScreen({ tableId, session, onSignedOut }: { tableId: string; sessi
           )}
           {sheet === 'closed' && view.closed !== null && (
             <SheetBox title="Итог игры" kind="full" onClose={() => setSheet('none')}>
-              <ClosedPanel view={view} ownKeys={() => connection.current?.ownKeys() ?? {}} onChecked={(found) => connection.current?.fileChecked(found)} />
+              <ClosedPanel view={view} ownKeys={() => connection.current?.ownKeys() ?? {}} shownHands={() => connection.current?.shownHands() ?? {}} onChecked={(found) => connection.current?.fileChecked(found)} />
             </SheetBox>
           )}
           {typeof sheet === 'object' && view.you?.seat == null && (
@@ -3038,7 +3038,7 @@ type CheckResult =
   | { state: 'done'; ok: boolean; headline: string; lines: string[]; keys: { ok: boolean; lines: string[] }; seen: { ok: boolean; lines: string[]; notes: string[] } }
   | { state: 'failed'; text: string };
 
-function ClosedPanel({ view, ownKeys, onChecked }: { view: TableView; ownKeys: () => KeyRing; onChecked: (found: SeenCheck) => void }) {
+function ClosedPanel({ view, ownKeys, shownHands, onChecked }: { view: TableView; ownKeys: () => KeyRing; shownHands: () => ShownHands; onChecked: (found: SeenCheck) => void }) {
   const rows = tableChart(view);
   const date = new Date(view.closed?.at ?? Date.now()).toLocaleDateString('ru-RU');
   const text = summaryText(view, date);
@@ -3058,7 +3058,7 @@ function ClosedPanel({ view, ownKeys, onChecked }: { view: TableView; ownKeys: (
         const file: unknown = JSON.parse(body);
         const keys = keysVerdict(ownKeysCheck(file, ownKeys()));
         // And the cards of the file against the cards this device was shown (stage D8).
-        const found = seenCheck(file, ownKeys());
+        const found = seenCheck(file, ownKeys(), shownHands());
         if (!live) return;
         onChecked(found);
         setCheck(

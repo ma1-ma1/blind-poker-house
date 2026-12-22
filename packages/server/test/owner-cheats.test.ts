@@ -221,8 +221,8 @@ describe('a changed server shows a hand that is not the one it publishes (stage 
   const FAST = { keyWindowMs: 1000, turnMs: 60_000, pauseMs: 0, runoutStepMs: 0, rabbitMs: 0, choiceMs: 60_000, discardMs: 60_000, runItTwiceMs: 60_000, rebuyMs: 0 };
   type Changes = Record<string, unknown>;
 
-  /** A table of the players, with these settings; what the changed server sends each of them is `tamper`. */
-  async function play(seatsAt: number[], hands: number, options: { games?: string[]; settings?: Changes; tamper?: (view: TableView) => TableView; ready?: (clients: ProgramClient[]) => void }) {
+  /** A table of the players, with these settings; `tamper`: what the changed server sends all but the owner, or everyone. */
+  async function play(seatsAt: number[], hands: number, options: { games?: string[]; settings?: Changes; tamper?: (view: TableView) => TableView; everyone?: boolean; ready?: (clients: ProgramClient[]) => void }) {
     running = await startServer({ timing: FAST });
     const nicks = ['Owner', 'Bob', 'Cat', 'Dan'];
     const seat = (k: number) => ({ nick: nicks[k] as string, pin: String(k + 1).repeat(4), seat: seatsAt[k] as number, buyIn: 400 });
@@ -231,7 +231,7 @@ describe('a changed server shows a hand that is not the one it publishes (stage 
     for (const client of clients) client.behaviour = { ...client.behaviour, rebuy: 400 };
     owner.behaviour.approve = true;
     options.ready?.(clients);
-    for (const client of clients.slice(1)) client.tamper = options.tamper ?? null;
+    for (const client of options.everyone === true ? clients : clients.slice(1)) client.tamper = options.tamper ?? null;
     if (options.settings !== undefined) {
       owner.send({ type: 'set-config', changes: options.settings as never });
       const straddle = options.settings.straddle === true;
@@ -246,11 +246,12 @@ describe('a changed server shows a hand that is not the one it publishes (stage 
     return { file, clients, owner, bob };
   }
   const copyOf = (view: TableView): TableView => JSON.parse(JSON.stringify(view)) as TableView;
+  const suits: Record<string, string> = { s: 'h', h: 's', c: 'd', d: 'c' };
+  /** A copy of the view with spades for hearts and clubs for diamonds everywhere: the hands are as strong as they were. */
+  const swapped = (view: TableView): TableView =>
+    JSON.parse(JSON.stringify(view).replace(/"([2-9TJQKA])([cdhs])"/g, (_, rank: string, suit: string) => `"${rank}${suits[suit]}"`)) as TableView;
 
   it('other suits on the screen: the verifier and the keys are content, the cards seen are not', async () => {
-    const suits: Record<string, string> = { s: 'h', h: 's', c: 'd', d: 'c' };
-    const swapped = (view: TableView): TableView =>
-      JSON.parse(JSON.stringify(view).replace(/"([2-9TJQKA])([cdhs])"/g, (_, rank: string, suit: string) => `"${rank}${suits[suit]}"`)) as TableView;
     const { file, owner, bob } = await play([1, 2], 8, { tamper: swapped });
     // What the finding was: the file against itself, and the keys against the file, say that all is well.
     expect(keysVerdict(ownKeysCheck(file, bob.keys)).ok).toBe(true);
@@ -265,6 +266,68 @@ describe('a changed server shows a hand that is not the one it publishes (stage 
     expect(verdict.lines[0]).toMatch(/^Раздача 1: на экране были другие карты, чем в файле \(свои карты/);
     // The other player got honest views at the same table.
     expect(seenVerdict(seenCheck(file, owner.keys))).toEqual({ ok: true, lines: [expect.stringMatching(/^Карты, которые вы видели, — те же, что в файле: \d+ раздач/)], notes: [] });
+  }, 60_000);
+
+  it('other suits under hand numbers no key was made for: hands the file does not have, for both players', async () => {
+    // A thousand off; and one off, with the hand taken away while the next one's keys are exchanged, so that it never
+    // stands beside a key of its number.
+    for (const [shift, hide] of [[1000, false], [1, true], [1, false]] as const) {
+      const tamper = (view: TableView): TableView => {
+        const changed = swapped(view);
+        if (changed.hand !== null) changed.hand.handNo += shift;
+        if (hide && changed.attempt !== null) changed.hand = null;
+        return changed;
+      };
+      const { file, clients } = await play([1, 2], 6, { tamper, everyone: true });
+      const last = file.hands.length;
+      for (const client of clients) {
+        // The keys and the file are in order, and by the keys alone the device never saw a hand of the file.
+        expect(keysVerdict(ownKeysCheck(file, client.keys)).ok).toBe(true);
+        const found = seenCheck(file, client.keys, client.shown);
+        const verdict = seenVerdict(found);
+        expect(verdict.ok).toBe(false);
+        expect(found.hands).toBe(0);
+        // Every hand on the screen is there, the last one too.
+        expect(found.wrong.map(({ handNo }) => handNo)).toEqual(file.hands.map(({ handNo }) => handNo + shift));
+        expect(verdict.lines.at(-1)).toBe(`Раздача ${last + shift}: на экране была раздача, которой в файле нет`);
+        if (shift === 1000 || hide) expect(verdict.lines.every((line) => line.endsWith('на экране была раздача, которой в файле нет'))).toBe(true);
+      }
+      await running?.app.close();
+      running = undefined;
+    }
+  }, 60_000);
+
+  it('an honest table, a device with no key: signed in in the middle of a hand, or never in time with one — nothing is red', async () => {
+    running = await startServer({ timing: { ...FAST, keyWindowMs: 300 } });
+    const seat = (nick: string, k: number) => ({ nick, pin: String(k).repeat(4), seat: k, buyIn: 400 });
+    const { tableId, clients } = await openTable(running.base, seat('Owner', 1), [seat('Bob', 2), seat('Cat', 3)], { buyIn: 400 }, false);
+    const [owner, bob, cat] = clients as [ProgramClient, ProgramClient, ProgramClient];
+    // Cat's commitments never leave: she is dealt in without a key.
+    cat.behaviour.commit = false;
+    for (const client of clients) client.behaviour.stopAt = (view) => view.hand?.handNo === 3 && view.hand.history.length >= 3;
+    owner.send({ type: 'start' });
+    await owner.waitFor((view) => view.hand?.handNo === 3 && view.hand.history.length >= 3, 'the third hand', 30_000);
+    // Bob signs in on another device: the first one is let go, the second has his cards of this hand and no key of it.
+    const phone = new ProgramClient(running.base, tableId, 'Bob', '2222', 9);
+    await phone.join();
+    await phone.connect();
+    await phone.waitFor((view) => view.hand?.handNo === 3 && view.hand.phase !== 'complete', 'the hand in play');
+    for (const client of [owner, cat, phone]) client.behaviour.stopAt = undefined;
+    for (const client of [owner, cat]) client.poke();
+    await owner.waitFor((view) => view.handsPlayed >= 7 && view.hand?.phase === 'complete', 'seven hands', 30_000);
+    owner.send({ type: 'close-table' });
+    for (const client of [owner, cat, phone]) await client.waitFor((view) => view.closed !== null, 'the table closed', 30_000);
+    const file = (await (await fetch(`${running.base}/api/tables/${tableId}/reveal`)).json()) as { hands: Published[] };
+    expect(phone.shown[`3:${file.hands[2]?.serverCommitment}`]?.seen.own).toBe(true);
+    expect(Object.keys(cat.shown)).toHaveLength(file.hands.length);
+    expect(cat.keys).toEqual({});
+    for (const client of [owner, bob, cat, phone]) {
+      const found = seenCheck(file, client.keys, client.shown);
+      expect(found.wrong).toEqual([]);
+      expect(found.hands).toBeGreaterThanOrEqual(client === bob ? 2 : client === phone ? 4 : 7);
+      expect(seenVerdict(found).ok).toBe(true);
+      expect(keysVerdict(ownKeysCheck(file, client.keys)).ok).toBe(true);
+    }
   }, 60_000);
 
   it('a card changed in the middle of a hand is red at once', async () => {
@@ -346,7 +409,7 @@ describe('a changed server shows a hand that is not the one it publishes (stage 
       },
     });
     for (const client of clients) {
-      const found = seenCheck(file, client.keys);
+      const found = seenCheck(file, client.keys, client.shown);
       expect(found.wrong).toEqual([]);
       expect(found.unseen).toEqual([]);
       // Every hand he was dealt in with his key.

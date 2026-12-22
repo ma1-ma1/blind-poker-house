@@ -6,7 +6,7 @@
 import { describe, expect, it } from 'vitest';
 import type { KeyEntry, KeyRing } from '../src/table/protocol.js';
 import { handKeyMark } from '../src/table/protocol.js';
-import { handWrong, seenCheck, seenEntry, seenLine, seenNow, seenVerdict, type SeenPart } from '../src/table/seen.js';
+import { handWrong, seenCheck, seenEntry, seenKeyless, seenLine, seenNow, seenVerdict, type SeenPart, type ShownHands } from '../src/table/seen.js';
 import { ownKeysCheck } from '../src/table/state.js';
 import type { HandView, SeatView, TableView } from '../src/table/types.js';
 import { hand, view } from './fixtures.js';
@@ -89,6 +89,75 @@ describe('an honest hand passes, however much of it the device saw', () => {
     // Signed in before the deal: my seat's cards were only ever another player's, shown in part.
     const only = seenEntry(bob, { '3:1': mine() }) as { id: string; entry: KeyEntry };
     expect(parts({ [only.id]: only.entry }, file())).toEqual([]);
+  });
+});
+
+describe('a hand with no key of mine under its number', () => {
+  const bobs = { 1: ANN, 4: ['7d', '7h'] };
+  /** The views of a hand, one after another, on a device with these keys. */
+  const show = (views: TableView[], ring: KeyRing = {}): ShownHands => {
+    const shown: ShownHands = {};
+    for (const one of views) {
+      const kept = seenKeyless(one, ring, shown);
+      if (kept !== null) shown[kept.id] = kept.hand;
+    }
+    return shown;
+  };
+  const on = (over: Partial<HandView>, you: string | null = 'ann') => view({ hand: hand({ seats: seats({ 1: ANN }), ...over }) }, you);
+
+  it('is kept by its number and commitment, and adds up as any other', () => {
+    const shown = show([on({}), on({ boards: [FLOP] }), on({ boards: [RIVER], seats: seats(bobs) })]);
+    expect(shown).toEqual({ [`3:${C}`]: { handNo: 3, seat: 1, seen: { from: C, cards: { '1': ANN, '4': ['7d', '7h'] }, own: true, boards: [RIVER], bomb: false } } });
+    expect(seenKeyless(on({ boards: [FLOP] }), {}, shown)).toBeNull();
+    // Under another commitment it is another hand.
+    expect(Object.keys(show([on({}), on({ serverCommitment: 'd'.repeat(64) })]))).toHaveLength(2);
+  });
+
+  it('only with cards of mine: at my seat as the screen draws them, or dealt to me; not where I have a key', () => {
+    expect(show([on({ seats: seats({}) })])).toEqual({});
+    expect(show([on({ seats: seats({ 4: ['7d', '7h'] }) })])).toEqual({});
+    expect(show([on({}, null)])).toEqual({});
+    expect(show([view({ hand: null })])).toEqual({});
+    expect(show([on({})], { '3:1': mine() })).toEqual({});
+    // An older page's key has the number too: read as before.
+    const { straddle: _none, ...older } = mine();
+    expect(show([on({})], { '3:1': older })).toEqual({});
+    // A server that says my seat's cards are somebody else's shows them to me all the same.
+    const strange = seats({ 1: ANN }).map((seat) => ({ ...seat, playerId: 'nobody' }));
+    expect(show([on({ seats: strange })])[`3:${C}`]).toMatchObject({ seat: 1, seen: { cards: { '1': ANN } } });
+    // I left my seat after the hand: the cards were dealt to me.
+    const left = view({ hand: hand({ seats: seats({ 1: ANN }) }) });
+    expect(show([{ ...left, you: { ...(left.you as NonNullable<typeof left.you>), seat: null } }])[`3:${C}`]).toMatchObject({ seat: 1, seen: { own: true } });
+  });
+
+  it('in the file under that number and commitment its cards are checked as the others\'; not there, it is a hand of no file', () => {
+    const shown = show([on({ boards: [RIVER], seats: seats(bobs) })]);
+    expect(seenCheck(file(), {}, shown)).toEqual({ hands: 1, wrong: [], unseen: [] });
+    expect(seenCheck(file({ boards: [['Kd', 'Kh', '7s', '4s', '2d']] }), {}, shown).wrong).toEqual([{ handNo: 3, parts: ['board'] }]);
+    expect(seenCheck(file({ hole: { '1': [...ANN, '9c'], '4': ['7d', '7h'] } }), {}, shown).wrong).toEqual([{ handNo: 3, parts: ['own'] }]);
+    expect(seenCheck(file({ bomb: { chance: 20, played: true } }), {}, shown).wrong).toEqual([{ handNo: 3, parts: ['bomb'] }]);
+    for (const other of [file({ serverCommitment: 'd'.repeat(64) }), file({ handNo: 4 }), { hands: [] }, null]) {
+      expect(seenCheck(other, {}, shown)).toEqual({ hands: 0, wrong: [{ handNo: 3, parts: ['hand'] }], unseen: [] });
+    }
+    expect(seenLine(3, ['hand'])).toBe('Раздача 3: на экране была раздача, которой в файле нет');
+    expect(seenLine(3, ['own', 'hand'])).toBe('Раздача 3: на экране была раздача, которой в файле нет');
+  });
+
+  it('a bomb pot in it is not held against the file: this device was not told whether the rule makes it one', () => {
+    expect(seenCheck(file(), {}, show([on({ bombPot: 6, boards: [RIVER] })])).wrong).toEqual([]);
+  });
+
+  it('the hand of my key by that number was never seen: the line says the hand shown is not in the file, once', () => {
+    const shown = show([on({ handNo: 3, serverCommitment: 'd'.repeat(64) })]);
+    expect(seenCheck(file(), { '3:1': mine() }, shown)).toEqual({ hands: 0, wrong: [{ handNo: 3, parts: ['hand'] }], unseen: [] });
+  });
+
+  it('a card that became another one is wrong at once', () => {
+    const shown = show([on({ boards: [FLOP] }), on({ boards: [['Kd', 'Ks', '7c']] })]);
+    expect(shown[`3:${C}`]?.seen.wrong).toEqual(['board']);
+    expect(handWrong(on({}), {}, shown)).toBe('Раздача 3: по ходу раздачи на экране стало другим: борд');
+    expect(handWrong(on({}), {})).toBeNull();
+    expect(seenCheck(file({ boards: [RIVER] }), {}, shown).wrong).toEqual([{ handNo: 3, parts: ['board'] }]);
   });
 });
 

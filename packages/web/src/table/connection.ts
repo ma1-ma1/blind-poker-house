@@ -6,8 +6,8 @@
  */
 
 import { commitFor, dealtEntry, handKeyMark, protocolStep, revealedEntry, type KeyEntry, type KeyMark, type KeyRing } from './protocol.js';
-import { handWrong, seenEntry, seenLine, type SeenCheck } from './seen.js';
-import { keysKey, type Session } from './state.js';
+import { handWrong, seenEntry, seenKeyless, seenLine, type SeenCheck, type ShownHands } from './seen.js';
+import { keysKey, shownKey, type Session } from './state.js';
 import type { ClientMessage, LogEntryView, ServerMessage, TableView } from './types.js';
 
 export type LinkStatus = 'connecting' | 'online' | 'offline' | 'replaced' | 'signed-out';
@@ -31,12 +31,21 @@ export interface ClientState {
   equity: { handNo: number; steps: Array<Record<string, number>> } | null;
 }
 
-function loadKeys(tableId: string): KeyRing {
+/** What this browser keeps under a name; nothing where there is none, or it cannot be read. */
+function load<T extends object>(key: string): T {
   try {
-    const text = localStorage.getItem(keysKey(tableId));
-    return text === null ? {} : (JSON.parse(text) as KeyRing);
+    const text = localStorage.getItem(key);
+    return (text === null ? {} : JSON.parse(text)) as T;
   } catch {
-    return {};
+    return {} as T;
+  }
+}
+
+function save(key: string, value: object): void {
+  try {
+    localStorage.setItem(key, JSON.stringify(value));
+  } catch {
+    // Private mode without storage: what is kept lives as long as the page.
   }
 }
 
@@ -44,6 +53,7 @@ export class TableConnection {
   state: ClientState = { link: 'connecting', view: null, receivedAt: 0, marks: {}, wrong: {}, error: null, notices: [], log: null, reactions: [], equity: null };
   private socket: WebSocket | null = null;
   private keys: KeyRing;
+  private shown: ShownHands;
   private readonly committing = new Set<string>();
   private readonly revealed = new Set<string>();
   private retry = 0;
@@ -57,7 +67,8 @@ export class TableConnection {
     private readonly session: Session,
     private readonly onChange: (state: ClientState) => void,
   ) {
-    this.keys = loadKeys(tableId);
+    this.keys = load<KeyRing>(keysKey(tableId));
+    this.shown = load<ShownHands>(shownKey(tableId));
   }
 
   start(): void {
@@ -77,6 +88,11 @@ export class TableConnection {
     return { ...this.keys };
   }
 
+  /** The hands it was shown under numbers it has no key for. */
+  shownHands(): ShownHands {
+    return { ...this.shown };
+  }
+
   /** The check of the cards seen against the file, at the end of the game: the shield of a hand that failed goes red. */
   fileChecked(check: SeenCheck): void {
     this.failed = new Map(check.wrong.map(({ handNo, parts }) => [handNo, seenLine(handNo, parts)]));
@@ -89,9 +105,9 @@ export class TableConnection {
     const handNo = view.hand?.handNo ?? 0;
     const mark = handKeyMark(view, this.keys);
     const failed = this.failed.get(handNo);
-    const line = failed ?? handWrong(view, this.keys);
+    const line = failed ?? handWrong(view, this.keys, this.shown);
     return {
-      marks: mark === null ? marks : { ...marks, [handNo]: failed !== undefined && (mark === 'included' || mark === 'missing') ? 'altered' : mark },
+      marks: mark === null ? marks : { ...marks, [handNo]: line !== null && (mark === 'included' || mark === 'missing') ? 'altered' : mark },
       wrong: line === null ? wrong : { ...wrong, [handNo]: line },
     };
   }
@@ -154,6 +170,11 @@ export class TableConnection {
     // What this view shows of the hand: kept too, and wrong at once when it is not what was announced or shown before.
     const seen = seenEntry(view, this.keys);
     if (seen !== null) this.keep(seen.id, seen.entry);
+    const keyless = seenKeyless(view, this.keys, this.shown);
+    if (keyless !== null) {
+      this.shown = { ...this.shown, [keyless.id]: keyless.hand };
+      save(shownKey(this.tableId), this.shown);
+    }
     this.update({ link: 'online', view, receivedAt: performance.now(), ...this.handState(view) });
     void this.protocol(view);
   }
@@ -182,10 +203,6 @@ export class TableConnection {
 
   private keep(id: string, entry: KeyEntry): void {
     this.keys = { ...this.keys, [id]: entry };
-    try {
-      localStorage.setItem(keysKey(this.tableId), JSON.stringify(this.keys));
-    } catch {
-      // Private mode without storage: the keys live as long as the page.
-    }
+    save(keysKey(this.tableId), this.keys);
   }
 }

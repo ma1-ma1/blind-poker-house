@@ -5,7 +5,7 @@
  */
 
 import { commitFor, dealtEntry, handKeyMark, protocolStep, revealedEntry, type KeyMark, type KeyRing } from '../../web/src/table/protocol.js';
-import { seenEntry } from '../../web/src/table/seen.js';
+import { seenEntry, seenKeyless, type ShownHands } from '../../web/src/table/seen.js';
 import type { ClientMessage, PlayerAction, ServerMessage, TableView } from '../../web/src/table/types.js';
 
 export interface Behaviour {
@@ -54,6 +54,8 @@ export class ProgramClient {
   frames: string[] = [];
   view: TableView | null = null;
   keys: KeyRing = {};
+  /** Hands it was shown under numbers it has no key for. */
+  shown: ShownHands = {};
   marks = new Map<number, KeyMark>();
   errors: Array<{ code: string; message: string }> = [];
   notices: string[] = [];
@@ -179,6 +181,8 @@ export class ProgramClient {
       if (dealt !== null) this.keys[dealt.id] = dealt.entry;
       const seen = seenEntry(message.view, this.keys);
       if (seen !== null) this.keys[seen.id] = seen.entry;
+      const keyless = seenKeyless(message.view, this.keys, this.shown);
+      if (keyless !== null) this.shown[keyless.id] = keyless.hand;
       const mark = handKeyMark(message.view, this.keys);
       if (mark !== null && message.view.hand !== null) this.marks.set(message.view.hand.handNo, mark);
       void this.react(message.view);
