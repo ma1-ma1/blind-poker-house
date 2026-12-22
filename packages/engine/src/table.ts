@@ -24,7 +24,7 @@
 
 import { RUNOUT_STEP_MS, runoutSteps } from './runout.js';
 import { cardFromString, cardToString, type Card } from './cards.js';
-import { dealLayout, dealOrder, type AllInStreet } from './deal.js';
+import { dealLayout, dealOrder, fitsDeck, type AllInStreet } from './deal.js';
 import { bombDraw, commitmentOf, deriveDeck, fromHex, matchesCommitment, TABLE_ID_PATTERN } from './deck.js';
 import {
   act,
@@ -654,8 +654,10 @@ export type Due = { kind: 'start-attempt'; at: number } | { kind: 'tick'; at: nu
 
 /** The game of the next hand: kept, played in turn, chosen by the coming button, or none that fits. */
 export function planNext(state: TableState): GamePlan {
-  if (state.nextGame !== null) return { kind: 'play', ...state.nextGame };
   const seats = eligibleSeats(state);
+  // A game picked already, by the button or before a voided attempt, is dealt unless somebody came back since and the
+  // deck no longer serves everyone: then it is planned again.
+  if (state.nextGame !== null && fitsDeck(state.nextGame.game, seats.length)) return { kind: 'play', ...state.nextGame };
   return planGame(state.config.schedule, state.rotation, { button: nextButton(seats, state.button), players: seats.length });
 }
 

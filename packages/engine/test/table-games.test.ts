@@ -351,3 +351,50 @@ describe('random games of every kind', () => {
     expect(report.hands.filter((h) => !h.ok)).toEqual([]);
   }, 60_000);
 });
+
+describe('a game picked for eight is not dealt to nine (stage D8)', () => {
+  // 5-2 serves eight at most. The ninth player comes back from Away after the game was picked: nothing may deal it to
+  // nine — the deal threw, and the last player to reveal his key was put away for it.
+  const nine = (mode: 'sequence' | 'dealers-choice', list: VariantId[]): Harness => {
+    const table = seated(games(mode, list), 9);
+    table.run({ type: 'away', playerId: 'ivy' });
+    return table;
+  };
+
+  it('the button picks 5-2 while the ninth is away; he comes back: the button chooses again, from the games that fit', () => {
+    const table = nine('dealers-choice', ['omaha-5-double', 'texas', 'omaha-4-double']);
+    table.startAttempt();
+    expect(table.state.choosing?.options).toEqual(['omaha-5-double', 'texas', 'omaha-4-double']);
+    table.run({ type: 'back', playerId: 'ivy' });
+    table.run({ type: 'choose-game', playerId: idAt(table, table.state.choosing?.chooser as number), game: 'omaha-5-double' });
+    table.startAttempt();
+    expect(table.state.attempt).toBeNull();
+    expect(table.state.choosing?.options).toEqual(['texas', 'omaha-4-double']);
+    table.run({ type: 'choose-game', playerId: idAt(table, table.state.choosing?.chooser as number), game: 'texas' });
+    table.deal();
+    expect(table.state.hand?.setup.variant).toBe('texas');
+    expect(table.state.hand?.setup.players).toHaveLength(9);
+    expect(replayTable(table.events)).toEqual(table.state);
+  });
+
+  it('an attempt at 5-2 is voided and the ninth comes back: the next game that fits; with none, no hand', () => {
+    for (const [list, next] of [[['omaha-5-double', 'pineapple'], 'pineapple'], [['omaha-5-double'], null]] as Array<[VariantId[], VariantId | null]>) {
+      const table = nine('sequence', list);
+      table.startAttempt();
+      expect(table.state.attempt?.variant).toBe('omaha-5-double');
+      table.run({ type: 'back', playerId: 'ivy' });
+      table.run({ type: 'restart' });
+      expect(table.state.attempt).toBeNull();
+      if (next === null) {
+        expect(nextDue(table.state)).toBeNull();
+        expect(table.view('host').noGame).toBe(true);
+        // He goes away again: the game picked before is dealt after all.
+        table.run({ type: 'away', playerId: 'ivy' });
+      }
+      table.deal();
+      expect(table.state.hand?.setup.variant).toBe(next ?? 'omaha-5-double');
+      expect(table.state.hand?.setup.players).toHaveLength(next === null ? 8 : 9);
+      expect(replayTable(table.events)).toEqual(table.state);
+    }
+  });
+});
