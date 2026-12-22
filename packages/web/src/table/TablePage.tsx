@@ -122,6 +122,7 @@ import {
   handScale,
 } from './state';
 import type { KeyRing } from './protocol';
+import { seenCheck, seenVerdict, type SeenCheck } from './seen';
 import { playSound, unlockSound } from './sound';
 import { REACTIONS, type BombChanceGames, type ClientMessage, type LogEntryView, type TableView } from './types';
 import '@fontsource/manrope/latin-500.css';
@@ -642,12 +643,12 @@ function TableScreen({ tableId, session, onSignedOut }: { tableId: string; sessi
           )}
           {sheet === 'key' && (
             <SheetBox title="Проверка раздачи" kind="chat" onClose={() => setSheet('none')}>
-              <KeyInfo view={view} mark={mark} />
+              <KeyInfo view={view} mark={mark} wrong={state.wrong[view.hand?.handNo ?? 0] ?? null} />
             </SheetBox>
           )}
           {sheet === 'closed' && view.closed !== null && (
             <SheetBox title="Итог игры" kind="full" onClose={() => setSheet('none')}>
-              <ClosedPanel view={view} ownKeys={() => connection.current?.ownKeys() ?? {}} />
+              <ClosedPanel view={view} ownKeys={() => connection.current?.ownKeys() ?? {}} onChecked={(found) => connection.current?.fileChecked(found)} />
             </SheetBox>
           )}
           {typeof sheet === 'object' && view.you?.seat == null && (
@@ -669,6 +670,12 @@ function TableScreen({ tableId, session, onSignedOut }: { tableId: string; sessi
       {state?.error != null && (
         <p className="toast" role="alert">
           {errorText(state.error.code)}
+        </p>
+      )}
+      {/* A hand that is not as announced says so on the table while it is there, not only behind the shield (stage D8). */}
+      {state !== null && view?.hand != null && view.closed === null && sheet === 'none' && state.wrong[view.hand.handNo] !== undefined && (
+        <p className="hand-wrong" role="alert">
+          {state.wrong[view.hand.handNo]}
         </p>
       )}
       {state !== null && state.notices.length > 0 && (
@@ -764,7 +771,7 @@ function menuNote(view: TableView): string {
 // The header
 // ---------------------------------------------------------------------------
 
-const KEY_WORDS: Record<string, string> = { included: 'Ключ в колоде', missing: 'Ключ не успел', replaced: 'Не ваш ключ', changed: 'Набор изменён' };
+const KEY_WORDS: Record<string, string> = { included: 'Ключ в колоде', missing: 'Ключ не успел', replaced: 'Не ваш ключ', changed: 'Набор изменён', altered: 'Расхождение' };
 
 function Header({
   view,
@@ -2082,11 +2089,12 @@ function SheetBox({
   );
 }
 
-function KeyInfo({ view, mark }: { view: TableView; mark: string | null }) {
+function KeyInfo({ view, mark, wrong }: { view: TableView; mark: string | null; wrong: string | null }) {
   const hand = view.hand;
   return (
     <div className="key-info">
       <p className={`key-line shield-${mark ?? 'none'}`}>{keyNotice(mark as never) ?? 'В этой раздаче вашего ключа нет: вы не сидите за столом или раздача ещё не сдана.'}</p>
+      {wrong !== null && <p className="check-bad">{wrong}</p>}
       <p className="menu-note">
         Колода каждой раздачи считается из секрета сервера и ключей игроков. Сервер объявил обязательство на свой секрет до того, как пришёл хоть один ключ, а после закрытия стола все секреты
         раскрываются для проверки.
@@ -3027,10 +3035,10 @@ function LogBlock({
 
 type CheckResult =
   | { state: 'checking' }
-  | { state: 'done'; ok: boolean; headline: string; lines: string[]; keys: { ok: boolean; lines: string[] } }
+  | { state: 'done'; ok: boolean; headline: string; lines: string[]; keys: { ok: boolean; lines: string[] }; seen: { ok: boolean; lines: string[]; notes: string[] } }
   | { state: 'failed'; text: string };
 
-function ClosedPanel({ view, ownKeys }: { view: TableView; ownKeys: () => KeyRing }) {
+function ClosedPanel({ view, ownKeys, onChecked }: { view: TableView; ownKeys: () => KeyRing; onChecked: (found: SeenCheck) => void }) {
   const rows = tableChart(view);
   const date = new Date(view.closed?.at ?? Date.now()).toLocaleDateString('ru-RU');
   const text = summaryText(view, date);
@@ -3047,12 +3055,16 @@ function ClosedPanel({ view, ownKeys }: { view: TableView; ownKeys: () => KeyRin
         const { checkText } = await import('../verify/screen.js');
         const screen = await checkText(body);
         // The file against itself is the verifier's; the file against what the server announced before the keys is ours.
-        const keys = keysVerdict(ownKeysCheck(JSON.parse(body), ownKeys()));
+        const file: unknown = JSON.parse(body);
+        const keys = keysVerdict(ownKeysCheck(file, ownKeys()));
+        // And the cards of the file against the cards this device was shown (stage D8).
+        const found = seenCheck(file, ownKeys());
         if (!live) return;
+        onChecked(found);
         setCheck(
           screen.kind === 'error'
             ? { state: 'failed', text: screen.title }
-            : { state: 'done', ok: screen.ok, headline: screen.headline, lines: screen.lines, keys },
+            : { state: 'done', ok: screen.ok, headline: screen.headline, lines: screen.lines, keys, seen: seenVerdict(found) },
         );
       } catch {
         if (live) setCheck({ state: 'failed', text: 'Не удалось проверить файл раскрытия' });
@@ -3098,6 +3110,16 @@ function ClosedPanel({ view, ownKeys }: { view: TableView; ownKeys: () => KeyRin
             ))}
             {check.keys.lines.map((line) => (
               <p className={check.keys.ok ? 'menu-note' : 'check-bad'} key={line}>
+                {line}
+              </p>
+            ))}
+            {check.seen.lines.map((line) => (
+              <p className={check.seen.ok ? 'check-ok' : 'check-bad'} key={line}>
+                {line}
+              </p>
+            ))}
+            {check.seen.notes.map((line) => (
+              <p className="menu-note" key={line}>
                 {line}
               </p>
             ))}

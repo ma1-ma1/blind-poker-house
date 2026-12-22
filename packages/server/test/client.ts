@@ -5,6 +5,7 @@
  */
 
 import { commitFor, dealtEntry, handKeyMark, protocolStep, revealedEntry, type KeyMark, type KeyRing } from '../../web/src/table/protocol.js';
+import { seenEntry } from '../../web/src/table/seen.js';
 import type { ClientMessage, PlayerAction, ServerMessage, TableView } from '../../web/src/table/types.js';
 
 export interface Behaviour {
@@ -25,6 +26,8 @@ export interface Behaviour {
   rabbit?: number;
   /** Turn the straddle switch on once the table allows it (stage D5). */
   straddle?: boolean;
+  /** How often to show a part of the hand with the button, once it is over (stage D8). */
+  show?: number;
 }
 
 export function seeded(seed: number): () => number {
@@ -64,6 +67,8 @@ export class ProgramClient {
   token = '';
   playerId = '';
   behaviour: Behaviour = { commit: true, reveal: true, act: true };
+  /** A changed server (stage D8): what it sends this client in place of an honest view. The client sees only this. */
+  tamper: ((view: TableView) => TableView) | null = null;
   private socket: WebSocket | null = null;
   private committing = new Set<string>();
   private revealed = new Set<string>();
@@ -168,9 +173,12 @@ export class ProgramClient {
     if (message.type !== 'view') this.messages.push(message);
     if (message.type === 'notice') this.notices.push(message.text);
     if (message.type === 'view') {
+      if (this.tamper !== null) message.view = this.tamper(message.view);
       this.view = message.view;
       const dealt = dealtEntry(message.view, this.keys);
       if (dealt !== null) this.keys[dealt.id] = dealt.entry;
+      const seen = seenEntry(message.view, this.keys);
+      if (seen !== null) this.keys[seen.id] = seen.entry;
       const mark = handKeyMark(message.view, this.keys);
       if (mark !== null && message.view.hand !== null) this.marks.set(message.view.hand.handNo, mark);
       void this.react(message.view);
@@ -243,6 +251,17 @@ export class ProgramClient {
       if (!this.acted.has(id)) {
         this.acted.add(id);
         if (this.rand() < (this.behaviour.rabbit as number)) this.send({ type: 'rabbit' });
+      }
+    }
+    if (hand !== null && seat !== null && hand.phase === 'complete' && view.attempt === null && view.choosing === null && view.closed === null && (this.behaviour.show ?? 0) > 0) {
+      const mine = hand.seats.find((entry) => entry.seat === seat);
+      const id = `show:${hand.handNo}`;
+      if (mine?.cards != null && !(hand.result?.shown ?? []).includes(seat) && !this.acted.has(id)) {
+        this.acted.add(id);
+        const kept = mine.cards.filter((card) => card !== mine.thrown);
+        // One card now, sometimes another after it: what the table sees of a hand grows.
+        if (this.rand() < (this.behaviour.show as number)) this.send({ type: 'show-cards', cards: [kept[0] as string] });
+        if (this.rand() < (this.behaviour.show as number) / 2) this.send({ type: 'show-cards', cards: [kept.at(-1) as string] });
       }
     }
     if (this.behaviour.straddle === true && view.config.straddle === true && view.you?.seat != null && view.you.straddle !== true && view.closed === null) {

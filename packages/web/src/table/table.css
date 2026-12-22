@@ -533,7 +533,8 @@ html.table-page body {
 }
 
 .shield-replaced,
-.shield-changed {
+.shield-changed,
+.shield-altered {
   color: var(--red-text);
 }
 
@@ -2549,6 +2550,24 @@ html.table-page body {
   font-weight: 700;
 }
 
+/* What was wrong with the hand on the table: over the far edge of the felt, and nothing under it stops working. */
+.hand-wrong {
+  position: absolute;
+  z-index: 30;
+  top: 60px;
+  left: 12px;
+  right: 12px;
+  margin: 0;
+  padding: 8px 12px;
+  border: 1px solid var(--red-text);
+  border-radius: 12px;
+  background: #24262c;
+  color: var(--red-text);
+  font-size: 13px;
+  font-weight: 700;
+  pointer-events: none;
+}
+
 /* ---------------------------------------------------------------- laptop */
 
 @media (min-width: 900px) and (min-height: 560px) {
@@ -3052,6 +3071,14 @@ html.table-page body {
     left: auto;
     right: 20px;
     width: 470px;
+    top: 70px;
+  }
+
+  /* Beside the column of the shield, the sound and the log. */
+  .hand-wrong {
+    left: auto;
+    right: 108px;
+    max-width: 470px;
     top: 70px;
   }
 }

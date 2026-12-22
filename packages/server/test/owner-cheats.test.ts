@@ -8,14 +8,20 @@
  *  - the server secret picked after the keys were in (the published commitment is another one);
  *  - the owner's own key picked after the other keys were in (the published set is another one);
  *  - attempts dealt again and again until the deck suits, with the unwanted ones left out of the file.
+ *
+ * And a server that publishes an honest file of a hand it did not show (stage D8): other cards on the screen, a bomb
+ * pot against the draw, a chance it did not announce, another straddle than announced. The deck, the keys and the file
+ * are all in order; only what the device was shown of the hand tells.
  */
 import { createHash } from 'node:crypto';
 import { afterEach, describe, expect, it } from 'vitest';
 import { cardToString, dealLayout, dealOrder, deriveDeck, fromHex, type VariantId } from '@bph/engine';
 import { verifyReveal } from '@bph/verifier';
+import { seenCheck, seenVerdict } from '../../web/src/table/seen.js';
 import { keysVerdict, ownKeysCheck } from '../../web/src/table/state.js';
+import type { TableView } from '../../web/src/table/types.js';
 import { ProgramClient, post } from './client.js';
-import { OWNER, startServer, type Running } from './helpers.js';
+import { openTable, OWNER, startServer, type Running } from './helpers.js';
 
 let running: Running | undefined;
 afterEach(async () => {
@@ -209,4 +215,153 @@ describe('the chance of the random bomb pot written into the file afterwards (th
     expect(ownKeysCheck(made, bob.keys).terms).toEqual([target.handNo]);
     expect(keysVerdict(ownKeysCheck(made, bob.keys)).ok).toBe(false);
   }, 60_000);
+});
+
+describe('a changed server shows a hand that is not the one it publishes (stage D8)', () => {
+  const FAST = { keyWindowMs: 1000, turnMs: 60_000, pauseMs: 0, runoutStepMs: 0, rabbitMs: 0, choiceMs: 60_000, discardMs: 60_000, runItTwiceMs: 60_000, rebuyMs: 0 };
+  type Changes = Record<string, unknown>;
+
+  /** A table of the players, with these settings; what the changed server sends each of them is `tamper`. */
+  async function play(seatsAt: number[], hands: number, options: { games?: string[]; settings?: Changes; tamper?: (view: TableView) => TableView; ready?: (clients: ProgramClient[]) => void }) {
+    running = await startServer({ timing: FAST });
+    const nicks = ['Owner', 'Bob', 'Cat', 'Dan'];
+    const seat = (k: number) => ({ nick: nicks[k] as string, pin: String(k + 1).repeat(4), seat: seatsAt[k] as number, buyIn: 400 });
+    const { tableId, clients } = await openTable(running.base, seat(0), seatsAt.slice(1).map((_, k) => seat(k + 1)), { buyIn: 400, ...(options.games === undefined ? {} : { games: options.games }) }, false);
+    const [owner, bob] = clients as [ProgramClient, ProgramClient];
+    for (const client of clients) client.behaviour = { ...client.behaviour, rebuy: 400 };
+    owner.behaviour.approve = true;
+    options.ready?.(clients);
+    for (const client of clients.slice(1)) client.tamper = options.tamper ?? null;
+    if (options.settings !== undefined) {
+      owner.send({ type: 'set-config', changes: options.settings as never });
+      const straddle = options.settings.straddle === true;
+      await owner.waitFor((view) => view.config.straddle === straddle && view.players.every((player) => !straddle || player.straddle === true), 'the settings', 10_000);
+    }
+    owner.send({ type: 'start' });
+    await owner.waitFor((view) => view.handsPlayed >= hands && view.hand?.phase === 'complete', `${hands} hands`, 300_000);
+    owner.send({ type: 'close-table' });
+    await bob.waitFor((view) => view.closed !== null, 'the table closed', 30_000);
+    const file = (await (await fetch(`${running.base}/api/tables/${tableId}/reveal`)).json()) as { hands: Array<Published & { bomb?: { chance: number; played: boolean }; secondRun?: unknown; rabbit?: unknown; discarded?: unknown }> };
+    expect((await verifyReveal(JSON.parse(JSON.stringify(file)))).ok).toBe(true);
+    return { file, clients, owner, bob };
+  }
+  const copyOf = (view: TableView): TableView => JSON.parse(JSON.stringify(view)) as TableView;
+
+  it('other suits on the screen: the verifier and the keys are content, the cards seen are not', async () => {
+    const suits: Record<string, string> = { s: 'h', h: 's', c: 'd', d: 'c' };
+    const swapped = (view: TableView): TableView =>
+      JSON.parse(JSON.stringify(view).replace(/"([2-9TJQKA])([cdhs])"/g, (_, rank: string, suit: string) => `"${rank}${suits[suit]}"`)) as TableView;
+    const { file, owner, bob } = await play([1, 2], 8, { tamper: swapped });
+    // What the finding was: the file against itself, and the keys against the file, say that all is well.
+    expect(keysVerdict(ownKeysCheck(file, bob.keys)).ok).toBe(true);
+    expect([...bob.marks.values()].every((mark) => mark === 'included')).toBe(true);
+    const found = seenCheck(file, bob.keys);
+    expect(found.hands).toBe(0);
+    expect(found.wrong.map(({ handNo }) => handNo)).toEqual(file.hands.map(({ handNo }) => handNo));
+    expect(found.wrong.every(({ parts }) => parts.includes('own'))).toBe(true);
+    expect(found.wrong.some(({ parts }) => parts.includes('board'))).toBe(true);
+    const verdict = seenVerdict(found);
+    expect(verdict.ok).toBe(false);
+    expect(verdict.lines[0]).toMatch(/^Раздача 1: на экране были другие карты, чем в файле \(свои карты/);
+    // The other player got honest views at the same table.
+    expect(seenVerdict(seenCheck(file, owner.keys))).toEqual({ ok: true, lines: [expect.stringMatching(/^Карты, которые вы видели, — те же, что в файле: \d+ раздач/)], notes: [] });
+  }, 60_000);
+
+  it('a card changed in the middle of a hand is red at once', async () => {
+    const reds: string[] = [];
+    const tamper = (view: TableView): TableView => {
+      const changed = copyOf(view);
+      const board = changed.hand?.boards[0];
+      // The river of the honest deck does not suit: another turn card from the river on.
+      if (board !== undefined && board.length === 5) [board[3], board[4]] = [board[4] as string, board[3] as string];
+      return changed;
+    };
+    const { bob } = await play([1, 2], 25, { tamper });
+    for (const [handNo, mark] of bob.marks) if (mark === 'altered') reds.push(String(handNo));
+    expect(reds.length).toBeGreaterThan(0);
+    expect(Object.values(bob.keys).filter((entry) => entry.seen?.wrong !== undefined).every((entry) => entry.seen?.wrong?.join() === 'board')).toBe(true);
+  }, 60_000);
+
+  it('a bomb pot against the draw', async () => {
+    const tamper = (view: TableView): TableView => {
+      const changed = copyOf(view);
+      if (changed.hand !== null) changed.hand.bombPot = changed.hand.bombPot === null ? 6 : null;
+      return changed;
+    };
+    const { file, owner, bob } = await play([1, 2], 12, { tamper, settings: { bombPot: { enabled: false, bigBlinds: 3, chance: 50 } } });
+    expect(new Set(file.hands.map((hand) => hand.bomb?.played)).size).toBe(2);
+    expect(keysVerdict(ownKeysCheck(file, bob.keys)).ok).toBe(true);
+    const found = seenCheck(file, bob.keys);
+    expect(found.wrong).toEqual(file.hands.map(({ handNo }) => ({ handNo, parts: ['bomb'] })));
+    expect(seenVerdict(found).lines[0]).toBe('Раздача 1: на экране были другие карты, чем в файле (бомб-пот)');
+    expect(seenVerdict(seenCheck(file, owner.keys)).ok).toBe(true);
+  }, 60_000);
+
+  it('the chance not announced, 100 in the file', async () => {
+    const tamper = (view: TableView): TableView => {
+      const changed = copyOf(view);
+      delete changed.attempt?.bombChance;
+      return changed;
+    };
+    const { file, owner, bob } = await play([1, 2], 5, { tamper, settings: { bombPot: { enabled: false, bigBlinds: 3, chance: 100 } } });
+    expect(file.hands.every((hand) => hand.bomb?.chance === 100 && hand.bomb.played)).toBe(true);
+    expect(ownKeysCheck(file, bob.keys).terms).toEqual(file.hands.map(({ handNo }) => handNo));
+    expect(keysVerdict(ownKeysCheck(file, bob.keys)).ok).toBe(false);
+    expect(keysVerdict(ownKeysCheck(file, owner.keys)).ok).toBe(true);
+  }, 60_000);
+
+  it('another straddle than announced, or none announced: red as soon as the hand is dealt', async () => {
+    for (const announced of [(seat: number) => (seat === 1 ? 2 : 1), () => null]) {
+      const tamper = (view: TableView): TableView => {
+        const changed = copyOf(view);
+        if (changed.attempt?.straddle != null) changed.attempt.straddle = announced(changed.attempt.straddle);
+        return changed;
+      };
+      const dealt = new Map<number, string | undefined>();
+      const { file, owner, bob } = await play([1, 2, 3], 6, {
+        tamper,
+        settings: { straddle: true },
+        ready: (clients) => {
+          for (const client of clients) client.behaviour.straddle = true;
+        },
+      });
+      for (const [handNo, mark] of bob.marks) dealt.set(handNo, mark);
+      expect(dealt.get(1)).toBe('altered');
+      const straddled = Object.values(bob.keys).filter((entry) => entry.seen?.wrong?.includes('straddle'));
+      expect(straddled.length).toBeGreaterThanOrEqual(3);
+      expect(keysVerdict(ownKeysCheck(file, bob.keys)).ok).toBe(true);
+      expect(seenVerdict(seenCheck(file, bob.keys)).lines[0]).toBe('Раздача 1: на экране были другие карты, чем в файле (страддл)');
+      expect(seenVerdict(seenCheck(file, owner.keys)).ok).toBe(true);
+      await running?.app.close();
+      running = undefined;
+    }
+  }, 60_000);
+
+  it('an honest game of 200 hands of every game finds nothing', async () => {
+    const { file, clients } = await play([1, 2, 3, 4], 200, {
+      games: ['texas', 'super-texas', 'pineapple', 'omaha-4', 'omaha-5', 'omaha-4-double', 'omaha-5-double'],
+      settings: { straddle: true, bombPot: { enabled: true, bigBlinds: 3, chance: 30 } },
+      ready: (all) => {
+        for (const client of all) client.behaviour = { ...client.behaviour, straddle: true, allIn: 0.08, show: 0.5, rabbit: 0.3 };
+      },
+    });
+    for (const client of clients) {
+      const found = seenCheck(file, client.keys);
+      expect(found.wrong).toEqual([]);
+      expect(found.unseen).toEqual([]);
+      // Every hand he was dealt in with his key.
+      expect(found.hands).toBe(file.hands.filter((hand) => hand.commitments[String(client.view?.you?.seat)] !== undefined).length);
+      expect(found.hands).toBeGreaterThan(100);
+      expect(keysVerdict(ownKeysCheck(file, client.keys)).ok).toBe(true);
+      expect([...client.marks.values()].every((mark) => mark === 'included')).toBe(true);
+    }
+    // The game had all of it: two boards, thrown cards, second runs, rabbits, bomb pots both ways, hands shown in part.
+    const seen = Object.values((clients[0] as ProgramClient).keys).flatMap((entry) => (entry.seen === undefined ? [] : [{ ...entry.seen, seat: entry.seat }]));
+    expect(seen.filter((hand) => hand.boards.length === 2).length).toBeGreaterThan(20);
+    expect(seen.filter((hand) => hand.secondRun !== undefined).length).toBeGreaterThan(0);
+    expect(seen.filter((hand) => hand.rabbit !== undefined).length).toBeGreaterThan(5);
+    expect(seen.filter((hand) => Object.entries(hand.cards).some(([seat, cards]) => Number(seat) !== hand.seat && cards.length === 1)).length).toBeGreaterThan(5);
+    expect(file.hands.filter((hand) => hand.discarded !== undefined).length).toBeGreaterThan(5);
+    expect(file.hands.filter((hand) => hand.bomb?.played === true).length).toBeGreaterThan(5);
+  }, 400_000);
 });

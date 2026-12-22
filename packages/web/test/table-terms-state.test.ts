@@ -37,10 +37,14 @@ describe('the chance of the random bomb pot, as announced before my key left', (
     expect(step).toMatchObject({ kind: 'commit', bombChance: 25 });
     if (step?.kind !== 'commit') throw new Error('no commit step');
     expect((await commitFor(step)).entry.bombChance).toBe(25);
-    // An older server announces nothing: nothing is kept, nothing is held against the file.
+    // Nothing announced is no draw (stage D8): a changed server must not get past the check by keeping quiet.
     const older = protocolStep({ ...base, you: { ...(base.you as NonNullable<typeof base.you>), seat: 1 }, attempt: { ...attempt, bombChance: undefined } }, {});
     if (older?.kind !== 'commit') throw new Error('no commit step');
-    expect('bombChance' in (await commitFor(older)).entry).toBe(false);
+    const quiet = { ...(await commitFor(older)).entry, set, revealed: true, dealt: true };
+    expect(quiet.bombChance).toBe(0);
+    const file = (bomb?: { chance: number; played: boolean }) => ({ hands: [{ ...published(4, bomb), serverCommitment: k('c'), keys: { '1': quiet.key } }] });
+    expect(ownKeysCheck(file({ chance: 100, played: true }), { '4:1': quiet }).terms).toEqual([4]);
+    expect(ownKeysCheck(file(), { '4:1': quiet }).terms).toEqual([]);
   });
 
   it('the file says the same chance: nothing to say; another chance, or a draw where none was announced: the server could pick', () => {

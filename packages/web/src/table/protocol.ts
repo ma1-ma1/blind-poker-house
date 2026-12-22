@@ -10,14 +10,17 @@
  * dealt, so that at the end of the game it can hold the published file to
  * that: a server secret or another player's key picked after the keys were
  * in, or an attempt left out of the file, would otherwise pass every check.
- * With the key it keeps the chance of the random bomb pot the attempt was
- * announced with: a chance written into the file afterwards is another draw.
+ * With the key it keeps the terms the attempt was announced with — the chance
+ * of the random bomb pot, the seat that straddles: a chance written into the
+ * file afterwards is another draw — and what it was shown of the hand
+ * (seen.ts): the cards on the screen are held to the file too.
  * For every hand it marks whether its key went into the deck: the guarantee
  * holds for the hands where it did.
  *
  * Everything here but the key generation is a pure function of its arguments.
  */
 
+import type { HandSeen } from './seen.js';
 import type { AttemptView, ClientMessage, TableView } from './types.js';
 
 export interface KeyEntry {
@@ -36,9 +39,18 @@ export interface KeyEntry {
   revealed?: boolean;
   /** The hand dealt from this attempt was seen on the table. */
   dealt?: boolean;
-  /** The chance of the random bomb pot the attempt announced before the key left; older servers announced none. */
+  /** The chance of the random bomb pot the attempt announced before the key left; not announced is 0. Older pages kept it only when announced. */
   bombChance?: number;
+  /** The seat the attempt announced to straddle, null for nobody or not announced. Older pages did not keep it (stage D8). */
+  straddle?: number | null;
+  /** The attempt's game was a bomb pot by the table's own rule, with no draw. */
+  bombRule?: boolean;
+  /** What this device was shown of the hand dealt from this attempt. */
+  seen?: HandSeen;
 }
+
+/** What an attempt deals under, as announced with it: kept before the key leaves. */
+type AttemptTerms = Required<Pick<KeyEntry, 'bombChance' | 'straddle' | 'bombRule'>>;
 
 /** Keys by attempt: `${handNo}:${attemptNo}`. */
 export type KeyRing = Record<string, KeyEntry>;
@@ -72,9 +84,11 @@ export async function newKey(): Promise<{ key: string; commitment: string }> {
  * D10: whether my key went into a hand's deck. `included` — the fixed set has
  * my commitment; `missing` — the set has nothing from my seat; `replaced` — it
  * has a commitment from my seat that is not mine; `changed` — my commitment is
- * there, but the hand was dealt from another set than the one my key went into.
+ * there, but the hand was dealt from another set than the one my key went into;
+ * `altered` — the hand on the screen is not the one announced, or not the one
+ * the file has (seen.ts).
  */
-export type KeyMark = 'included' | 'missing' | 'replaced' | 'changed';
+export type KeyMark = 'included' | 'missing' | 'replaced' | 'changed' | 'altered';
 
 export function keyMark(commitments: Readonly<Record<string, string>>, seat: number, mine: string | undefined): KeyMark {
   const inSet = commitments[String(seat)];
@@ -94,7 +108,7 @@ function mySeatIn(view: TableView, attempt: AttemptView): number | null {
  * `commit` asks the caller to make a key with newKey and store it first.
  */
 export type ProtocolStep =
-  | { kind: 'commit'; handNo: number; attemptNo: number; seat: number; serverCommitment: string; bombChance?: number }
+  | ({ kind: 'commit'; handNo: number; attemptNo: number; seat: number; serverCommitment: string } & AttemptTerms)
   | { kind: 'reveal'; message: Extract<ClientMessage, { type: 'reveal' }>; set: Record<string, string> }
   | null;
 
@@ -112,7 +126,11 @@ export function protocolStep(view: TableView, keys: Readonly<KeyRing>): Protocol
       attemptNo: attempt.attemptNo,
       seat,
       serverCommitment: attempt.serverCommitment,
-      ...(attempt.bombChance === undefined ? {} : { bombChance: attempt.bombChance }),
+      // Not announced is nothing: a server that keeps its terms to itself is held to no draw and no straddle.
+      bombChance: attempt.bombChance ?? 0,
+      straddle: attempt.straddle ?? null,
+      // The settings do not change between the start of an attempt and the end of its hand.
+      bombRule: view.config.bombPot?.enabled === true && attempt.variant.endsWith('-double'),
     };
   }
   if (mine === undefined || attempt.revealed.includes(seat) || attempt.commitments === null) return null;
@@ -155,7 +173,9 @@ export async function commitFor(
       key,
       commitment,
       serverCommitment: step.serverCommitment,
-      ...(step.bombChance === undefined ? {} : { bombChance: step.bombChance }),
+      bombChance: step.bombChance,
+      straddle: step.straddle,
+      bombRule: step.bombRule,
     },
     message: { type: 'commit', handNo: step.handNo, attemptNo: step.attemptNo, commitment },
   };
@@ -171,5 +191,7 @@ export function handKeyMark(view: TableView, keys: Readonly<KeyRing>): KeyMark |
   const mark = keyMark(hand.commitments, seat, mine?.commitment);
   // The hand is dealt from the set the key was revealed into, to the last commitment: a set changed afterwards is another deck.
   if (mark === 'included' && mine?.set !== undefined && !sameSet(mine.set, hand.commitments)) return 'changed';
+  // Something on the screen is wrong already, without the file.
+  if (mark !== 'replaced' && (mine?.seen?.wrong ?? []).length > 0) return 'altered';
   return mark;
 }

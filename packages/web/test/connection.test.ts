@@ -130,7 +130,7 @@ describe('the page plays its side of the fairness protocol', () => {
     // The hand is dealt from that attempt: kept as dealt, and the mark of the hand is "included".
     socket.view(view(null, { commitments: set }));
     await settle();
-    expect(ring()['7:1']).toEqual({ ...kept, set, revealed: true, dealt: true });
+    expect(ring()['7:1']).toEqual({ ...kept, set, revealed: true, dealt: true, seen: { from: SERVER, cards: {}, boards: [] } });
     expect(states.at(-1)?.marks[7]).toBe('included');
     expect(connection.ownKeys()).toEqual(ring());
 
@@ -140,6 +140,54 @@ describe('the page plays its side of the fairness protocol', () => {
     (published.hands[0] as { serverCommitment: string }).serverCommitment = 'f'.repeat(64);
     expect(ownKeysCheck(published, connection.ownKeys()).changed).toEqual([7]);
     connection.stop();
+  });
+
+  it('says at once when a card on the screen becomes another one, and again after a reload; the file reddens the shield too', async () => {
+    const states: ClientState[] = [];
+    const connection = new TableConnection('t1', { token: 'token' } as never, (state) => states.push(state));
+    connection.start();
+    const socket = FakeSocket.last as FakeSocket;
+    socket.emit('open', {});
+    socket.view(view({}));
+    await settle();
+    const set = { '3': (socket.sent[1] as { commitment: string }).commitment, '5': 'b'.repeat(64) };
+    socket.view(view({ phase: 'reveal', committed: [3, 5], commitments: set }));
+    await settle();
+    const seats = [{ seat: 3, playerId: 'me', cards: ['As', 'Kd'] }, { seat: 5, playerId: 'bob', cards: null }] as HandView['seats'];
+    const shown = (boards: string[][]) => view(null, { commitments: set, seats, boards, history: [], bombPot: null });
+    socket.view(shown([['2h', '9s', 'Tc']]));
+    expect(states.at(-1)).toMatchObject({ marks: { 7: 'included' }, wrong: {} });
+    socket.view(shown([['2h', '9d', 'Tc', '4c']]));
+    const line = 'Раздача 7: по ходу раздачи на экране стало другим: борд';
+    expect(states.at(-1)).toMatchObject({ marks: { 7: 'altered' }, wrong: { 7: line } });
+    connection.stop();
+
+    const again = new TableConnection('t1', { token: 'token' } as never, (state) => states.push(state));
+    again.start();
+    (FakeSocket.last as FakeSocket).view(shown([['2h', '9s', 'Tc']]));
+    expect(states.at(-1)).toMatchObject({ marks: { 7: 'altered' }, wrong: { 7: line } });
+
+    // The check at the end of the game: the shield of that hand stays red, whatever views come after.
+    again.fileChecked({ hands: 0, wrong: [{ handNo: 7, parts: ['own', 'board'] }], unseen: [] });
+    const said = { marks: { 7: 'altered' }, wrong: { 7: 'Раздача 7: на экране были другие карты, чем в файле (свои карты, борд)' } };
+    expect(states.at(-1)).toMatchObject(said);
+    (FakeSocket.last as FakeSocket).view(shown([['2h', '9s', 'Tc']]));
+    expect(states.at(-1)).toMatchObject(said);
+    again.stop();
+
+    // A hand that looked right all along, until the file: its shield goes red then.
+    stored.clear();
+    const calm = new TableConnection('t1', { token: 'token' } as never, (state) => states.push(state));
+    calm.start();
+    const last = FakeSocket.last as FakeSocket;
+    last.view(view({}));
+    await settle();
+    const own = { '3': (last.sent[0] as { commitment: string }).commitment };
+    last.view(view(null, { commitments: own, seats, boards: [], history: [], bombPot: null }));
+    expect(states.at(-1)?.marks).toEqual({ 7: 'included' });
+    calm.fileChecked({ hands: 0, wrong: [{ handNo: 7, parts: ['own'] }], unseen: [] });
+    expect(states.at(-1)?.marks).toEqual({ 7: 'altered' });
+    calm.stop();
   });
 
   it('does not reveal into a set without its own commitment, and a reload keeps the keys', async () => {

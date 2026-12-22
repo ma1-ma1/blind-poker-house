@@ -6,6 +6,7 @@
  */
 
 import { commitFor, dealtEntry, handKeyMark, protocolStep, revealedEntry, type KeyEntry, type KeyMark, type KeyRing } from './protocol.js';
+import { handWrong, seenEntry, seenLine, type SeenCheck } from './seen.js';
 import { keysKey, type Session } from './state.js';
 import type { ClientMessage, LogEntryView, ServerMessage, TableView } from './types.js';
 
@@ -18,6 +19,8 @@ export interface ClientState {
   receivedAt: number;
   /** D10: per hand number, whether my key went into its deck. */
   marks: Record<number, KeyMark>;
+  /** Per hand number, what on the screen was not as announced, or not as in the file (stage D8). */
+  wrong: Record<number, string>;
   error: { code: string; message: string } | null;
   notices: string[];
   /** The table log, once asked for. */
@@ -38,7 +41,7 @@ function loadKeys(tableId: string): KeyRing {
 }
 
 export class TableConnection {
-  state: ClientState = { link: 'connecting', view: null, receivedAt: 0, marks: {}, error: null, notices: [], log: null, reactions: [], equity: null };
+  state: ClientState = { link: 'connecting', view: null, receivedAt: 0, marks: {}, wrong: {}, error: null, notices: [], log: null, reactions: [], equity: null };
   private socket: WebSocket | null = null;
   private keys: KeyRing;
   private readonly committing = new Set<string>();
@@ -46,6 +49,8 @@ export class TableConnection {
   private retry = 0;
   private retryTimer: number | undefined;
   private stopped = false;
+  /** Hands the published file does not bear out, with the line for each. */
+  private failed = new Map<number, string>();
 
   constructor(
     private readonly tableId: string,
@@ -70,6 +75,25 @@ export class TableConnection {
   /** The keys this device made, for the check at the end of the game. */
   ownKeys(): KeyRing {
     return { ...this.keys };
+  }
+
+  /** The check of the cards seen against the file, at the end of the game: the shield of a hand that failed goes red. */
+  fileChecked(check: SeenCheck): void {
+    this.failed = new Map(check.wrong.map(({ handNo, parts }) => [handNo, seenLine(handNo, parts)]));
+    if (this.failed.size > 0 && this.state.view !== null) this.update(this.handState(this.state.view));
+  }
+
+  /** The mark of the hand on the table and, when something on the screen was wrong, the line that says what. */
+  private handState(view: TableView): Pick<ClientState, 'marks' | 'wrong'> {
+    const { marks, wrong } = this.state;
+    const handNo = view.hand?.handNo ?? 0;
+    const mark = handKeyMark(view, this.keys);
+    const failed = this.failed.get(handNo);
+    const line = failed ?? handWrong(view, this.keys);
+    return {
+      marks: mark === null ? marks : { ...marks, [handNo]: failed !== undefined && (mark === 'included' || mark === 'missing') ? 'altered' : mark },
+      wrong: line === null ? wrong : { ...wrong, [handNo]: line },
+    };
   }
 
   send(message: ClientMessage): void {
@@ -127,10 +151,10 @@ export class TableConnection {
     // The hand dealt from an attempt of mine: kept, so that a file without that hand is noticed at the end.
     const dealt = dealtEntry(view, this.keys);
     if (dealt !== null) this.keep(dealt.id, dealt.entry);
-    const marks = { ...this.state.marks };
-    const mark = handKeyMark(view, this.keys);
-    if (mark !== null && view.hand !== null) marks[view.hand.handNo] = mark;
-    this.update({ link: 'online', view, receivedAt: performance.now(), marks });
+    // What this view shows of the hand: kept too, and wrong at once when it is not what was announced or shown before.
+    const seen = seenEntry(view, this.keys);
+    if (seen !== null) this.keep(seen.id, seen.entry);
+    this.update({ link: 'online', view, receivedAt: performance.now(), ...this.handState(view) });
     void this.protocol(view);
   }
 

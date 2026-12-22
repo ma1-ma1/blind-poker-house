@@ -507,6 +507,8 @@ export function keyNotice(mark: KeyMark | null): string | null {
       return 'В колоде не ваш ключ с вашего места';
     case 'changed':
       return 'Раздача сдана не из того набора ключей, в который ушёл ваш: колоду мог выбрать сервер';
+    case 'altered':
+      return 'На экране было не то, что объявлено или записано в файле раскрытия';
     default:
       return null;
   }
@@ -867,8 +869,8 @@ export function ownKeysCheck(file: unknown, ring: KeyRing): KeysCheck {
     if (found === undefined) {
       // My key is there under another server commitment: the commitment was changed after the keys were in.
       if (attempts.some((attempt) => attempt?.keys?.[seat] === entry.key)) changed.add(entry.handNo);
-      // A hand I saw dealt, or an attempt I revealed my key into before a hand the file has, must be in the file.
-      else if (entry.dealt === true || (entry.revealed === true && entry.handNo <= last)) hidden.add(entry.handNo);
+      // A hand I saw dealt or was shown cards of, or an attempt I revealed my key into before a hand the file has, must be in the file.
+      else if (entry.dealt === true || (entry.seen !== undefined && hand === undefined) || (entry.revealed === true && entry.handNo <= last)) hidden.add(entry.handNo);
       else missing += 1;
       continue;
     }

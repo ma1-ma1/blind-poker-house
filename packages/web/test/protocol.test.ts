@@ -99,11 +99,14 @@ describe('D10: the client marks a hand its key did not go into', () => {
 describe('the protocol steps', () => {
   it('commits once for an attempt I am in', async () => {
     const step = protocolStep(view(3, {}), {});
-    expect(step).toEqual({ kind: 'commit', handNo: 4, attemptNo: 2, seat: 3, serverCommitment: 'c'.repeat(64) });
+    expect(step).toEqual({ kind: 'commit', handNo: 4, attemptNo: 2, seat: 3, serverCommitment: 'c'.repeat(64), bombChance: 0, straddle: null, bombRule: false });
     if (step?.kind !== 'commit') return;
     const { entry, message } = await commitFor(step);
     expect(message).toEqual({ type: 'commit', handNo: 4, attemptNo: 2, commitment: entry.commitment });
     expect(entry.commitment).toBe(sha(entry.key));
+    // The terms the attempt was announced with are kept with the key (stage D8).
+    expect(entry).toMatchObject({ bombChance: 0, straddle: null, bombRule: false });
+    expect(protocolStep(view(3, { variant: 'omaha-4-double', bombChance: 25, straddle: 5 }), {})).toMatchObject({ bombChance: 25, straddle: 5, bombRule: true });
     expect(protocolStep(view(3, {}), { [attemptKey(4, 2)]: entry })).toBeNull();
     expect(protocolStep(view(3, { committed: [3] }), {})).toBeNull();
     expect(protocolStep(view(2, {}), {})).toBeNull();
