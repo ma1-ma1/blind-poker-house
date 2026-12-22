@@ -90,4 +90,31 @@ describe('the shares of a run-out in a thread of their own', () => {
     expect(await worker.compute(state, 1)).toEqual(runoutEquity(state, 1));
     expect(worker.kind).toBe('inline');
   });
+
+  it('a hand whose shares cannot be worked out, in the thread or here, has none: an answer, a line in the log, the process goes on', async () => {
+    // No such hand is known; whatever makes one, an exception in a message handler would take every table down.
+    const broken = { ...allIn('texas', 2, 3), history: null } as unknown as HandState;
+    expect(() => runoutEquity(broken, 1)).toThrow();
+    const said: string[] = [];
+    const log = (message: string): void => void said.push(message);
+    const threaded = new EquityWorker(undefined, log);
+    const inline = new EquityWorker(new URL('file:///no/such/equity-worker.js'), log);
+    workers.push(threaded, inline);
+
+    // The thread answers with the error, and the main thread fails on the same hand.
+    expect(await threaded.compute(broken, 1)).toEqual([]);
+    expect(threaded.kind).toBe('thread');
+    // No thread at all.
+    expect(await inline.compute(broken, 1)).toEqual([]);
+    expect(said).toHaveLength(2);
+    expect(said[0]).toMatch(/shares/);
+    // The next hand is worked out in the same thread as ever.
+    const good = allIn('texas', 2, 3);
+    expect(await threaded.compute(good, 1)).toEqual(runoutEquity(good, 1));
+    // The thread stops with the hand unanswered: it is settled here, the ones after it too.
+    const left = [threaded.compute(broken, 1), threaded.compute(good, 1)];
+    await threaded.close();
+    expect(await Promise.all(left)).toEqual([[], runoutEquity(good, 1)]);
+    expect(said).toHaveLength(3);
+  });
 });

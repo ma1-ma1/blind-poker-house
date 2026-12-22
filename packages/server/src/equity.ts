@@ -1,6 +1,7 @@
 /**
  * One thread for the shares of all-in run-outs (equity-worker), shared by every table. Where it cannot run — no built
  * worker, a thread that fails — the shares are worked out on the main thread, as before: the show waits, nothing else.
+ * A hand whose shares cannot be worked out at all has none: the show goes on without percents, the server goes on.
  */
 import { existsSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
@@ -45,7 +46,7 @@ export class EquityWorker {
   compute(state: HandState, seed: number): Promise<RunoutShares> {
     const worker = this.start();
     // On the main thread, after what is being sent now has gone, as before the thread.
-    if (worker === null) return new Promise((resolve) => setImmediate(() => resolve(runoutEquity(state, seed))));
+    if (worker === null) return new Promise((resolve) => setImmediate(() => resolve(this.here(state, seed))));
     return new Promise((resolve) => {
       const id = this.next;
       this.next += 1;
@@ -73,7 +74,7 @@ export class EquityWorker {
       if (waiting === undefined) return;
       this.waiting.delete(message.id);
       if (message.steps !== undefined) waiting.resolve(message.steps);
-      else waiting.resolve(runoutEquity(waiting.state, waiting.seed));
+      else waiting.resolve(this.here(waiting.state, waiting.seed));
     });
     worker.on('error', (error) => {
       this.log('equity worker failed: the shares are worked out on the main thread', error);
@@ -93,7 +94,17 @@ export class EquityWorker {
   private settleInline(): void {
     for (const [id, waiting] of this.waiting) {
       this.waiting.delete(id);
-      waiting.resolve(runoutEquity(waiting.state, waiting.seed));
+      waiting.resolve(this.here(waiting.state, waiting.seed));
+    }
+  }
+
+  /** The shares worked out on the main thread. An exception here would be nobody's to catch and would stop every table. */
+  private here(state: HandState, seed: number): RunoutShares {
+    try {
+      return runoutEquity(state, seed);
+    } catch (error) {
+      this.log('the shares of a run-out cannot be worked out: it is shown without them', error);
+      return [];
     }
   }
 }
