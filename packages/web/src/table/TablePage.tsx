@@ -44,6 +44,7 @@ import {
   myHandTags,
   nextHandPlayers,
   nextHandSeconds,
+  checkOutcome,
   keysVerdict,
   ownKeysCheck,
   parsePrefs,
@@ -91,6 +92,7 @@ import {
   voteOptions,
   waitingForPlayers,
   type Prefs,
+  type CheckLine,
   type RunoutSeat,
   type RunoutStep,
   type SoundMode,
@@ -3035,8 +3037,10 @@ function LogBlock({
 
 type CheckResult =
   | { state: 'checking' }
-  | { state: 'done'; ok: boolean; headline: string; lines: string[]; keys: { ok: boolean; lines: string[] }; seen: { ok: boolean; lines: string[]; notes: string[] } }
+  | { state: 'done'; ok: boolean; lines: CheckLine[] }
   | { state: 'failed'; text: string };
+
+const CHECK_TONES: Record<CheckLine['tone'], string> = { ok: 'check-ok', bad: 'check-bad', note: 'menu-note' };
 
 function ClosedPanel({ view, ownKeys, shownHands, onChecked }: { view: TableView; ownKeys: () => KeyRing; shownHands: () => ShownHands; onChecked: (found: SeenCheck) => void }) {
   const rows = tableChart(view);
@@ -3064,7 +3068,7 @@ function ClosedPanel({ view, ownKeys, shownHands, onChecked }: { view: TableView
         setCheck(
           screen.kind === 'error'
             ? { state: 'failed', text: screen.title }
-            : { state: 'done', ok: screen.ok, headline: screen.headline, lines: screen.lines, keys, seen: seenVerdict(found) },
+            : { state: 'done', ...checkOutcome(screen, keys, seenVerdict(found)) },
         );
       } catch {
         if (live) setCheck({ state: 'failed', text: 'Не удалось проверить файл раскрытия' });
@@ -3076,9 +3080,33 @@ function ClosedPanel({ view, ownKeys, shownHands, onChecked }: { view: TableView
     // Checked once, when the table closed.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [reveal]);
+  // What the check found wrong goes over the table of the players: under it, on a phone, it is off the screen.
+  const red = check.state === 'done' && !check.ok;
+  const checked = (
+    <div className="menu-block">
+      <h3>Проверка раздач</h3>
+      {check.state === 'checking' && <p className="menu-note">Проверяем раздачи…</p>}
+      {check.state === 'failed' && <p className="check-bad">{check.text}</p>}
+      {check.state === 'done' &&
+        check.lines.map(({ text, tone }) => (
+          <p className={CHECK_TONES[tone]} key={text}>
+            {text}
+          </p>
+        ))}
+      <div className="panel-row">
+        <a className="btn btn-quiet" href={reveal} download>
+          Скачать файл раскрытия
+        </a>
+        <a className="btn btn-quiet" href="/verify" target="_blank" rel="noreferrer">
+          Проверить на странице проверки
+        </a>
+      </div>
+    </div>
+  );
   return (
     <section className="menu closed" aria-label="Итог игры">
       <h2>Итог игры</h2>
+      {red && checked}
       {rows.length > 0 && <Chart rows={rows} />}
       <div className="menu-block">
         <h3>Итог текстом</h3>
@@ -3095,45 +3123,7 @@ function ClosedPanel({ view, ownKeys, shownHands, onChecked }: { view: TableView
           </button>
         </div>
       </div>
-      <div className="menu-block">
-        <h3>Проверка раздач</h3>
-        {check.state === 'checking' && <p className="menu-note">Проверяем раздачи…</p>}
-        {check.state === 'failed' && <p className="check-bad">{check.text}</p>}
-        {check.state === 'done' && (
-          <>
-            {/* The verifier's verdict on the file itself: red when a hand or the file as a whole did not pass. */}
-            <p className={check.ok ? 'check-ok' : 'check-bad'}>{check.headline}</p>
-            {check.lines.map((line) => (
-              <p className="menu-note" key={line}>
-                {line}
-              </p>
-            ))}
-            {check.keys.lines.map((line) => (
-              <p className={check.keys.ok ? 'menu-note' : 'check-bad'} key={line}>
-                {line}
-              </p>
-            ))}
-            {check.seen.lines.map((line) => (
-              <p className={check.seen.ok ? 'check-ok' : 'check-bad'} key={line}>
-                {line}
-              </p>
-            ))}
-            {check.seen.notes.map((line) => (
-              <p className="menu-note" key={line}>
-                {line}
-              </p>
-            ))}
-          </>
-        )}
-        <div className="panel-row">
-          <a className="btn btn-quiet" href={reveal} download>
-            Скачать файл раскрытия
-          </a>
-          <a className="btn btn-quiet" href="/verify" target="_blank" rel="noreferrer">
-            Проверить на странице проверки
-          </a>
-        </div>
-      </div>
+      {!red && checked}
     </section>
   );
 }

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { errorText, keysVerdict, logText, ownKeysCheck, showPanel, statusLine, summaryText } from '../src/table/state.js';
+import { checkOutcome, errorText, keysVerdict, logText, ownKeysCheck, showPanel, statusLine, summaryText } from '../src/table/state.js';
 import type { HandView, LogEntryView, PlayerView, TableView } from '../src/table/types.js';
 
 const player = (over: Partial<PlayerView>): PlayerView => ({
@@ -215,6 +215,59 @@ describe('the end of the game', () => {
       });
       expect(keysVerdict({ matched: 0, mismatched: [], missing: 0, changed: [], hidden: [], terms: [] })).toEqual({ ok: true, lines: ['Ключей этого устройства в файле нет'] });
     });
+  });
+});
+
+describe('the whole check at the end of the game, as the panel shows it', () => {
+  const file = { ok: true, headline: 'Проверено 4 из 4 раздач', lines: ['Стол abc. Расхождений нет.'] };
+  const keys = { ok: true, lines: ['Ваши ключи совпали с опубликованными: 4.'] };
+  const seen = { ok: true, lines: ['Карты, которые вы видели, — те же, что в файле: 4 раздачи.'], notes: [] };
+  const badSeen = { ok: false, lines: ['Раздача 1: на экране были другие карты, чем в файле (борд)', 'Раздача 2: на экране была раздача, которой в файле нет'], notes: ['Карт этих раздач это устройство не видело, сверять не с чем: 3'] };
+  const badKeys = { ok: false, lines: ['Ваш ключ не совпал с опубликованным в раздачах: 3'] };
+  const said = (outcome: ReturnType<typeof checkOutcome>) => outcome.lines.map(({ text, tone }) => `${tone}: ${text}`);
+
+  it('everything agrees: the file first, in green, the cards seen in green', () => {
+    const outcome = checkOutcome(file, keys, seen);
+    expect(outcome.ok).toBe(true);
+    expect(said(outcome)).toEqual([
+      'ok: Проверено 4 из 4 раздач',
+      'note: Стол abc. Расхождений нет.',
+      'note: Ваши ключи совпали с опубликованными: 4.',
+      'ok: Карты, которые вы видели, — те же, что в файле: 4 раздачи.',
+    ]);
+  });
+
+  it('the device disagrees: a red headline and the red lines first, the verdict on the file below as a plain line', () => {
+    const outcome = checkOutcome(file, keys, badSeen);
+    expect(outcome.ok).toBe(false);
+    expect(said(outcome)).toEqual([
+      'bad: Файл расходится с тем, что было за столом',
+      'bad: Раздача 1: на экране были другие карты, чем в файле (борд)',
+      'bad: Раздача 2: на экране была раздача, которой в файле нет',
+      'note: Файл сам по себе: проверено 4 из 4 раздач. Стол abc. Расхождений нет.',
+      'note: Ваши ключи совпали с опубликованными: 4.',
+      'note: Карт этих раздач это устройство не видело, сверять не с чем: 3',
+    ]);
+    expect(said(checkOutcome(file, badKeys, seen))).toEqual([
+      'bad: Файл расходится с тем, что было за столом',
+      'bad: Ваш ключ не совпал с опубликованным в раздачах: 3',
+      'note: Файл сам по себе: проверено 4 из 4 раздач. Стол abc. Расхождений нет.',
+      'ok: Карты, которые вы видели, — те же, что в файле: 4 раздачи.',
+    ]);
+    // Both: the keys first, then the cards.
+    expect(said(checkOutcome(file, badKeys, badSeen)).slice(0, 3)).toEqual([
+      'bad: Файл расходится с тем, что было за столом',
+      'bad: Ваш ключ не совпал с опубликованным в раздачах: 3',
+      'bad: Раздача 1: на экране были другие карты, чем в файле (борд)',
+    ]);
+  });
+
+  it('the file does not pass by itself: red as it was, and red below the lines of the device', () => {
+    const bad = { ok: false, headline: 'Расхождения в 1 из 4 раздач', lines: ['Проверено 3 из 4 раздач. Стол abc.'] };
+    const alone = checkOutcome(bad, keys, seen);
+    expect(alone.ok).toBe(false);
+    expect(said(alone).slice(0, 2)).toEqual(['bad: Расхождения в 1 из 4 раздач', 'note: Проверено 3 из 4 раздач. Стол abc.']);
+    expect(said(checkOutcome(bad, badKeys, seen))[2]).toBe('bad: Файл сам по себе: расхождения в 1 из 4 раздач. Проверено 3 из 4 раздач. Стол abc.');
   });
 });
 

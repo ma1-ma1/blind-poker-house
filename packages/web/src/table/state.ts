@@ -917,6 +917,37 @@ export function keysVerdict(check: KeysCheck): { ok: boolean; lines: string[] } 
   return { ok: true, lines: ['Ключей этого устройства в файле нет', ...unrevealed] };
 }
 
+/** A line of the check at the end of the game. */
+export interface CheckLine {
+  text: string;
+  tone: 'ok' | 'bad' | 'note';
+}
+
+/**
+ * The check at the end of the game, top to bottom; the first line is its headline. The verifier's verdict on the file
+ * heads it while the device agrees with the file. When the keys or the cards seen do not agree, that is the news: a red
+ * headline and the red lines first, and what the file is by itself is a plain line below — a file made up after the
+ * game passes the verifier, and a green headline over red lines said the opposite of them.
+ */
+export function checkOutcome(
+  file: { ok: boolean; headline: string; lines: readonly string[] },
+  keys: { ok: boolean; lines: readonly string[] },
+  seen: { ok: boolean; lines: readonly string[]; notes: readonly string[] },
+): { ok: boolean; lines: CheckLine[] } {
+  const as = (tone: CheckLine['tone'], lines: readonly string[]): CheckLine[] => lines.map((text) => ({ text, tone }));
+  const device = keys.ok && seen.ok;
+  const top: CheckLine[] = device
+    ? [...as(file.ok ? 'ok' : 'bad', [file.headline]), ...as('note', file.lines)]
+    : [
+        ...as('bad', ['Файл расходится с тем, что было за столом', ...(keys.ok ? [] : keys.lines), ...(seen.ok ? [] : seen.lines)]),
+        ...as(file.ok ? 'note' : 'bad', [`Файл сам по себе: ${file.headline.charAt(0).toLowerCase()}${file.headline.slice(1)}. ${file.lines.join(' ')}`]),
+      ];
+  return {
+    ok: file.ok && device,
+    lines: [...top, ...as('note', keys.ok ? keys.lines : []), ...as('ok', seen.ok ? seen.lines : []), ...as('note', seen.notes)],
+  };
+}
+
 const STREETS: Record<string, string> = { preflop: 'Префлоп', flop: 'Флоп', turn: 'Тёрн', river: 'Ривер' };
 
 const cardWord = (card: string): string => {
