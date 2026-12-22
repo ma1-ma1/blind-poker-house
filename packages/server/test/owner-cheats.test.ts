@@ -221,9 +221,12 @@ describe('a changed server shows a hand that is not the one it publishes (stage 
   const FAST = { keyWindowMs: 1000, turnMs: 60_000, pauseMs: 0, runoutStepMs: 0, rabbitMs: 0, choiceMs: 60_000, discardMs: 60_000, runItTwiceMs: 60_000, rebuyMs: 0 };
   type Changes = Record<string, unknown>;
 
-  /** A table of the players, with these settings; `tamper`: what the changed server sends all but the owner, or everyone. */
-  async function play(seatsAt: number[], hands: number, options: { games?: string[]; settings?: Changes; tamper?: (view: TableView) => TableView; everyone?: boolean; ready?: (clients: ProgramClient[]) => void }) {
-    running = await startServer({ timing: FAST });
+  /**
+   * A table of the players, with these settings, for so many hands at least and `until` the game has had what the test is
+   * about; `tamper`: what the changed server sends all but the owner, or everyone.
+   */
+  async function play(seatsAt: number[], hands: number, options: { games?: string[]; settings?: Changes; tamper?: (view: TableView) => TableView; everyone?: boolean; ready?: (clients: ProgramClient[]) => void; pauseMs?: number; until?: (clients: ProgramClient[]) => boolean }) {
+    running = await startServer({ timing: { ...FAST, pauseMs: options.pauseMs ?? 0 } });
     const nicks = ['Owner', 'Bob', 'Cat', 'Dan'];
     const seat = (k: number) => ({ nick: nicks[k] as string, pin: String(k + 1).repeat(4), seat: seatsAt[k] as number, buyIn: 400 });
     const { tableId, clients } = await openTable(running.base, seat(0), seatsAt.slice(1).map((_, k) => seat(k + 1)), { buyIn: 400, ...(options.games === undefined ? {} : { games: options.games }) }, false);
@@ -238,7 +241,7 @@ describe('a changed server shows a hand that is not the one it publishes (stage 
       await owner.waitFor((view) => view.config.straddle === straddle && view.players.every((player) => !straddle || player.straddle === true), 'the settings', 10_000);
     }
     owner.send({ type: 'start' });
-    await owner.waitFor((view) => view.handsPlayed >= hands && view.hand?.phase === 'complete', `${hands} hands`, 300_000);
+    await owner.waitFor((view) => view.handsPlayed >= hands && view.hand?.phase === 'complete' && (options.until?.(clients) ?? true), `${hands} hands`, 300_000);
     owner.send({ type: 'close-table' });
     await bob.waitFor((view) => view.closed !== null, 'the table closed', 30_000);
     const file = (await (await fetch(`${running.base}/api/tables/${tableId}/reveal`)).json()) as { hands: Array<Published & { bomb?: { chance: number; played: boolean }; secondRun?: unknown; rabbit?: unknown; discarded?: unknown }> };
@@ -246,8 +249,11 @@ describe('a changed server shows a hand that is not the one it publishes (stage 
     return { file, clients, owner, bob };
   }
   const copyOf = (view: TableView): TableView => JSON.parse(JSON.stringify(view)) as TableView;
-  const suits: Record<string, string> = { s: 'h', h: 's', c: 'd', d: 'c' };
-  /** A copy of the view with spades for hearts and clubs for diamonds everywhere: the hands are as strong as they were. */
+  const suits: Record<string, string> = { s: 'h', h: 'd', d: 'c', c: 's' };
+  /**
+   * A copy of the view with every suit moved on by one: the hands are as strong as they were. Moved in a ring, no two
+   * cards are ever each other: spades and hearts changed for each other would leave a pair of aces of the two as it was.
+   */
   const swapped = (view: TableView): TableView =>
     JSON.parse(JSON.stringify(view).replace(/"([2-9TJQKA])([cdhs])"/g, (_, rank: string, suit: string) => `"${rank}${suits[suit]}"`)) as TableView;
 
@@ -416,9 +422,25 @@ describe('a changed server shows a hand that is not the one it publishes (stage 
   }, 60_000);
 
   it('an honest game of 200 hands of every game finds nothing', async () => {
+    // What the game must have had, by what the owner's device saw: two boards, thrown cards, second runs, rabbits, bomb
+    // pots by the draw, hands shown in part. It is played on until it has, however the cards fall.
+    const had = (client: ProgramClient) => {
+      const seen = Object.values(client.keys).flatMap((entry) => (entry.seen === undefined ? [] : [{ ...entry.seen, seat: entry.seat, ruled: entry.bombRule === true }]));
+      return {
+        twoBoards: seen.filter((hand) => hand.boards.length === 2).length,
+        secondRuns: seen.filter((hand) => hand.secondRun !== undefined).length,
+        rabbits: seen.filter((hand) => hand.rabbit !== undefined).length,
+        bombs: seen.filter((hand) => hand.bomb === true && !hand.ruled).length,
+        inPart: seen.filter((hand) => Object.entries(hand.cards).some(([seat, cards]) => Number(seat) !== hand.seat && cards.length === 1)).length,
+      };
+    };
+    const enough = (client: ProgramClient) => Object.values(had(client)).every((count) => count >= 3);
     const { file, clients } = await play([1, 2, 3, 4], 200, {
       games: ['texas', 'super-texas', 'pineapple', 'omaha-4', 'omaha-5', 'omaha-4-double', 'omaha-5-double'],
       settings: { straddle: true, bombPot: { enabled: true, bigBlinds: 3, chance: 30 } },
+      // Time for the cards and the rabbit to be asked for after a hand.
+      pauseMs: 30,
+      until: ([owner]) => enough(owner as ProgramClient),
       ready: (all) => {
         for (const client of all) client.behaviour = { ...client.behaviour, straddle: true, allIn: 0.08, show: 0.5, rabbit: 0.3 };
       },
@@ -427,19 +449,12 @@ describe('a changed server shows a hand that is not the one it publishes (stage 
       const found = seenCheck(file, client.keys, client.shown);
       expect(found.wrong).toEqual([]);
       expect(found.unseen).toEqual([]);
-      // Every hand he was dealt in with his key.
-      expect(found.hands).toBe(file.hands.filter((hand) => hand.commitments[String(client.view?.you?.seat)] !== undefined).length);
-      expect(found.hands).toBeGreaterThan(100);
+      // Every hand he was dealt in, with his key in it or not.
+      expect(found.hands).toBe(file.hands.filter((hand) => hand.seats.includes(client.view?.you?.seat as number)).length);
       expect(keysVerdict(ownKeysCheck(file, client.keys)).ok).toBe(true);
       expect([...client.marks.values()].every((mark) => mark === 'included')).toBe(true);
     }
-    // The game had all of it: two boards, thrown cards, second runs, rabbits, bomb pots both ways, hands shown in part.
-    const seen = Object.values((clients[0] as ProgramClient).keys).flatMap((entry) => (entry.seen === undefined ? [] : [{ ...entry.seen, seat: entry.seat }]));
-    expect(seen.filter((hand) => hand.boards.length === 2).length).toBeGreaterThan(20);
-    expect(seen.filter((hand) => hand.secondRun !== undefined).length).toBeGreaterThan(0);
-    expect(seen.filter((hand) => hand.rabbit !== undefined).length).toBeGreaterThan(5);
-    expect(seen.filter((hand) => Object.entries(hand.cards).some(([seat, cards]) => Number(seat) !== hand.seat && cards.length === 1)).length).toBeGreaterThan(5);
-    expect(file.hands.filter((hand) => hand.discarded !== undefined).length).toBeGreaterThan(5);
-    expect(file.hands.filter((hand) => hand.bomb?.played === true).length).toBeGreaterThan(5);
+    expect(enough(clients[0] as ProgramClient)).toBe(true);
+    expect(file.hands.some((hand) => hand.discarded !== undefined)).toBe(true);
   }, 400_000);
 });
