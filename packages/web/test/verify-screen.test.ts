@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
@@ -12,6 +13,9 @@ import {
   type HandView,
   type Screen,
 } from '../src/verify/screen';
+
+/** A server secret of its own for a voided attempt, with its commitment: every attempt has another one. */
+const secretOf = (n: string) => ({ serverSecret: n.repeat(64), serverCommitment: createHash('sha256').update(Buffer.from(n.repeat(64), 'hex')).digest('hex') });
 
 const examplePath = fileURLToPath(
   new URL('../../verifier/examples/reveal-example.json', import.meta.url),
@@ -230,8 +234,7 @@ describe('a tampered file', () => {
     const own = hand(file, 4);
     own.voided = [
       {
-        serverCommitment: own.serverCommitment,
-        serverSecret: own.serverSecret,
+        ...secretOf('1'),
         commitments: own.commitments,
         keys: own.keys,
       },
@@ -251,7 +254,7 @@ describe('a tampered file', () => {
     const first = own.voided?.[0] as NonNullable<RawHand['voided']>[number];
     own.voided = [
       { ...first, commitments: {}, keys: {} },
-      { ...first, commitments: own.commitments, keys: { ...own.keys, '8': own.keys['2'] as string } },
+      { ...secretOf('1'), commitments: own.commitments, keys: { ...own.keys, '8': own.keys['2'] as string } },
     ];
     const screen = report(await check(file));
     const row = screen.hands[3] as HandView;
@@ -266,7 +269,7 @@ describe('a tampered file', () => {
 
   it('the file as a whole: attempts after the last hand, a missing hand, the keys held back (list for Opus, point 3)', async () => {
     const file = example() as ReturnType<typeof example> & { voided?: unknown[] };
-    file.voided = [{ handNo: 7, ...(hand(file, 4).voided?.[0] as object) }];
+    file.voided = [{ handNo: 7, ...(hand(file, 4).voided?.[0] as object), ...secretOf('1') }];
     file.hands = file.hands.filter((entry) => entry.handNo !== 3);
     const screen = report(await check(file));
     expect(screen.ok).toBe(false);
@@ -280,6 +283,19 @@ describe('a tampered file', () => {
     ]);
     file.voided = [{ handNo: 2, ...(hand(file, 4).voided?.[0] as object) }];
     expect(report(await check(file)).lines).toContain('Попытка 1 после последней раздачи: она для раздачи 2, а после последней раздачи идёт 7');
+  });
+
+  it('an attempt written into the file twice: the hand and the file say so, the key held back is counted once (stage D8)', async () => {
+    const file = example() as ReturnType<typeof example> & { voided?: unknown[] };
+    const attempt = hand(file, 4).voided?.[0] as object;
+    hand(file, 4).voided = [attempt, attempt] as RawHand['voided'];
+    file.voided = [{ handNo: 7, ...attempt }];
+    const screen = report(await check(file));
+    expect(screen.ok).toBe(false);
+    expect(screen.headline).toBe('Расхождения в 1 из 6 раздач');
+    expect(screen.hands[3]?.reasons).toEqual(['Аннулированная попытка 2: повтор — попытка с этим обязательством сервера в файле уже есть']);
+    expect(screen.lines).toContain('Попытка 1 после последней раздачи: повтор — попытка с этим обязательством сервера в файле уже есть');
+    expect(screen.lines).toContain('Ключ не раскрыт: место 5 — 1 раз.');
   });
 
   it('counts voided attempts over several hands', async () => {

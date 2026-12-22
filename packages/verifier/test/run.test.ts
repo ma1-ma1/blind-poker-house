@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { basename, dirname, join } from 'node:path';
@@ -57,7 +58,8 @@ describe('verifier script', () => {
     expect(code).toBe(EXIT_OK);
     expect(text).toContain('Ключ не раскрыт: место 5 — 1 раз.');
     const attempt = (file.hands[3]?.voided as unknown[])[0] as Record<string, unknown>;
-    file.voided = [{ handNo: 7, ...attempt }, { handNo: 7, ...attempt }];
+    const another = (n: string) => ({ handNo: 7, ...attempt, serverSecret: n.repeat(64), serverCommitment: createHash('sha256').update(Buffer.from(n.repeat(64), 'hex')).digest('hex') });
+    file.voided = [another('1'), another('2')];
     file.hands = file.hands.filter((hand) => hand.handNo !== 2);
     const changed = join(scratch, 'gap.json');
     writeFileSync(changed, JSON.stringify(file));
@@ -67,6 +69,16 @@ describe('verifier script', () => {
     expect(second.text).toContain('Ключ не раскрыт: место 5 — 3 раза.');
     expect(second.text).toContain('✗ В файле нет раздачи 2: номера раздач идут с пропуском');
     expect(second.text).toContain('Итог: проверено 5 из 5, но в файле не хватает раздач: 2.');
+
+    // The same attempt again (stage D8): a problem of the file, and the key held back is not counted twice.
+    file.voided = [another('1'), another('1')];
+    writeFileSync(changed, JSON.stringify(file));
+    const third = await runWith('gap.json');
+    expect(third.code).toBe(EXIT_FAILED);
+    expect(third.text).toContain('✗ После последней раздачи: 2 аннулированные попытки раздачи 7');
+    expect(third.text).toContain('    попытка 2 после последней раздачи: повтор — попытка с этим обязательством сервера в файле уже есть');
+    expect(third.text).toContain('Ключ не раскрыт: место 5 — 2 раза.');
+    expect(third.text).toContain('попытки после последней раздачи не прошли проверку');
   });
 
   it('resolves a relative path against the directory it was started from', async () => {

@@ -97,7 +97,8 @@ export type ProblemCode =
   | 'rabbit-mismatch'
   | 'bomb-mismatch'
   | 'voided-without-cause'
-  | 'voided-out-of-place';
+  | 'voided-out-of-place'
+  | 'duplicate-attempt';
 
 export interface Problem {
   code: ProblemCode;
@@ -120,7 +121,7 @@ export interface HandReport {
   /** Seats that got cards while their key was not in the set. */
   seatsWithoutKey: number[];
   voidedAttempts: number;
-  /** Seats whose key was the cause of a voided attempt of this hand: a seat once for every such attempt. */
+  /** Seats whose key was the cause of a voided attempt of this hand: a seat once for every such attempt; a repeat of an attempt does not count. */
   withheld: number[];
 }
 
@@ -473,10 +474,30 @@ const ascending = (a: number, b: number): number => a - b;
 const show = (cards: readonly string[]): string => (cards.length > 0 ? cards.join(' ') : 'нет карт');
 
 /**
- * Checks an attempt voided before the deal: its server secret, and that it had a cause — a committed key not revealed
- * or not matching, or no commitment at all. Gives back the seats whose key was the cause.
+ * The attempts of a file by their server commitments. A server draws a new secret for every attempt, so a commitment
+ * is in the file once: of a dealt hand, or of one voided attempt.
  */
-async function checkVoided(attempt: Attempt, label: string, fail: (code: ProblemCode, message: string) => void): Promise<number[]> {
+interface FileAttempts {
+  /** The commitments of the dealt hands, all of them, wherever the check has got to. */
+  dealt: ReadonlySet<string>;
+  /** The commitments of the voided attempts checked so far. */
+  voided: Set<string>;
+}
+
+function attemptsOf(rawHands: readonly unknown[]): FileAttempts {
+  const dealt = rawHands.map((hand) => (isObject(hand) ? secretHex(hand.serverCommitment) : null)).filter((hex) => hex !== null);
+  return { dealt: new Set(dealt), voided: new Set() };
+}
+
+/**
+ * Checks an attempt voided before the deal: that it is not another one of the file written again, its server secret,
+ * and that it had a cause — a committed key not revealed or not matching, or no commitment at all. Gives back the seats
+ * whose key was the cause; a repeat has none: it happened once.
+ */
+async function checkVoided(attempt: Attempt, label: string, file: FileAttempts, fail: (code: ProblemCode, message: string) => void): Promise<number[]> {
+  const repeated = file.dealt.has(attempt.serverCommitment) || file.voided.has(attempt.serverCommitment);
+  file.voided.add(attempt.serverCommitment);
+  if (repeated) fail('duplicate-attempt', `${label}: повтор — попытка с этим обязательством сервера в файле уже есть`);
   if ((await sha256OfHex(attempt.serverSecret)) !== attempt.serverCommitment) {
     fail('server-commitment-mismatch', `${label}: SHA-256 от секрета сервера не совпадает с обязательством`);
   }
@@ -494,7 +515,7 @@ async function checkVoided(attempt: Attempt, label: string, fail: (code: Problem
       fail('key-without-commitment', `${label}, место ${seat}: ключ без обязательства в наборе`);
     }
   }
-  return withheld;
+  return repeated ? [] : withheld;
 }
 
 /**
@@ -502,6 +523,11 @@ async function checkVoided(attempt: Attempt, label: string, fail: (code: Problem
  * and every published card against its fixed position in that deck.
  */
 export async function verifyHand(tableId: string, rawHand: unknown): Promise<HandReport> {
+  return handOf(tableId, rawHand, attemptsOf([rawHand]));
+}
+
+/** The same for a hand of a file: its voided attempts are held to every attempt of the file. */
+async function handOf(tableId: string, rawHand: unknown, file: FileAttempts): Promise<HandReport> {
   const problems: Problem[] = [];
   const fail = (code: ProblemCode, message: string): void => {
     problems.push({ code, message });
@@ -590,7 +616,7 @@ export async function verifyHand(tableId: string, rawHand: unknown): Promise<Han
 
   // 3. Attempts cancelled before the deal.
   for (const [index, attempt] of hand.voided.entries()) {
-    report.withheld.push(...(await checkVoided(attempt, `аннулированная попытка ${index + 1}`, fail)));
+    report.withheld.push(...(await checkVoided(attempt, `аннулированная попытка ${index + 1}`, file, fail)));
   }
 
   // 4. The game is known and fits the deck.
@@ -775,8 +801,9 @@ export async function verifyReveal(rawFile: unknown): Promise<RevealReport> {
   }
 
   const seen = new Set<number>();
+  const attempts = attemptsOf(rawFile.hands as unknown[]);
   for (const rawHand of rawFile.hands as unknown[]) {
-    const hand = await verifyHand(tableId, rawHand);
+    const hand = await handOf(tableId, rawHand, attempts);
     if (hand.handNo !== null) {
       if (seen.has(hand.handNo)) {
         hand.problems.push({
@@ -803,7 +830,7 @@ export async function verifyReveal(rawFile: unknown): Promise<RevealReport> {
     for (const [index, { handNo, attempt }] of trailing.entries()) {
       const label = `попытка ${index + 1} после последней раздачи`;
       if (handNo !== last + 1) fail('voided-out-of-place', `${label}: она для раздачи ${handNo}, а после последней раздачи идёт ${last + 1}`);
-      withheld.push(...(await checkVoided(attempt, label, fail)));
+      withheld.push(...(await checkVoided(attempt, label, attempts, fail)));
     }
     report.after = after;
   }

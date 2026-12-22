@@ -321,6 +321,18 @@ describe('voided attempts', () => {
     expect(codes(await check(hand))).toEqual(['voided-without-cause']);
   });
 
+  it('one hand checked by itself: its own attempt twice, and itself as a voided attempt', async () => {
+    const hand = handNo(4);
+    const [attempt] = hand.voided ?? [];
+    if (attempt === undefined) throw new Error('hand 4 should carry a voided attempt');
+    hand.voided = [attempt, structuredClone(attempt)];
+    const twice = await check(hand);
+    expect(codes(twice)).toEqual(['duplicate-attempt']);
+    expect(twice.withheld).toEqual([5]);
+    hand.voided = [{ serverCommitment: hand.serverCommitment, serverSecret: hand.serverSecret, commitments: hand.commitments, keys: hand.keys }];
+    expect(codes(await check(hand))).toEqual(['duplicate-attempt', 'voided-without-cause']);
+  });
+
   it('a voided attempt with the wrong server secret', async () => {
     const hand = handNo(4);
     const [attempt] = hand.voided ?? [];
