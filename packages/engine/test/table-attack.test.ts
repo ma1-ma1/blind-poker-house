@@ -207,7 +207,10 @@ class Attack {
   }
 
   private scan(text: string, where: string): void {
-    for (const secret of this.secrets) if (text.includes(secret)) throw new Error(`${where}: a secret is in it`);
+    // Every 32 bytes of hex in the text, wherever they start: a long game has a thousand secrets to look for.
+    for (const [run] of text.matchAll(/[0-9a-f]{64,}/g)) {
+      for (let k = 0; k + 64 <= run.length; k += 1) if (this.secrets.has(run.slice(k, k + 64))) throw new Error(`${where}: a secret is in it`);
+    }
     for (const word of ['serverSecret', '"deck"', '"setup"', '"keys"']) if (text.includes(word)) throw new Error(`${where}: it has ${word}`);
   }
 
@@ -419,12 +422,17 @@ class Attack {
       { type: 'choose-game', playerId: who, game: this.pick(VARIANT_IDS) as VariantId },
       { type: 'set-config', playerId: who, changes: this.settings() },
       { type: 'set-config', playerId: state.actingHostId, changes: this.settings() },
+      // Off his seat: from anybody, and from the host, who may.
+      { type: 'unseat', playerId: who, target: other },
+      { type: 'unseat', playerId: state.actingHostId, target: other },
       { type: 'transfer-host', playerId: who, target: other },
       { type: 'take-host', playerId: who },
       { type: 'vote-host', playerId: who, candidate: other, connected: IDS.filter(() => this.rand() < 0.7) },
       { type: 'reset-pin', playerId: who, target: other },
-      // Anybody but the creator, the acting host included: the table must stay open.
-      { type: 'close-table', playerId: who === 'host' ? state.actingHostId : who },
+      // Anybody but the creator, a temporary host included: the table must stay open. (The creator has the host's right
+      // most of the time: sent from "the acting host" this used to close the table early, and the rest of the attack
+      // went at a closed one.)
+      { type: 'close-table', playerId: who !== 'host' ? who : state.actingHostId !== 'host' ? state.actingHostId : 'spy' },
       { type: 'chat', playerId: who, text: this.pick(['hi', '', 'x'.repeat(400), 'As Kd']) },
       { type: 'host-offline', connected: IDS.filter(() => this.rand() < 0.7) },
       { type: 'host-online', playerId: who },
@@ -474,6 +482,11 @@ async function attack(seed: number, steps: number, wild: boolean): Promise<Attac
       table.now = due === null ? table.now + 1000 : Math.max(table.now + 1, due.at);
     }
   }
+  // A closed table under the same attack: the chat goes on, nothing else changes.
+  const { players, hands } = table.state;
+  for (let step = 0; step < 200; step += 1) table.hostile();
+  expect(table.state.players).toEqual(players);
+  expect(table.state.hands).toEqual(hands);
   for (const id of IDS) {
     table.checkView(id);
     table.checkLog(id);
@@ -499,18 +512,20 @@ describe('the table under attack', () => {
       const tables = Number(process.env.BPH_ATTACK_TABLES ?? 4);
       const totals = new Map<string, number>();
       let hands = 0;
+      let fewest = Infinity;
       let commands = 0;
       for (let seed = first; seed < first + tables; seed += 1) {
         // Every other table also gets the numbers no table should take.
         const table = await attack(seed, steps, seed % 2 === 0);
         hands += table.state.hands.length;
+        fewest = Math.min(fewest, table.state.hands.length);
         commands += table.accepted + table.refused;
         for (const [type, count] of table.counts) totals.set(type, (totals.get(type) ?? 0) + count);
       }
-      if (process.env.BPH_ATTACK_STEPS !== undefined) console.log(JSON.stringify({ tables, commands, hands, events: [...totals] }));
+      if (process.env.BPH_ATTACK_STEPS !== undefined) console.log(JSON.stringify({ tables, commands, hands, fewest, events: [...totals] }));
       // The attack is worth something only if the game went on under it.
       expect(hands).toBeGreaterThan(tables * 15);
-      for (const type of ['attempt-voided', 'rebought', 'seat-left', 'seat-returned', 'cards-shown', 'rabbit-shown', 'time-bought', 'config-changed', 'host-changed', 'game-chosen']) {
+      for (const type of ['attempt-voided', 'rebought', 'seat-left', 'seat-returned', 'seat-cleared', 'cards-shown', 'rabbit-shown', 'time-bought', 'config-changed', 'host-changed', 'game-chosen']) {
         expect(totals.get(type) ?? 0, type).toBeGreaterThan(0);
       }
     },
