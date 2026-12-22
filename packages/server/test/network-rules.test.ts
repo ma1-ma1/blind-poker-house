@@ -24,6 +24,12 @@ const three = (base: string) =>
 const views = (client: ProgramClient) =>
   client.frames.map((raw) => JSON.parse(raw) as ServerMessage).flatMap((message) => (message.type === 'view' ? [message.view] : []));
 
+/**
+ * Hands with a rabbit, by what this player's device was shown. How many hands end before the river is up to the cards —
+ * 14 to 25 in 200 — so a test that needs rabbits plays until it has them; a count of hands does not promise any.
+ */
+const rabbitsSeen = (client: ProgramClient): number => Object.values(client.keys).filter((entry) => entry.seen?.rabbit !== undefined).length;
+
 describe('the pause after a hand on a new table (stage D7)', () => {
   it('3 s after a pot without a showdown, the host\'s pause after a showdown', async () => {
     running = await startServer({ timing: { keyWindowMs: 1000, turnMs: 60_000, pauseMs: 6000 } });
@@ -39,7 +45,7 @@ describe('rabbit hunting over the network', () => {
     const { tableId, clients } = await three(running.base);
     const [alice, bob] = clients as [ProgramClient, ProgramClient, ProgramClient];
     bob.behaviour = { ...bob.behaviour, rabbit: 1 };
-    await alice.waitFor((view) => view.handsPlayed >= 30 && view.hand?.phase === 'complete', 'thirty hands', 120_000);
+    await alice.waitFor((view) => view.handsPlayed >= 30 && view.hand?.phase === 'complete' && rabbitsSeen(bob) >= 5, 'thirty hands with five rabbits', 120_000);
     alice.send({ type: 'close-table' });
     await bob.waitFor((view) => view.closed !== null, 'closed', 30_000);
     for (const client of clients) {
@@ -84,7 +90,7 @@ describe('stage D5 over the network: rabbit hunting, the random bomb pot and the
     alice.behaviour = { ...alice.behaviour, approve: true };
     bob.behaviour = { ...bob.behaviour, rabbit: 0.7 };
     for (const client of clients) client.poke();
-    await alice.waitFor((view) => view.handsPlayed >= 200 && view.hand?.phase === 'complete', 'two hundred hands', 300_000);
+    await alice.waitFor((view) => view.handsPlayed >= 200 && view.hand?.phase === 'complete' && rabbitsSeen(bob) > 10, 'two hundred hands with rabbits', 300_000);
     alice.send({ type: 'close-table' });
     await bob.waitFor((view) => view.closed !== null, 'closed', 30_000);
 
