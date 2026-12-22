@@ -11,8 +11,8 @@
  * otherwise show its hands under numbers of their own, and nothing would be held to the file. An honest one is there
  * when the device signed in in the middle of a hand; it is in the file like any other.
  *
- * Two things need no file and are wrong at once: a card that became another one between two views, and a straddle that
- * is not the one announced with the attempt, before the keys.
+ * Some things need no file and are wrong at once: a card that became another one between two views, a straddle that is
+ * not the one announced with the attempt, before the keys, and a hand with blinds where the table's rule is a bomb pot.
  *
  * Everything here is a pure function of its arguments.
  */
@@ -118,10 +118,10 @@ function addView(view: TableView, hand: HandView, seat: number, before: HandSeen
     else seen.rabbit = boards as string[][];
   }
 
-  const bomb = hand.bombPot === undefined ? undefined : hand.bombPot !== null;
-  if (before?.bomb !== undefined && bomb !== undefined && before.bomb !== bomb) wrong.add('bomb');
-  const played = before?.bomb ?? bomb;
-  if (played !== undefined) seen.bomb = played;
+  // A hand not said to be a bomb pot is drawn as one with blinds: a server that leaves the word out says no.
+  const bomb = hand.bombPot != null;
+  if (before?.bomb !== undefined && before.bomb !== bomb) wrong.add('bomb');
+  seen.bomb = before?.bomb ?? bomb;
   return { seen, wrong };
 }
 
@@ -135,10 +135,14 @@ export function seenEntry(view: TableView, keys: Readonly<KeyRing>): { id: strin
   if (hand === null || found === null || found[1].straddle === undefined) return null;
   const [id, entry] = found;
   const { seen, wrong } = addView(view, hand, entry.seat, entry.seen);
-  // The straddle was announced with the attempt this hand was dealt from; a bomb pot has none.
-  if (entry.serverCommitment === hand.serverCommitment && hand.history !== undefined) {
-    const straddle = hand.history.find((one) => one.type === 'straddle')?.seat ?? null;
-    if (straddle !== (seen.bomb === true ? null : entry.straddle)) wrong.add('straddle');
+  // What was announced holds for the attempt this hand was dealt from: the straddle, which a bomb pot has not, and the
+  // table's rule, by which some games are always bomb pots.
+  if (entry.serverCommitment === hand.serverCommitment) {
+    if (hand.history !== undefined) {
+      const straddle = hand.history.find((one) => one.type === 'straddle')?.seat ?? null;
+      if (straddle !== (seen.bomb === true ? null : entry.straddle)) wrong.add('straddle');
+    }
+    if (entry.bombRule === true && seen.bomb === false) wrong.add('bomb');
   }
   if (wrong.size > 0) seen.wrong = inOrder(wrong);
   return same(seen, entry.seen) ? null : { id, entry: { ...entry, seen } };
@@ -168,7 +172,7 @@ export function handWrong(view: TableView, keys: Readonly<KeyRing>, shown: Reado
   if (hand === null) return null;
   const entry = entryFor(hand, keys)?.[1];
   const seen = entry === undefined ? shown[shownId(hand)]?.seen : entry.seen;
-  return seenNow(hand.handNo, seen?.wrong ?? []);
+  return seenNow(hand.handNo, seen?.wrong ?? [], entry?.bombRule === true && seen?.bomb === false);
 }
 
 const ORDER = ['own', 'board', 'seat', 'second-run', 'rabbit', 'bomb', 'straddle', 'commitment', 'hand'];
@@ -279,11 +283,16 @@ export function seenLine(handNo: number, parts: readonly SeenPart[]): string {
   return `Раздача ${handNo}: на экране были другие карты, чем в файле (${partWords(parts)})`;
 }
 
-/** The same during the game, when there is no file yet; null when nothing is wrong. */
-export function seenNow(handNo: number, parts: readonly SeenPart[]): string | null {
+/**
+ * The same during the game, when there is no file yet; null when nothing is wrong. `ruled`: the bomb pot is wrong
+ * because the table's rule makes this game one and the hand was dealt with blinds.
+ */
+export function seenNow(handNo: number, parts: readonly SeenPart[], ruled = false): string | null {
   if (parts.length === 0) return null;
   const said = parts.includes('straddle') ? ['страддл не тот, что был объявлен до раскрытия вашего ключа'] : [];
-  const changed = parts.filter((part) => part !== 'straddle');
+  const unplayed = ruled && parts.includes('bomb');
+  if (unplayed) said.push('по правилу стола это бомб-пот, а сдана обычная раздача');
+  const changed = parts.filter((part) => part !== 'straddle' && !(unplayed && part === 'bomb'));
   if (changed.length > 0) said.push(`по ходу раздачи на экране стало другим: ${partWords(changed)}`);
   return `Раздача ${handNo}: ${said.join('; ')}`;
 }

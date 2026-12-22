@@ -130,7 +130,7 @@ describe('the page plays its side of the fairness protocol', () => {
     // The hand is dealt from that attempt: kept as dealt, and the mark of the hand is "included".
     socket.view(view(null, { commitments: set }));
     await settle();
-    expect(ring()['7:1']).toEqual({ ...kept, set, revealed: true, dealt: true, seen: { from: SERVER, cards: {}, boards: [] } });
+    expect(ring()['7:1']).toEqual({ ...kept, set, revealed: true, dealt: true, seen: { from: SERVER, cards: {}, boards: [], bomb: false } });
     expect(states.at(-1)?.marks[7]).toBe('included');
     expect(connection.ownKeys()).toEqual(ring());
 

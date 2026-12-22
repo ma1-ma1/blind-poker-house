@@ -225,6 +225,28 @@ describe('wrong at once, without the file', () => {
     expect(wrongNow([{ bombPot: 6, ...posted(4) }], mine({ straddle: 4 }))).toEqual(['straddle']);
   });
 
+  it('a hand with blinds where the table\'s rule makes the game a bomb pot', () => {
+    const ruled = mine({ bombRule: true });
+    const dealt = watch([{ variant: 'omaha-4-double', bombPot: null }], ruled);
+    expect(dealt['3:1']?.seen?.wrong).toEqual(['bomb']);
+    expect(handKeyMark(view({ hand: hand({ commitments: { '1': 'b'.repeat(64) } }) }), dealt)).toBe('altered');
+    expect(handWrong(view(), dealt)).toBe('Раздача 3: по правилу стола это бомб-пот, а сдана обычная раздача');
+    // At the end too, whatever the file says: there is no draw in it to tell.
+    expect(parts(dealt, file())).toEqual(['bomb']);
+    expect(wrongNow([{ bombPot: 6 }], ruled)).toBeUndefined();
+    expect(wrongNow([{ bombPot: null }])).toBeUndefined();
+    // The rule was announced with my attempt: a hand of another one may have been dealt after the host changed it.
+    expect(wrongNow([{ serverCommitment: 'd'.repeat(64), bombPot: null }], ruled)).toBeUndefined();
+    // A server that leaves the word out of the hand says that it is none.
+    expect(wrongNow([{ bombPot: undefined as unknown as null }], ruled)).toEqual(['bomb']);
+    expect(parts(watch([{ bombPot: undefined as unknown as null }], mine({ bombChance: 50 })), file({ bomb: { chance: 50, played: true } }))).toEqual(['bomb']);
+    // One view a bomb pot and another not, either way round: that is another trouble than the rule.
+    expect(handWrong(view(), watch([{ bombPot: null }, { bombPot: 6 }]))).toBe('Раздача 3: по ходу раздачи на экране стало другим: бомб-пот');
+    expect(handWrong(view(), watch([{ bombPot: 6 }, { bombPot: null }], ruled))).toBe('Раздача 3: по ходу раздачи на экране стало другим: бомб-пот');
+    expect(seenNow(7, ['bomb', 'straddle'], true)).toBe('Раздача 7: страддл не тот, что был объявлен до раскрытия вашего ключа; по правилу стола это бомб-пот, а сдана обычная раздача');
+    expect(seenNow(7, ['own', 'bomb'], true)).toBe('Раздача 7: по правилу стола это бомб-пот, а сдана обычная раздача; по ходу раздачи на экране стало другим: свои карты');
+  });
+
   it('the shield goes red and the line says what', () => {
     const mark = (ring: KeyRing, commitments: Record<string, string> = { '1': 'b'.repeat(64) }) => handKeyMark(view({ hand: hand({ commitments }) }), ring);
     const bad = watch([{ boards: [FLOP] }, { boards: [['Kd', 'Ks', '7c']] }]);

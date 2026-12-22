@@ -360,6 +360,21 @@ describe('a changed server shows a hand that is not the one it publishes (stage 
     expect(seenVerdict(seenCheck(file, owner.keys)).ok).toBe(true);
   }, 60_000);
 
+  it('4-2 dealt with blinds where the table\'s rule makes it a bomb pot: red as soon as it is dealt', async () => {
+    const tamper = (view: TableView): TableView => {
+      const changed = copyOf(view);
+      if (changed.hand !== null) changed.hand.bombPot = null;
+      return changed;
+    };
+    const { file, owner, bob } = await play([1, 2], 6, { tamper, games: ['omaha-4-double'] });
+    // Nothing of it is in the file: the rule draws no lots.
+    expect(file.hands.every((hand) => hand.bomb === undefined)).toBe(true);
+    expect([...bob.marks.values()].every((mark) => mark === 'altered')).toBe(true);
+    expect(seenCheck(file, bob.keys, bob.shown).wrong).toEqual(file.hands.map(({ handNo }) => ({ handNo, parts: ['bomb'] })));
+    expect([...owner.marks.values()].every((mark) => mark === 'included')).toBe(true);
+    expect(seenVerdict(seenCheck(file, owner.keys, owner.shown)).ok).toBe(true);
+  }, 60_000);
+
   it('the chance not announced, 100 in the file', async () => {
     const tamper = (view: TableView): TableView => {
       const changed = copyOf(view);
