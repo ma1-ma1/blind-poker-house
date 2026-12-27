@@ -4698,6 +4698,49 @@ html.table-page body {
   display: none;
 }
 
+/* Whose turn it is: the plate is white and shines whole, the time runs out along its lower edge (stage D10, 9). The
+   winner's plate is cream with gold: the two are not mistaken for each other. */
+.plate-turn {
+  overflow: hidden;
+  outline: 0;
+  background: #f4f5f7;
+  box-shadow:
+    0 0 0 2px #fff,
+    0 0 22px 2px rgba(255, 255, 255, 0.5);
+}
+
+.seat .plate-turn b {
+  color: #4b5160;
+}
+
+.seat .plate-turn i {
+  color: #17181b;
+}
+
+.seat .plate-turn .plate-host {
+  color: #8a6a12;
+}
+
+.timebar,
+.seat-me .timebar {
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 5px;
+  border-radius: 0;
+  background: #cfd4dc;
+}
+
+.timebar span {
+  height: 5px;
+  border-radius: 0;
+  background: #2f9e5f;
+}
+
+.timebar-urgent span {
+  background: var(--red);
+}
+
 /* A phone upright, eight and nine players: three plates stand one over another at a side, 40 px between two of them. The
    fan of the lower one, of two cards as of five, ends under the plate above it. */
 @media (max-width: 899px) and (min-height: 741px) and (orientation: portrait) {

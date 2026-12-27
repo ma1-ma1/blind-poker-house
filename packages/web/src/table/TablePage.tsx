@@ -1191,7 +1191,7 @@ function Felt({
           runout={runout?.seats[seat.seat]}
           lines={runout !== null ? (runout.lines[seat.seat] ?? []) : handLines(view, seat.seat, step)}
           share={seat.toAct ? share : null}
-          urgent={seat.me && seat.toAct && urgent}
+          urgent={seat.toAct && urgent}
           reaction={reactions.find((reaction) => reaction.seat === seat.seat)?.emoji}
           canSit={canSit}
           onSit={onSit}
