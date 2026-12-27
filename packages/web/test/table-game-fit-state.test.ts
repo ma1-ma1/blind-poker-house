@@ -75,8 +75,8 @@ describe('what comes next in a list that repeats a game (stage D9, 7)', () => {
     return { ...base, ...(gameIndex === undefined ? {} : { gameIndex }), config: { ...base.config, seats: 9, schedule: { mode: 'sequence', games: row, change: { every: 'hand' } } } };
   };
 
-  it('is told by the place of the hand in the list, not by its game: the same game again is said too', () => {
-    expect(headerTitle(at(0, 'texas')).next).toBe('дальше Texas');
+  it('is told by the place of the hand in the list, not by its game: the same game again is counted (stage D10, 9)', () => {
+    expect(headerTitle(at(0, 'texas')).next).toBe('ещё 1 раздача · дальше Omaha 4');
     expect(headerTitle(at(1, 'texas')).next).toBe('дальше Omaha 4');
     expect(headerTitle(at(2, 'omaha-4')).next).toBe('дальше 5-2 · Bomb Pot');
     expect(headerTitle(at(3, 'omaha-5-double')).next).toBe('дальше Texas');

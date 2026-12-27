@@ -68,7 +68,7 @@ import {
   parsePrefs,
   parseSession,
   plateLine,
-  potAmount,
+  potParts,
   prefsKey,
   rebuyPanel,
   rebuyRequests,
@@ -1069,7 +1069,8 @@ function Felt({
   const rows = hand === null ? [] : runout !== null ? runout.step.rows : boardRows(hand);
   // Rabbit hunting: the cards that would have come lie in the empty places, dimmed (stage D5).
   const rabbit = hand === null || runout !== null ? [] : rabbitRows(hand);
-  const pot = hand === null ? 0 : potAmount(hand);
+  // The capsule holds the pot of the streets played; "всего" adds the bets on the felt (stage D10, 9).
+  const pot = hand === null ? { pot: 0, total: null } : potParts(hand);
   const sum = useSum(view);
   const ref = useRef<HTMLElement>(null);
   // Board cards new since the last drawing turn over one after another; both boards together (stage D3).
@@ -1126,14 +1127,23 @@ function Felt({
         </div>
       </div>
       <div className="center">
-        {show !== null ? (
-          <Plaque key={`${hand?.handNo}-${step}`} show={show} sum={sum.text} />
-        ) : (
-          <div className={`pot ${pot > 0 ? '' : 'pot-none'}`} title={sum.title(pot)}>
-            <span className="pot-word">POT</span>
-            {sum.text(pot)}
-          </div>
-        )}
+        <div className="pot-slot">
+          {show !== null ? (
+            <Plaque key={`${hand?.handNo}-${step}`} show={show} sum={sum.text} />
+          ) : (
+            <div className={`pot ${pot.pot > 0 || pot.total !== null ? '' : 'pot-none'}`} title={sum.title(pot.pot)}>
+              <span className="pot-word">POT</span>
+              {sum.text(pot.pot)}
+              {pot.total !== null && (
+                <span className="pot-all" title={sum.title(pot.total)}>
+                  всего <b>{sum.text(pot.total)}</b>
+                </span>
+              )}
+            </div>
+          )}
+          {/* A bomb pot is said for the whole hand, not at its start alone. */}
+          {hand !== null && hand.bombPot != null && <div className="bomb-mark">BOMB POT</div>}
+        </div>
         {pace === 'bomb' && (
           <div className="bomb-word" aria-live="polite">
             BOMB POT

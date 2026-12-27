@@ -329,6 +329,18 @@ export function potAmount(hand: HandView): number {
   return hand.result === null ? hand.pot : hand.result.pots.reduce((sum, pot) => sum + pot.amount, 0);
 }
 
+/**
+ * The pot as the felt shows it (stage D10, 9). In the capsule — what the streets already played gathered, with the
+ * antes of a bomb pot and the chips paid for time, without the bets of this street; "всего" — the pot with them, while
+ * there is a bet on the felt (the blinds are bets too). The sizes of a raise and the limit count from the whole, as
+ * before. After the hand: what the pots paid.
+ */
+export function potParts(hand: HandView): { pot: number; total: number | null } {
+  if (hand.result !== null) return { pot: potAmount(hand), total: null };
+  const bets = hand.seats.reduce((sum, seat) => sum + seat.bet, 0);
+  return { pot: hand.pot - bets, total: bets > 0 ? hand.pot : null };
+}
+
 // ---------------------------------------------------------------------------
 // Acting
 // ---------------------------------------------------------------------------
@@ -1328,18 +1340,35 @@ function nextGame(view: TableView): string | null {
   if (view.closed !== null || view.choosing !== null) return null;
   if (dealing && view.attempt !== null) return name(view.attempt.variant);
   if (schedule.mode === 'dealers-choice') return 'дальше выбор баттона';
-  if (schedule.games.length < 2 || schedule.change.every !== 'hand' || hand === null) return null;
+  if (schedule.games.length < 2 || schedule.change.every === 'hands' || hand === null) return null;
   // By the place of the hand in the list, not by its game: a game may be there more than once (stage D9). An older
   // server does not say the place.
   const at = view.gameIndex ?? schedule.games.indexOf(hand.variant);
   if (at < 0 && view.gameIndex === undefined) return null;
-  // As the server plans it: the next game of the list the deck can deal to everyone (5-2 is skipped with nine).
+  // As the server plans it: the games of the list the deck can deal to everyone, in their order (5-2 is skipped with nine).
   const players = nextHandPlayers(view);
+  const coming: string[] = [];
   for (let k = 1; k <= schedule.games.length; k += 1) {
     const game = schedule.games[(at + k) % schedule.games.length] as string;
-    if (gameMaxPlayers(game) >= players) return name(game);
+    if (gameMaxPlayers(game) >= players) coming.push(game);
   }
-  return null;
+  const next = coming[0];
+  if (next === undefined) return null;
+  // The game stays for the round: how many hands that is, the table does not say.
+  if (schedule.change.every === 'round') return `до конца круга · ${name(next)}`;
+  // How many hands the game still has (stage D10, 9): the steps of the row that follow with the same game, then the
+  // first other one. A row of one game never ends: it says the game, as before.
+  const own = schedule.games[((at % schedule.games.length) + schedule.games.length) % schedule.games.length];
+  const more = coming.findIndex((game) => game !== own);
+  if (more <= 0 || hand.variant !== own) return name(next);
+  return `ещё ${more} ${handsWord(more)} · ${name(coming[more] as string)}`;
+}
+
+/** раздача, раздачи, раздач — by the number before it. */
+function handsWord(count: number): string {
+  const [tens, ones] = [count % 100, count % 10];
+  if (tens >= 11 && tens <= 14) return 'раздач';
+  return ones === 1 ? 'раздача' : ones >= 2 && ones <= 4 ? 'раздачи' : 'раздач';
 }
 
 /** The small line on a plate: the nick, and Fold or Away after it. */

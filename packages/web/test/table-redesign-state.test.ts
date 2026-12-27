@@ -64,7 +64,7 @@ describe('the words and numbers of the felt', () => {
     expect(headerTitle(view()).next).toBeNull(); // one game only
     const round = view();
     round.config = { ...round.config, schedule: { mode: 'sequence', games: ['texas', 'omaha-4'], change: { every: 'round' } } };
-    expect(headerTitle(round).next).toBeNull();
+    expect(headerTitle(round).next).toBe('до конца круга · дальше Omaha 4');
     // Dealing the next one: its game, whatever the schedule.
     const attempt = { variant: 'omaha-4', handNo: 4, attemptNo: 1, seats: [1, 4, 6], serverCommitment: 'c', phase: 'commit' as const, deadline: 0, committed: [], commitments: null, revealed: [] };
     expect(headerTitle(view({ hand: done(), attempt })).next).toBe('дальше Omaha 4');

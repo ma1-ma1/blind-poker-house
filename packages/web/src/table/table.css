@@ -5118,3 +5118,166 @@ html.table-page body {
   }
 }
 
+/* ---------------------------------------------------------------------------
+   Stage D10, point 9: the table during a hand reads at a glance. The capsule in the middle holds the pot of the streets
+   played, a small "всего" on its upper right corner the pot with the bets of this street; a bomb pot keeps its mark
+   under the capsule for the whole hand; the chips in front of a player are as big as the stack in the plate, and Check
+   is a white capsule in their place.
+   --------------------------------------------------------------------------- */
+
+.pot-slot {
+  position: relative;
+  display: flex;
+  align-self: stretch;
+  justify-content: center;
+}
+
+.pot {
+  position: relative;
+}
+
+.pot-all {
+  position: absolute;
+  z-index: 2;
+  right: -4px;
+  bottom: calc(100% - 7px);
+  height: 18px;
+  padding: 0 7px;
+  border-radius: 9px;
+  background: #07080a;
+  color: #cfe9db;
+  font-size: 11px;
+  line-height: 18px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.pot-all b {
+  color: #f4f5f7;
+  font-weight: 800;
+}
+
+/* The mark hangs from the lower edge of the capsule; the boards give it room. */
+.bomb-mark {
+  position: absolute;
+  z-index: 2;
+  left: 50%;
+  top: calc(100% - 4px);
+  height: 14px;
+  padding: 0 7px;
+  border-radius: 4px;
+  background: #f4c542;
+  color: #17181b;
+  font-size: 9.5px;
+  line-height: 14px;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  white-space: nowrap;
+  translate: -50% 0;
+}
+
+.pot-slot:has(> .bomb-mark) {
+  margin-bottom: 6px;
+}
+
+.seat .bet {
+  background: #f4c542;
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.4);
+}
+
+.seat .say {
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.4);
+}
+
+@media not all and (min-width: 900px) and (min-height: 560px) {
+  .table,
+  .side-mine {
+    --chip: 30px;
+  }
+
+  .seat .bet,
+  .seat .say {
+    padding: 0 11px;
+    font-size: 17px;
+    font-weight: 800;
+  }
+
+  .seat .say {
+    font-size: 15px;
+  }
+
+  .seat .bet-l {
+    padding: 0 9px;
+    font-size: 14px;
+  }
+}
+
+/* A short phone, and a phone on its side: the same, a size down. */
+@media (max-height: 740px) and (orientation: portrait) {
+  .table {
+    --chip: 24px;
+  }
+
+  .seat .bet,
+  .seat .say {
+    padding: 0 9px;
+    font-size: 14px;
+  }
+
+  .seat .say {
+    font-size: 13px;
+  }
+
+  .seat .bet-l {
+    padding: 0 7px;
+    font-size: 12px;
+  }
+}
+
+@media (max-height: 512px) and (orientation: landscape) {
+  .table,
+  .side-mine {
+    --chip: 22px;
+  }
+
+  .seat .bet,
+  .seat .say {
+    padding: 0 8px;
+    font-size: 13px;
+  }
+
+  .seat .say {
+    font-size: 12px;
+  }
+
+  .seat .bet-l {
+    padding: 0 6px;
+    font-size: 11px;
+  }
+}
+
+@media (min-width: 900px) and (min-height: 560px) {
+  .pot-all {
+    right: calc(-6 * var(--u));
+    bottom: calc(100% - 9 * var(--u));
+    height: calc(22 * var(--u));
+    padding: 0 calc(9 * var(--u));
+    border-radius: calc(11 * var(--u));
+    font-size: calc(14 * var(--u));
+    line-height: calc(22 * var(--u));
+  }
+
+  .bomb-mark {
+    top: calc(100% - 5 * var(--u));
+    height: calc(17 * var(--u));
+    padding: 0 calc(9 * var(--u));
+    border-radius: calc(5 * var(--u));
+    font-size: calc(11 * var(--u));
+    line-height: calc(17 * var(--u));
+  }
+
+  .pot-slot:has(> .bomb-mark) {
+    margin-bottom: calc(6 * var(--u));
+  }
+}
