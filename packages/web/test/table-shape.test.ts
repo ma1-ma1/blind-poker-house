@@ -110,6 +110,40 @@ describe('under the table of a phone held upright (stage D11, 11)', () => {
   });
 });
 
+describe('the names of a hand on a phone held upright are one block (stage D11, 12)', () => {
+  const PHONE = '@media (max-width: 899px) and (orientation: portrait)';
+
+  it('a rectangle with corners of 5 px at the right edge of its plate, its rows of 13 px touching', () => {
+    const block = rule('.table > .seat > .tags', PHONE);
+    expect(block).toMatch(/border-radius: 5px;/);
+    expect(block).toMatch(/right: calc\(var\(--plate-w\) \/ -2\);/);
+    // Of another player: over the upper edge of the plate, never on it.
+    expect(block).toMatch(/bottom: calc\(var\(--plate-h\) \/ 2\);/);
+    const row = rule('.table > .seat > .tags .tag', PHONE);
+    expect(row).toMatch(/height: 13px;/);
+    expect(row).toMatch(/border-radius: 0;/);
+    expect(row).toMatch(/background: #23262e;/);
+    expect(row).toMatch(/font-size: clamp\(8px, .*, 9px\);/);
+    expect(rule('.table > .seat > .tags .tag + .tag', PHONE)).toMatch(/background: #15171c;/);
+  });
+
+  it('mine lies on my plate, 8 px over its upper edge, and takes three quarters of its width at most', () => {
+    const mine = rule('.table > .seat-me > .tags', PHONE);
+    expect(mine).toMatch(/top: calc\(var\(--plate-h\) \/ -2 - 8px\);/);
+    expect(mine).toMatch(/--tags-max: calc\(var\(--plate-w\) \* 0\.75\);/);
+    // The nick ends before the block.
+    expect(rule('.table > .seat-me:has(> .tags > .tag + .tag) .plate b', PHONE)).toMatch(/max-width: calc\(100% - /);
+  });
+
+  it('the board is a label at the left of its row: "1 · " is not written there; a board won is filled with its colour', () => {
+    expect(rule('.tags .tag-sep', PHONE)).toMatch(/display: none;/);
+    expect(rule('.table > .seat > .tags .tag-b0', PHONE)).toMatch(/background: var\(--board1\);/);
+    expect(rule('.table > .seat > .tags .tag-b1', PHONE)).toMatch(/background: var\(--board2\);/);
+    // A laptop keeps "1 · PAIR (A)": the separator is hidden on a phone alone.
+    expect(rule('.tags .tag-sep')).toBe('');
+  });
+});
+
 describe('the line of the winner in the place of the pot', () => {
   it('takes the whole width of its row inside the wrapper of the pot', () => {
     expect(rule('.pot-slot > .plaque-slot')).toMatch(/flex: 1 1 auto;/);

@@ -5868,3 +5868,151 @@ html.table-page body {
     transition: none;
   }
 }
+
+/* ---------------------------------------------------------------------------
+   Stage D11, point 12: on a phone held upright the names of a hand are one block — a rectangle with rounded corners,
+   its rows touching and as wide as the longest name, the board a small label at the left of its row. Mine lies on the
+   upper right corner of my plate, 8 px over its edge, so my cards keep all but their lowest 8 px; the nick gives it
+   room. An open hand of another player has the same block over the upper edge of its plate, never on it. The states
+   are those of the ribbon it replaces: a board won is filled with its colour, a board lost is grey, a percent stands
+   in the place of the label in the show of an all-in. A laptop keeps its ribbons.
+   --------------------------------------------------------------------------- */
+
+@media (max-width: 899px) and (orientation: portrait) {
+  .table > .seat > .tags {
+    --tags-max: var(--plate-w);
+    z-index: 6;
+    left: auto;
+    right: calc(var(--plate-w) / -2);
+    top: auto;
+    bottom: calc(var(--plate-h) / 2);
+    width: max-content;
+    max-width: var(--tags-max);
+    align-items: stretch;
+    border-radius: 5px;
+    overflow: hidden;
+  }
+
+  .table > .seat-me > .tags {
+    --tags-max: calc(var(--plate-w) * 0.75);
+    top: calc(var(--plate-h) / -2 - 8px);
+    bottom: auto;
+  }
+
+  .table > .seat > .tags .tag {
+    position: static;
+    display: flex;
+    align-items: center;
+    max-width: none;
+    height: 13px;
+    padding: 0 5px;
+    border-radius: 0;
+    background: #23262e;
+    color: #fff;
+    /* 9 px; a name too long for the block is set smaller, to 8 px. */
+    font-size: clamp(8px, calc((var(--tags-max) - var(--tags-lab, 0px) - 5px) / var(--tags-em, 10)), 9px);
+    line-height: 13px;
+    font-weight: 600;
+    letter-spacing: 0;
+    transform: none;
+  }
+
+  .table > .seat > .tags .tag + .tag {
+    background: #15171c;
+  }
+
+  .table > .seat > .tags .tag-b0 {
+    background: var(--board1);
+    color: #111317;
+  }
+
+  .table > .seat > .tags .tag-b1 {
+    background: var(--board2);
+    color: #111317;
+  }
+
+  .table > .seat > .tags .tag-gold {
+    background: var(--brass);
+    color: #111317;
+  }
+
+  .table > .seat > .tags :is(.tag-lost, .tag-out) {
+    color: #8b929e;
+  }
+
+  /* The label of the board: its number in its colour, dimmed; on a row filled with the colour — dark. */
+  .tags .tag-ix {
+    flex: none;
+    width: calc(var(--tags-lab, 14px) - 5px);
+    font-weight: 800;
+    opacity: 0.8;
+  }
+
+  .tags .tag-ix-0 {
+    color: var(--board1);
+  }
+
+  .tags .tag-ix-1 {
+    color: var(--board2);
+  }
+
+  .tags :is(.tag-b0, .tag-b1) .tag-ix {
+    color: #111317;
+  }
+
+  .tags .tag-sep {
+    display: none;
+  }
+
+  .tags .tag-words {
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    text-align: center;
+    text-overflow: ellipsis;
+  }
+
+  .table > .seat > .tags .pct {
+    flex: none;
+    min-width: calc(var(--tags-lab, 30px) - 5px);
+    margin-right: 0;
+  }
+
+  /* Two rows reach the line of my nick: it ends before the block. */
+  .table > .seat-me:has(> .tags > .tag + .tag) .plate b {
+    /* The block is the label, the words and 5 px at each end of them; the plate's own padding is 12 px, the gap 4 px. */
+    max-width: calc(100% - min(var(--plate-w) * 0.75, var(--tags-lab, 0px) + 5px + var(--tags-em, 0) * 9px) + 8px);
+  }
+}
+
+/* A low phone, seven to nine at the table: the hands of the side seats hang under their plates. The block is on the
+   side the cards hang at, over their lower edge; on two boards, where such a hand begins lower, between the plate and
+   the cards. Beside my plate it ends before it. */
+@media (max-height: 740px) and (orientation: portrait) {
+  .table:is([data-seats='7'], [data-seats='8'], [data-seats='9']) > .spot-LH:has(> .shown) > .tags,
+  .table:is([data-seats='8'], [data-seats='9']) > .spot-LL:has(> .shown) > .tags {
+    left: calc(var(--plate-w) / -2);
+    right: auto;
+  }
+
+  .table:is([data-seats='8'], [data-seats='9']) > :is(.spot-LL, .spot-RL):has(> .shown) > .tags {
+    --tags-max: min(var(--plate-w), calc((100vw - var(--me-w)) / 2 - 8px));
+  }
+
+  .rows-2:is([data-seats='7'], [data-seats='8'], [data-seats='9']) > :is(.spot-LH, .spot-RH):has(> .shown) > .tags {
+    top: calc(var(--plate-h) / 2);
+  }
+}
+
+/* A low narrow phone, four or six at the table: the plate in the middle of the top comes down beside the upper side
+   seats — their blocks keep to the outer edge and end before it. */
+@media (max-height: 740px) and (max-width: 380px) and (orientation: portrait) {
+  .table:is([data-seats='4'], [data-seats='6']) > :is(.spot-LH, .spot-RH) > .tags {
+    --tags-max: 106px;
+  }
+
+  .table:is([data-seats='4'], [data-seats='6']) > .spot-LH > .tags {
+    left: calc(var(--plate-w) / -2);
+    right: auto;
+  }
+}

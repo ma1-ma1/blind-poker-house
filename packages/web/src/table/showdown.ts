@@ -211,6 +211,18 @@ export function lineEm(line: HandLine): number {
 }
 
 /**
+ * A phone: the names of a hand are one block at its plate (stage D11, 12) — rows of one width, the longest name's; the
+ * board is a small label at the left of its row, and in the show of an all-in its percent stands there. `em`: how wide
+ * the longest words are, in ems; `label`: the room of the label in px (none on one board).
+ */
+export function tagBlock(lines: readonly HandLine[]): { em: number; label: number } | null {
+  if (lines.length === 0) return null;
+  const em = Math.max(...lines.map((line) => (line.words === null ? 0 : lineEm({ ...line, board: null, percent: null }))));
+  const label = lines.some((line) => line.percent !== null) ? 30 : lines.some((line) => line.board !== null) ? 14 : 0;
+  return { em, label };
+}
+
+/**
  * The names of a seat's hand, a line for each board: my own in play; at the end every hand turned up, and mine though the
  * table has not seen it. `step`: the board whose winner is shown now, null for the whole picture. The cards I folded
  * keep their names, to me alone: what they would have made (stage D11, 5).

@@ -19,6 +19,7 @@ import {
   type BoardShow,
   type HandLine,
   type StepMark,
+  tagBlock,
 } from './showdown';
 import { GamesField } from '../home/GamesField';
 import '../home/door.css';
@@ -1314,6 +1315,8 @@ function Seat({
     ...(model.me && model.cards !== null ? { '--mine-h': handScale(model.cards.length, true, beside) * handLayout(model.cards.length, form).height } : {}),
     // A laptop: how wide the fan in the plate is, in W of its cards.
     '--fan-w': handLayout(fan, 'tight').width,
+    // A phone: the block of my hand's names lies on the upper right of my plate — the nick gives it room (stage D11, 12).
+    ...(model.me && lines.length > 1 ? { '--tags-em': tagBlock(lines)?.em ?? 0, '--tags-lab': `${tagBlock(lines)?.label ?? 0}px` } : {}),
   } as CSSProperties;
   const place = `seat side-${phone.side} lside-${laptop.side} sside-${side.side} ${phone.x < 50 ? 'ph-l' : 'ph-r'} ${laptop.x < 50 ? 'lp-l' : 'lp-r'} spot-${phone.name} sspot-${side.name} lspot-${laptop.name}`;
   if (model.empty) {
@@ -1444,18 +1447,24 @@ function seatEnd(view: TableView, model: SeatModel, mark: SeatShowdown | StepMar
 /** The names of a hand on the lower edge of its cards, a line for each board; in the show of an all-in with the percents. */
 function Ribbon({ lines, style, className = '' }: { lines: HandLine[]; style: CSSProperties; className?: string }) {
   if (lines.length === 0) return null;
+  // A phone draws them as one block: how wide its longest words are, and the room of its labels.
+  const block = tagBlock(lines);
   return (
-    <div className={`tags ${className}`} style={style}>
+    <div className={`tags ${className}`} style={{ ...style, '--tags-em': block?.em ?? 0, '--tags-lab': `${block?.label ?? 0}px` } as CSSProperties}>
       {lines.map((line, k) => (
         <span key={k} className={`tag ${lineClass(line)}`} style={{ '--em': lineEm(line) } as CSSProperties} aria-label={lineText(line)}>
           {line.percent !== null ? (
-            <>
-              <span className={`pct ${line.board === null ? '' : `pct-b${line.board}`} ${line.leader ? 'pct-lead' : ''} ${line.words === null ? 'pct-only' : ''}`}>{line.percent}%</span>
-              {line.words}
-            </>
+            <span className={`pct ${line.board === null ? '' : `pct-b${line.board}`} ${line.leader ? 'pct-lead' : ''} ${line.words === null ? 'pct-only' : ''}`}>{line.percent}%</span>
           ) : (
-            lineText(line)
+            line.board !== null && (
+              // "1 · " before the words; on a phone a label at the left of the row (stage D11, 12).
+              <span className={`tag-ix tag-ix-${line.board}`}>
+                {line.board + 1}
+                <span className="tag-sep"> · </span>
+              </span>
+            )
           )}
+          <span className="tag-words">{line.words}</span>
         </span>
       ))}
     </div>

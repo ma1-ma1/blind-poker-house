@@ -151,3 +151,34 @@ describe('a phone does not write whose turn it is (stage D11, 10): the white pla
     }
   });
 });
+
+describe('a phone: the names of a hand are one block (stage D11, 12)', () => {
+  const line = (board: number | null, words: string | null, percent: number | null = null) => ({ board, percent, leader: false, words, state: 'now' as const });
+
+  it('its rows are as wide as the longest name; the board is a label at the left, not "1 · " in the words', async () => {
+    const { tagBlock, lineEm } = await import('../src/table/showdown.js');
+    const two = tagBlock([line(0, 'THREE OF A KIND (6)'), line(1, 'STRAIGHT (A)')]);
+    // The longest words alone, without the number of the board.
+    expect(two?.em).toBeGreaterThan(8);
+    expect(two?.em).toBeLessThan(lineEm(line(0, 'THREE OF A KIND (6)')));
+    expect(two?.label).toBe(14);
+    // One board: no label.
+    expect(tagBlock([line(null, 'PAIR (K)')])).toMatchObject({ label: 0 });
+    expect(tagBlock([])).toBeNull();
+  });
+
+  it('in the show of an all-in the percent of the board stands in the place of the label, and needs more room', async () => {
+    const { tagBlock } = await import('../src/table/showdown.js');
+    expect(tagBlock([line(0, 'PAIR (A)', 22), line(1, 'FLUSH (K)', 100)])).toMatchObject({ label: 30 });
+    // Before the flop: the percent alone.
+    expect(tagBlock([line(null, null, 48)])).toMatchObject({ label: 30, em: 0 });
+  });
+
+  it('the longest name there is fits my plate at 8 px: three quarters of 164 px', async () => {
+    const { tagBlock } = await import('../src/table/showdown.js');
+    for (const words of ['THREE OF A KIND (10)', 'STRAIGHT FLUSH (10)', 'FULL HOUSE (10, 10)', 'FOUR OF A KIND (10)']) {
+      const block = tagBlock([line(0, words), line(1, 'PAIR (2)')])!;
+      expect(block.label + 5 + block.em * 8, words).toBeLessThanOrEqual(164 * 0.75);
+    }
+  });
+});
