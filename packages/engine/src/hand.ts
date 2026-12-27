@@ -582,10 +582,11 @@ export function legalActions(state: HandState): LegalActions | null {
   let max = allIn;
   if (specOf(state).limit === 'pot-limit') {
     // To the bet to match plus the pot after calling: what was in before the street,
-    // every bet of the street, and this player's call.
+    // every bet of the street, and this player's call. The chips paid for time are in the pot too (27.12.2026): the
+    // limit is the pot the table shows, and it only grew by them, so an older journal plays as it did.
     const before = state.seats.reduce((sum, entry) => sum + entry.committed - entry.bet, 0);
     const street = state.seats.reduce((sum, entry) => sum + entry.bet, 0);
-    const pot = state.level + before + street + owed;
+    const pot = state.level + before + street + owed + state.dead;
     // The smallest full bet or raise is always allowed, even when the pot is smaller.
     max = Math.min(allIn, Math.max(pot, fullRaise));
   }
