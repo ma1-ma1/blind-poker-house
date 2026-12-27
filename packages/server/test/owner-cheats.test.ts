@@ -423,7 +423,7 @@ describe('a changed server shows a hand that is not the one it publishes (stage 
 
   it('an honest game of 200 hands of every game finds nothing', async () => {
     // What the game must have had, by what the owner's device saw: two boards, thrown cards, second runs, rabbits, bomb
-    // pots by the draw, hands shown in part. It is played on until it has, however the cards fall.
+    // pots by the draw, hands shown in part and late. It is played on until it has, however the cards fall.
     const had = (client: ProgramClient) => {
       const seen = Object.values(client.keys).flatMap((entry) => (entry.seen === undefined ? [] : [{ ...entry.seen, seat: entry.seat, ruled: entry.bombRule === true }]));
       return {
@@ -432,6 +432,8 @@ describe('a changed server shows a hand that is not the one it publishes (stage 
         rabbits: seen.filter((hand) => hand.rabbit !== undefined).length,
         bombs: seen.filter((hand) => hand.bomb === true && !hand.ruled).length,
         inPart: seen.filter((hand) => Object.entries(hand.cards).some(([seat, cards]) => Number(seat) !== hand.seat && cards.length === 1)).length,
+        // Shown while the next hand was being set up: kept with the hand they were dealt in (stage D9).
+        late: client.seenLate.size,
       };
     };
     const enough = (client: ProgramClient) => Object.values(had(client)).every((count) => count >= 3);
@@ -442,7 +444,7 @@ describe('a changed server shows a hand that is not the one it publishes (stage 
       pauseMs: 30,
       until: ([owner]) => enough(owner as ProgramClient),
       ready: (all) => {
-        for (const client of all) client.behaviour = { ...client.behaviour, straddle: true, allIn: 0.08, show: 0.5, rabbit: 0.3 };
+        for (const client of all) client.behaviour = { ...client.behaviour, straddle: true, allIn: 0.08, show: 0.5, showLate: 0.3, rabbit: 0.3 };
       },
     });
     for (const client of clients) {

@@ -80,6 +80,7 @@ import {
   SHOWDOWN_SECONDS,
   settingsSaveable,
   showdownMarks,
+  showBeside,
   showPanel,
   statusLine,
   summaryText,
@@ -1668,10 +1669,11 @@ function ZoneBody({
       return (
         <>
           <StatusRow text="Вы в Away" hot sub={awayNote(awayBy)} />
-          <div className="acts acts-1">
+          <div className="acts acts-1 acts-beside">
             <button className="act act-main" type="button" onClick={() => send({ type: 'back' })}>
               Вернуться
             </button>
+            <ShowBeside view={view} send={send} />
           </div>
         </>
       );
@@ -1889,6 +1891,7 @@ function ChoicePanel({ view, send, elapsed }: { view: TableView; send: Send; ela
             {option.game.endsWith('-double') && view.config.bombPot.enabled && <small>Bomb Pot</small>}
           </button>
         ))}
+        <ShowBeside view={view} send={send} className="gm gm-show" />
       </div>
     </>
   );
@@ -1924,6 +1927,7 @@ function RebuyPanel({ view, send, elapsed }: { view: TableView; send: Send; elap
             OK
           </button>
         )}
+        <ShowBeside view={view} send={send} />
       </form>
     </>
   );
@@ -1947,7 +1951,7 @@ function RequestPanel({ view, send }: { view: TableView; send: Send }) {
   return (
     <>
       <StatusRow text={text} hot right={total > 1 ? `ещё ${total - 1}` : undefined} />
-      <div className="acts acts-2">
+      <div className="acts acts-2 acts-beside">
         <button
           className="act act-quiet"
           type="button"
@@ -1962,6 +1966,7 @@ function RequestPanel({ view, send }: { view: TableView; send: Send }) {
         >
           {rebuy !== undefined ? 'Подтвердить' : 'Посадить'}
         </button>
+        <ShowBeside view={view} send={send} />
       </div>
     </>
   );
@@ -2010,6 +2015,17 @@ function ShowPanel({ view, send, sinceEnd, sinceRabbit }: { view: TableView; sen
         {canRabbit(view) && <RabbitButton send={send} />}
       </div>
     </>
+  );
+}
+
+/** All my cards at once, when the zone holds something else of mine to do: a narrow button beside it (stage D9). */
+function ShowBeside({ view, send, className = 'act act-call act-beside' }: { view: TableView; send: Send; className?: string }) {
+  const panel = showBeside(view);
+  if (panel === null) return null;
+  return (
+    <button className={className} type="button" onClick={() => send({ type: 'show-cards', cards: panel.cards })}>
+      Show cards
+    </button>
   );
 }
 

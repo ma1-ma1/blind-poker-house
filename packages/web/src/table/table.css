@@ -1437,6 +1437,30 @@ html.table-page body {
   align-items: center;
 }
 
+/* "Show cards" beside what the zone asks of me (stage D9): a narrow button in two lines at the end of the row. */
+.acts-beside:has(.act-beside),
+.acts-rebuy:has(.act-beside) {
+  display: flex;
+}
+
+.acts-beside .act:not(.act-beside),
+.acts-rebuy:has(.act-beside) .act-main {
+  flex: 1;
+  min-width: 0;
+}
+
+.acts-rebuy:has(.act-beside) .other {
+  width: 112px;
+}
+
+.act-beside {
+  flex: none;
+  width: 72px;
+  font-size: 15px;
+  line-height: 18px;
+  white-space: normal;
+}
+
 .act {
   position: relative;
   height: var(--act-h);
@@ -1717,6 +1741,11 @@ html.table-page body {
   line-height: 14px;
   font-weight: 700;
   color: var(--muted);
+}
+
+.gm-show {
+  background: var(--white);
+  color: var(--ink);
 }
 
 .show-cards {

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { checkOutcome, errorText, keysVerdict, logText, ownKeysCheck, showPanel, statusLine, summaryText } from '../src/table/state.js';
+import { checkOutcome, errorText, keysVerdict, logText, ownKeysCheck, bottomZone, showBeside, showPanel, statusLine, summaryText } from '../src/table/state.js';
 import type { HandView, LogEntryView, PlayerView, TableView } from '../src/table/types.js';
 
 const player = (over: Partial<PlayerView>): PlayerView => ({
@@ -42,10 +42,19 @@ function view(over: Partial<TableView> = {}, you = 'ann'): TableView {
 }
 
 describe('show the cards', () => {
-  it('after the hand, before the next, my cards not yet seen by the table', () => {
+  const attempt: TableView['attempt'] = {
+    variant: 'texas', handNo: 8, attemptNo: 1, seats: [1, 2], serverCommitment: 'c', phase: 'commit', deadline: 0, committed: [], commitments: null, revealed: [],
+  };
+
+  it('after the hand, until the next is dealt, my cards not yet seen by the table', () => {
     expect(showPanel(view())).toEqual({ cards: ['As', 'Kd'] });
     expect(showPanel(view({ hand: hand({ phase: 'betting' }) }))).toBeNull();
-    expect(showPanel(view({ attempt: { variant: 'texas', handNo: 8, attemptNo: 1, seats: [1, 2], serverCommitment: 'c', phase: 'commit', deadline: 0, committed: [], commitments: null, revealed: [] } }))).toBeNull();
+    // 27.12.2026: the last hand is on the table through the keys of the next one and the button's choice of the game.
+    expect(showPanel(view({ attempt }))).toEqual({ cards: ['As', 'Kd'] });
+    expect(bottomZone(view({ attempt }))).toBe('show');
+    const choosing = { chooser: 2, options: ['texas', 'pineapple'], fallback: 'texas', deadline: 9000 };
+    expect(bottomZone(view({ choosing }))).toBe('show');
+    expect(showPanel(view({ attempt, hand: hand({ handNo: 8, phase: 'betting', toAct: 2, result: null }) }))).toBeNull();
     expect(showPanel(view({}, 'cat'))).toBeNull();
     // Turned up at the showdown already: nothing to show.
     expect(showPanel(view({ hand: hand({ result: { ...(hand().result as NonNullable<HandView['result']>), shown: [1] } }) }))).toBeNull();
@@ -53,6 +62,27 @@ describe('show the cards', () => {
     const pine = hand({ variant: 'pineapple', seats: hand().seats.map((s) => (s.seat === 1 ? { ...s, cards: ['As', 'Kd', '7c'], thrown: '7c' } : s)) });
     expect(showPanel(view({ hand: pine }))).toEqual({ cards: ['As', 'Kd'] });
     expect(showPanel(view({ closed: { at: 1, reason: 'host' } }))).toBeNull();
+  });
+
+  it('beside what I have to do in the zone: the choice of the game, chips, the requests to the host, Away', () => {
+    const cards = { cards: ['As', 'Kd'] };
+    const choosing = { chooser: 1, options: ['texas', 'pineapple'], fallback: 'texas', deadline: 9000 };
+    const mine = (over: Partial<PlayerView>) => PLAYERS.map((p) => (p.playerId === 'ann' ? { ...p, ...over } : p));
+    const cases: Array<[string, TableView]> = [
+      ['choice', view({ choosing })],
+      ['rebuy', view({ players: mine({ stack: 0, rebuyUntil: 5000 }) })],
+      ['requests', view({ players: PLAYERS.map((p) => (p.playerId === 'bob' ? { ...p, rebuyRequest: 200 } : p)) })],
+      ['requests', view({ attempt, players: [...PLAYERS, player({ playerId: 'eve', nick: 'Ева', request: { seat: 3, buyIn: 200 } })] })],
+      ['away', view({ players: mine({ away: true }) })],
+    ];
+    for (const [zone, one] of cases) {
+      expect(bottomZone(one)).toBe(zone);
+      expect(showBeside(one), zone).toEqual(cards);
+    }
+    // The panel itself needs no second button, and there is none when there is nothing to show.
+    expect(showBeside(view())).toBeNull();
+    expect(showBeside(view({ choosing, hand: hand({ result: { ...(hand().result as NonNullable<HandView['result']>), shown: [1] } }) }))).toBeNull();
+    expect(showBeside(view({ choosing, hand: null }))).toBeNull();
   });
 });
 

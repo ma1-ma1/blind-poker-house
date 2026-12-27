@@ -43,6 +43,27 @@ describe('what is kept', () => {
     expect(seenEntry(view({ hand: hand({ handNo: 4 }) }), ring)).toBeNull();
   });
 
+  it('cards shown while the next hand is being set up go to the hand they were dealt in, not to the new attempt (27.12.2026)', () => {
+    const over = { boards: [FLOP], phase: 'complete' as const };
+    const next = mine({ handNo: 4, serverCommitment: 'd'.repeat(64), commitment: 'e'.repeat(64) });
+    const ring: KeyRing = { ...watch([over]), '4:1': next };
+    const attempt: TableView['attempt'] = {
+      handNo: 4, attemptNo: 1, variant: 'texas', seats: [1, 4, 6], serverCommitment: next.serverCommitment, phase: 'reveal', deadline: 0,
+      committed: [1, 4, 6], commitments: { '1': next.commitment }, revealed: [], bombChance: 0, straddle: 6,
+    };
+    const late = view({ hand: hand({ ...over, seats: seats({ 1: ANN, 4: ['7d', '7h'] }) }), attempt });
+    const kept = seenEntry(late, ring);
+    expect(kept?.id).toBe('3:1');
+    expect(kept?.entry.seen).toMatchObject({ from: C, cards: { '1': ANN, '4': ['7d', '7h'] } });
+    expect(kept?.entry.seen?.wrong).toBeUndefined();
+    ring['3:1'] = kept?.entry as KeyEntry;
+    expect(ring['4:1']).toEqual(next);
+    expect(handWrong(late, ring)).toBeNull();
+    expect(seenCheck(file({ boards: [FLOP] }), ring)).toEqual({ hands: 1, wrong: [], unseen: [] });
+    // And they are held to the file like any other: other cards there are red, on that hand.
+    expect(seenCheck(file({ boards: [FLOP], hole: { '1': ANN, '4': ['7d', '7s'], '6': ['2c', '3c'] } }), ring).wrong).toEqual([{ handNo: 3, parts: ['seat-4'] }]);
+  });
+
   it('an entry of an older page, without the terms, is left as it is', () => {
     const { straddle: _none, ...older } = mine();
     expect(watch([{ boards: [FLOP] }], older)['3:1']).toEqual(older);

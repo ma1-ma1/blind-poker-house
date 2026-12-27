@@ -929,9 +929,10 @@ function decideChat(state: TableState, command: Extract<TableCommand, { type: 'c
 
 function decideShowCards(state: TableState, command: Extract<TableCommand, { type: 'show-cards' }>, now: number): DecideResult {
   const hand = state.hand;
-  // After the hand and before the next one.
-  if (hand === null || hand.state.phase !== 'complete' || state.attempt !== null || state.choosing !== null) {
-    return fail('wrong-phase', 'cards are shown after the hand, before the next one');
+  // After the hand and until the cards of the next one are out (27.12.2026): the button choosing a game and the keys of
+  // the next attempt take their seconds, and the last hand is still the hand on the table then.
+  if (hand === null || hand.state.phase !== 'complete') {
+    return fail('wrong-phase', 'cards are shown after the hand, until the next one is dealt');
   }
   const seat = dealtSeat(hand, command.playerId);
   const dealt = seat === null ? undefined : hand.state.seats.find((entry) => entry.seat === seat);

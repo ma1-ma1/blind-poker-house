@@ -780,15 +780,23 @@ export function settingsChanges(form: SettingsForm, config: TableConfigView): Ta
 // Showing cards, the log and the end of the game
 // ---------------------------------------------------------------------------
 
-/** After the hand and before the next: my cards the table has not seen, the thrown one left out. */
+/**
+ * After the hand, for as long as it is the hand on the table (27.12.2026: through the keys of the next one and the
+ * button's choice of the game): my cards the table has not seen, the thrown one left out.
+ */
 export function showPanel(view: TableView): { cards: string[] } | null {
   const hand = view.hand;
   const seat = view.you?.seat ?? null;
-  if (view.closed !== null || hand === null || hand.phase !== 'complete' || view.attempt !== null || view.choosing !== null) return null;
+  if (view.closed !== null || hand === null || hand.phase !== 'complete') return null;
   if (seat === null || (hand.result?.shown ?? []).includes(seat)) return null;
   const mine = hand.seats.find((entry) => entry.seat === seat);
   if (mine?.cards == null) return null;
   return { cards: mine.cards.filter((card) => card !== mine.thrown) };
+}
+
+/** The same cards when the zone is taken by something I have to do: the button to show them stands beside it. */
+export function showBeside(view: TableView): { cards: string[] } | null {
+  return ['choice', 'away', 'rebuy', 'requests'].includes(bottomZone(view)) ? showPanel(view) : null;
 }
 
 const minus = (value: number): string => (value > 0 ? `+${value}` : value < 0 ? `−${-value}` : '0');

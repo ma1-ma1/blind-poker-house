@@ -134,6 +134,9 @@ class Attack {
       this.state = apply(this.state, event);
       this.events.push(event);
       this.counts.set(event.type, (this.counts.get(event.type) ?? 0) + 1);
+      // Until the next cards are out, the last hand's may be shown (27.12.2026): during the keys and the choice too.
+      if (event.type === 'cards-shown' && this.state.attempt !== null) this.counts.set('shown-during-keys', (this.counts.get('shown-during-keys') ?? 0) + 1);
+      if (event.type === 'cards-shown' && this.state.choosing !== null) this.counts.set('shown-during-choice', (this.counts.get('shown-during-choice') ?? 0) + 1);
       if (event.type === 'attempt-started') this.secrets.add(event.serverSecret);
       if (event.type === 'key-revealed') this.secrets.add(event.key);
       const hand = this.state.hand;
@@ -397,6 +400,7 @@ class Attack {
     const handNo = this.pick([attempt?.handNo ?? state.handNo, state.handNo, state.handNo + 1, 0, -1]);
     const attemptNo = this.pick([attempt?.attemptNo ?? 1, 1, 2, 0]);
     const cards = Array.from({ length: this.int(1, 5) }, () => this.pick([...ALL_CARDS, 'XX', '']));
+    const dealt = state.hand === null ? undefined : this.pick(state.hand.state.seats);
     const commands: TableCommand[] = [
       { type: 'act', playerId: who, action: { type: this.pick(['fold', 'check', 'call'] as const) } },
       { type: 'act', playerId: who, action: { type: 'raise', to: this.amount() } },
@@ -417,6 +421,8 @@ class Attack {
       { type: 'leave-seat', playerId: who },
       { type: 'buy-time', playerId: who },
       { type: 'show-cards', playerId: who, cards },
+      // The cards of the last hand at any moment: from the player they were dealt to, and from anybody.
+      ...(dealt === undefined ? [] : [state.hand?.owners[String(dealt.seat)] ?? who, who].map((id): TableCommand => ({ type: 'show-cards', playerId: id, cards: dealt.hole.map(cardToString) }))),
       { type: 'rabbit', playerId: who },
       { type: 'set-straddle', playerId: who, on: this.rand() < 0.7 },
       { type: 'choose-game', playerId: who, game: this.pick(VARIANT_IDS) as VariantId },
@@ -525,7 +531,7 @@ describe('the table under attack', () => {
       if (process.env.BPH_ATTACK_STEPS !== undefined) console.log(JSON.stringify({ tables, commands, hands, fewest, events: [...totals] }));
       // The attack is worth something only if the game went on under it.
       expect(hands).toBeGreaterThan(tables * 15);
-      for (const type of ['attempt-voided', 'rebought', 'seat-left', 'seat-returned', 'seat-cleared', 'cards-shown', 'rabbit-shown', 'time-bought', 'config-changed', 'host-changed', 'game-chosen']) {
+      for (const type of ['attempt-voided', 'rebought', 'seat-left', 'seat-returned', 'seat-cleared', 'cards-shown', 'shown-during-keys', 'shown-during-choice', 'rabbit-shown', 'time-bought', 'config-changed', 'host-changed', 'game-chosen']) {
         expect(totals.get(type) ?? 0, type).toBeGreaterThan(0);
       }
     },

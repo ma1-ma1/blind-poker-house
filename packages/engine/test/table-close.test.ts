@@ -3,6 +3,7 @@ import {
   cardToString,
   legalActions,
   nextDue,
+  replayTable,
   revealFile,
   tableLog,
   type LogHand,
@@ -67,9 +68,89 @@ describe('show the cards', () => {
     table.run({ type: 'show-cards', playerId: 'cat', cards: mine });
     expect(table.view('host').hand?.seats.find((s) => s.playerId === 'cat')?.cards).toEqual(mine);
     expect(handEntries(table, 'bob').at(-1)?.hands.find((h) => h.seat === seatOf(table, 'cat'))).toMatchObject({ cards: mine, shown: 'button' });
-    // The next hand starts: too late.
+    // The next hand is dealt: too late.
     table.deal();
-    expect(table.attempt({ type: 'show-cards', playerId: 'cat', cards: mine })).toMatchObject({ ok: false });
+    expect(table.attempt({ type: 'show-cards', playerId: 'cat', cards: mine })).toMatchObject({ ok: false, error: { code: 'wrong-phase' } });
+  });
+
+  it('until the cards of the next hand are dealt, not until the deal begins: through the exchange of keys, a voided attempt and all (27.12.2026)', () => {
+    // As new tables are: 3 s after a pot without a showdown, then the keys.
+    const table = seated(['texas'], { pauseMs: 6000, pauseByHand: true, foldPauseMs: 3000 });
+    table.deal();
+    const mine = holeOf(table, 'cat');
+    // Everybody folds to the big blind: no showdown.
+    while (table.state.hand?.state.phase !== 'complete') {
+      const legal = legalActions(table.state.hand?.state as NonNullable<TableState['hand']>['state']);
+      table.run({ type: 'act', playerId: idAt(table, legal?.seat as number), action: { type: 'fold' } });
+    }
+    const hand = table.state.handNo;
+    table.now += 4000;
+    table.startAttempt();
+    expect(table.state.attempt).toMatchObject({ handNo: hand + 1, phase: 'commit' });
+    const due = nextDue(table.state);
+    expect(table.run({ type: 'show-cards', playerId: 'cat', cards: [mine[0] as string] })).toEqual([{ type: 'cards-shown', at: table.now, seat: seatOf(table, 'cat'), cards: expect.any(Array) }]);
+    // Neither the attempt nor its clock moves for it.
+    expect(nextDue(table.state)).toEqual(due);
+    expect(table.view('bob').hand?.seats.find((s) => s.playerId === 'cat')?.cards).toEqual([mine[0]]);
+    for (const id of table.inAttempt()) table.commit(id);
+    expect(table.state.attempt?.phase).toBe('reveal');
+    table.run({ type: 'show-cards', playerId: 'cat', cards: mine });
+    // The keys do not come: the attempt is voided, the last hand is still the hand of the table.
+    table.reveal('host');
+    table.tick(table.state.config.keyWindowMs);
+    expect(table.state.voided).toHaveLength(1);
+    expect(table.run({ type: 'show-cards', playerId: 'bob', cards: holeOf(table, 'bob') })).toHaveLength(1);
+    // Shown while the next hand was being set up, the cards are in the log of the hand they were dealt in.
+    const shown = handEntries(table, 'host').at(-1);
+    expect(shown?.handNo).toBe(hand);
+    expect(shown?.hands.find((h) => h.seat === seatOf(table, 'cat'))).toMatchObject({ cards: mine, shown: 'button' });
+    // Somebody not dealt in that hand, a card of another player and a closed table are refused as before.
+    table.seat('dan', 4, 200);
+    table.run({ type: 'back', playerId: 'bob' });
+    table.run({ type: 'back', playerId: 'cat' });
+    table.startAttempt();
+    expect(table.attempt({ type: 'show-cards', playerId: 'dan', cards: mine })).toMatchObject({ ok: false, error: { code: 'not-in-hand' } });
+    expect(table.attempt({ type: 'show-cards', playerId: 'host', cards: mine })).toMatchObject({ ok: false, error: { code: 'bad-card' } });
+    // The journal replays into the same table, and once the new cards are out the old ones are not shown.
+    expect(replayTable(table.events)).toEqual(table.state);
+    for (const id of table.inAttempt()) table.commit(id);
+    for (const id of table.inAttempt()) table.reveal(id);
+    expect(table.state.handNo).toBe(hand + 1);
+    expect(table.attempt({ type: 'show-cards', playerId: 'cat', cards: mine })).toMatchObject({ ok: false, error: { code: 'wrong-phase' } });
+  });
+
+  it("while the button chooses the game; a thrown pineapple card stays hidden then too; the rabbit keeps its own window", () => {
+    const table = new Harness({ ...CONFIG, rabbit: true, schedule: { mode: 'dealers-choice', games: ['pineapple', 'texas'], change: { every: 'hand' } } });
+    table.seat('host', 1, 200);
+    table.seat('bob', 2, 200);
+    table.seat('cat', 3, 200);
+    table.run({ type: 'start', playerId: 'host' });
+    table.startAttempt();
+    table.run({ type: 'choose-game', playerId: idAt(table, table.state.choosing?.chooser as number), game: 'pineapple' });
+    table.deal();
+    // The flop comes, everybody throws a card, then all but one fold.
+    while (table.state.hand?.state.phase !== 'complete') {
+      const hs = table.state.hand?.state as NonNullable<TableState['hand']>['state'];
+      if (hs.phase === 'discard') {
+        const seat = hs.pending[0] as number;
+        table.run({ type: 'act', playerId: idAt(table, seat), action: { type: 'discard', card: cardToString(hs.seats.find((s) => s.seat === seat)?.hole[2] as number) } });
+        continue;
+      }
+      const legal = legalActions(hs) as NonNullable<ReturnType<typeof legalActions>>;
+      table.run({ type: 'act', playerId: idAt(table, legal.seat), action: { type: hs.street !== 'preflop' ? 'fold' : legal.canCheck ? 'check' : 'call' } });
+    }
+    const mine = holeOf(table, 'cat');
+    table.startAttempt();
+    expect(table.state.choosing).not.toBeNull();
+    expect(table.attempt({ type: 'show-cards', playerId: 'cat', cards: [mine[2] as string] })).toMatchObject({ ok: false, error: { code: 'bad-card' } });
+    expect(table.attempt({ type: 'rabbit', playerId: 'cat' })).toMatchObject({ ok: false, error: { code: 'wrong-phase' } });
+    table.run({ type: 'show-cards', playerId: 'cat', cards: mine.slice(0, 2) });
+    expect(table.state.choosing).not.toBeNull();
+    expect(table.view('bob').hand?.seats.find((s) => s.playerId === 'cat')).toMatchObject({ cards: mine.slice(0, 2), thrown: null });
+    table.run({ type: 'close-table', playerId: 'host' });
+    table.run({ type: 'choose-game', playerId: idAt(table, table.state.choosing?.chooser as number), game: 'texas' });
+    table.deal();
+    expect(table.attempt({ type: 'show-cards', playerId: 'cat', cards: mine.slice(0, 2) })).toMatchObject({ ok: false });
   });
 
   it('only a player dealt in; in pineapple only the cards he kept', () => {

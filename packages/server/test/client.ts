@@ -28,6 +28,8 @@ export interface Behaviour {
   straddle?: boolean;
   /** How often to show a part of the hand with the button, once it is over (stage D8). */
   show?: number;
+  /** How often to show the whole hand once the next one is being set up: the keys, the choice of the game (stage D9). */
+  showLate?: number;
 }
 
 export function seeded(seed: number): () => number {
@@ -56,6 +58,8 @@ export class ProgramClient {
   keys: KeyRing = {};
   /** Hands it was shown under numbers it has no key for. */
   shown: ShownHands = {};
+  /** Hands whose cards were shown to this client while the next one was being set up. */
+  seenLate = new Set<number>();
   marks = new Map<number, KeyMark>();
   errors: Array<{ code: string; message: string }> = [];
   notices: string[] = [];
@@ -181,6 +185,7 @@ export class ProgramClient {
       if (dealt !== null) this.keys[dealt.id] = dealt.entry;
       const seen = seenEntry(message.view, this.keys);
       if (seen !== null) this.keys[seen.id] = seen.entry;
+      if (seen !== null && message.view.hand !== null && (message.view.attempt !== null || message.view.choosing !== null)) this.seenLate.add(message.view.hand.handNo);
       const keyless = seenKeyless(message.view, this.keys, this.shown);
       if (keyless !== null) this.shown[keyless.id] = keyless.hand;
       const mark = handKeyMark(message.view, this.keys);
@@ -266,6 +271,14 @@ export class ProgramClient {
         // One card now, sometimes another after it: what the table sees of a hand grows.
         if (this.rand() < (this.behaviour.show as number)) this.send({ type: 'show-cards', cards: [kept[0] as string] });
         if (this.rand() < (this.behaviour.show as number) / 2) this.send({ type: 'show-cards', cards: [kept.at(-1) as string] });
+      }
+    }
+    if (hand !== null && seat !== null && hand.phase === 'complete' && (view.attempt !== null || view.choosing !== null) && view.closed === null && (this.behaviour.showLate ?? 0) > 0) {
+      const mine = hand.seats.find((entry) => entry.seat === seat);
+      const id = `show-late:${hand.handNo}`;
+      if (mine?.cards != null && !(hand.result?.shown ?? []).includes(seat) && !this.acted.has(id)) {
+        this.acted.add(id);
+        if (this.rand() < (this.behaviour.showLate as number)) this.send({ type: 'show-cards', cards: mine.cards.filter((card) => card !== mine.thrown) });
       }
     }
     if (this.behaviour.straddle === true && view.config.straddle === true && view.you?.seat != null && view.you.straddle !== true && view.closed === null) {
