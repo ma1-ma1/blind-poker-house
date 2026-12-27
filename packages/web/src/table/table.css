@@ -3228,15 +3228,10 @@ html.table-page body {
 /* ---------------------------------------------------- phone on its side */
 
 @media (max-height: 512px) and (orientation: landscape) {
-  /* On the side the percent sits inside the plate on the right and the button on the outer corner: the hand at the
-     left end, and once it is open the button gives its corner to it, as during the all-in show. */
+  /* On the side every hand lies at the left end of its plate: the percent is inside the plate, on the right. */
   .ph-r :is(.backs, .shown) {
     left: calc(var(--plate-w) / -2 + 4px);
     right: auto;
-  }
-
-  .seat:has(.shown) .dealer {
-    visibility: hidden;
   }
 }
 
@@ -3264,7 +3259,7 @@ html.table-page body {
     --wb2: clamp(28px, min(12.3cqh, 8.8cqw), 41px);
     /* Other players' hands as small as before: the upper seats lie just under the header. */
     --wo: calc(34.5px * var(--k, 0.667));
-    --plate-w: 100px;
+    --plate-w: 110px;
     --plate-h: 38px;
     --me-w: 120px;
     --me-h: 40px;
@@ -3390,100 +3385,6 @@ html.table-page body {
     top: calc(var(--plate-h) / -2 - 30px);
   }
 
-  /* Bets of the side seats above (or, for the low ones, below) the inner corner: beside the plate is the board. */
-  .sside-left .bet,
-  .sside-left .say {
-    top: calc(var(--plate-h) / -2 - 22px);
-    left: calc(var(--plate-w) / 2 - 30px);
-    right: auto;
-    transform: none;
-  }
-
-  .sside-right .bet,
-  .sside-right .say {
-    top: calc(var(--plate-h) / -2 - 22px);
-    left: auto;
-    right: calc(var(--plate-w) / 2 - 30px);
-    transform: none;
-  }
-
-  .room .sspot-LL .bet,
-  .room .sspot-LL .say,
-  .room .sspot-RL .bet,
-  .room .sspot-RL .say {
-    top: calc(var(--plate-h) / 2 + 2px);
-  }
-
-  .sside-top .bet,
-  .sside-top .say {
-    top: calc(var(--plate-h) / 2 + 3px);
-    left: 0;
-    right: auto;
-    transform: translateX(-50%);
-  }
-
-  .sside-bottom .bet,
-  .sside-bottom .say {
-    top: calc(var(--plate-h) / -2 - 24px);
-    left: calc(var(--plate-w) / 2 - 16px);
-    right: auto;
-    transform: none;
-  }
-
-  .sside-me .bet,
-  .sside-me .say {
-    top: calc(var(--plate-h) / -2 - 24px);
-    left: auto;
-    right: calc(var(--plate-w) / 2 - 20px);
-    transform: none;
-  }
-
-  .sside-top .tags,
-  .sside-bottom .tags {
-    left: calc(var(--plate-w) / 2 + 4px);
-    right: auto;
-    align-items: flex-start;
-  }
-
-  .sside-left .tags .tag,
-  .sside-right .tags .tag {
-    max-width: var(--plate-w);
-    overflow: hidden;
-    text-overflow: ellipsis;
-  }
-
-  .sside-left .tags {
-    top: calc(var(--plate-h) / 2 + 2px);
-    left: calc(var(--plate-w) / -2);
-    right: auto;
-    align-items: flex-start;
-  }
-
-  .sside-right .tags {
-    top: calc(var(--plate-h) / 2 + 2px);
-    left: auto;
-    right: calc(var(--plate-w) / -2);
-    align-items: flex-end;
-  }
-
-  /* The button of a side seat sits on the outer corner: the inner one faces the board. */
-  .sside-right .dealer {
-    left: calc(var(--plate-w) / 2 - 14px);
-  }
-
-  .sside-left .dealer {
-    left: calc(var(--plate-w) / -2 - 6px);
-  }
-
-  .sside-top .dealer,
-  .sside-bottom .dealer {
-    left: calc(var(--plate-w) / 2 - 6px);
-  }
-
-  .seat-me .gain {
-    top: -10px;
-  }
-
   /* The right column: my cards, then the zone. */
   .zone {
     --act-h: 48px;
@@ -3503,7 +3404,7 @@ html.table-page body {
     justify-content: center;
     flex: 1;
     min-height: 0;
-    padding-top: 22px;
+    padding-top: 8px;
   }
 
   .side-mine .mine {
@@ -3518,14 +3419,11 @@ html.table-page body {
     --wb: clamp(36px, 12vh, 56px);
   }
 
-  .side-tags {
-    position: absolute;
-    top: 0;
-    left: 0;
-    right: 0;
-    display: flex;
-    gap: 4px;
-    justify-content: center;
+  /* The names of my hand are a ribbon on its lower edge (the end of this file); without the cards, which the panel for
+     showing them holds then, they stand by themselves. */
+  .side-hand {
+    position: relative;
+    flex: none;
   }
 
   .status {
@@ -3590,12 +3488,18 @@ html.table-page body {
 
 /* ------------------------------------------------ stage D2: the run-out */
 
-.eq {
+/* The place of a seat's percent, and the percent in it (stage D9: apart, for two boards have one each). */
+.eqs {
   position: absolute;
   z-index: 5;
+  display: flex;
+  gap: 4px;
   top: calc(var(--plate-h) / -2 - 32px);
   /* Over the end of the plate, clear of an open hand of three on it (stage D6). */
   left: calc(var(--plate-w) / 2 - 12px);
+}
+
+.eq {
   height: 26px;
   padding: 0 10px;
   border-radius: 13px;
@@ -3607,12 +3511,12 @@ html.table-page body {
   white-space: nowrap;
 }
 
-.ph-r .eq {
+.ph-r .eqs {
   left: auto;
   right: calc(var(--plate-w) / 2 - 12px);
 }
 
-.seat-me .eq {
+.seat-me .eqs {
   top: auto;
   right: auto;
   bottom: calc(var(--plate-h) / 2 + 30px);
@@ -3621,6 +3525,25 @@ html.table-page body {
 
 .eq-lead {
   color: var(--green);
+}
+
+/* Two boards: a percent for each in the colour of its mark, the leader's filled with it (stage D9). */
+.eq-b0 {
+  color: var(--board1);
+}
+
+.eq-b1 {
+  color: var(--board2);
+}
+
+.eq-lead.eq-b0 {
+  background: var(--board1);
+  color: #17181b;
+}
+
+.eq-lead.eq-b1 {
+  background: var(--board2);
+  color: #17181b;
 }
 
 .slot-next {
@@ -3639,179 +3562,33 @@ html.table-page body {
   visibility: hidden;
 }
 
-/*
- * A short phone held upright with eight or nine players: the side seats lie so close that an open hand peeping over its
- * plate covered the stack of the seat above (the "Известно" of stages D1b and D6). There the open hands of the side
- * seats with a seat close above them hang under their plates instead, where the felt is free, ranks up.
- */
-@media (max-height: 740px) and (orientation: portrait) {
-  .table:is([data-seats='8'], [data-seats='9']) :is(.spot-LL, .spot-RL, .spot-LH, .spot-RH) .shown {
-    z-index: 4;
-    top: calc(var(--plate-h) / 2 + 1px);
-    bottom: auto;
-  }
-  /* Their percent of an all-in show goes inside the plate, at its right end: the text is at the left, the hand under it. */
-  .table:is([data-seats='8'], [data-seats='9']) :is(.spot-LL, .spot-RL, .spot-LH, .spot-RH) .eq {
-    top: -11px;
-    left: auto;
-    right: calc(var(--plate-w) / -2 + 8px);
-  }
-}
-
-@media (max-height: 740px) and (orientation: portrait) {
-  .eq {
-    top: calc(var(--plate-h) / -2 - 26px);
-    height: 22px;
-    padding: 0 8px;
-    font-size: 13px;
-    line-height: 22px;
-  }
-
-  /* On a short phone the side seats come down beside my cards: my percent goes inside my plate, on the right. */
-  .seat-me .eq {
-    top: -11px;
-    bottom: auto;
-    left: auto;
-    right: calc(var(--plate-w) / -2 + 8px);
-  }
-}
-
-/*
- * A phone held upright, an all-in show: the two top seats sit close together, and their percents, each over the end of
- * its plate towards the middle, met there («33% 37%» one over the other, 5-2 with eight). Theirs go inside the plate,
- * at its right end, as the short phone's side seats; the plate's text leaves them room.
- */
-@media (max-width: 899px) and (orientation: portrait) {
-  :is(.spot-TL, .spot-TR) .eq {
-    top: -13px;
-    left: auto;
-    right: calc(var(--plate-w) / -2 + 8px);
-  }
-
-  .seat-eq:is(.spot-TL, .spot-TR) .plate {
-    padding-right: 52px;
-  }
-
-  /*
-   * The winnings of a showdown hung under the plate's lower edge, where the open hand of the seat below, peeping over
-   * its own plate, or that plate itself covered them («+210» under Жора's cards, «+300» under Зоя's plate; 5-2 with
-   * eight). Other seats' winnings go inside the plate, small, on the nick's line at its right end: the stack under them
-   * stays whole, and the nick gives them room.
-   */
-  .seat:not(.seat-me) .gain {
-    top: calc(var(--plate-h) / -2 + 4px);
-    left: auto;
-    right: calc(var(--plate-w) / -2 + 5px);
-    transform: none;
-    height: 18px;
-    padding: 0 7px;
-    border-radius: 9px;
-    font-size: 12px;
-    line-height: 18px;
-  }
-
-  .seat:not(.seat-me):has(.gain) .plate b {
-    padding-right: 54px;
-  }
-
-  /* The seat at my left, low beside my cards: five of them cover the inner end of its plate, so its winnings go to the outer one. */
-  .seat.spot-LL:not(.seat-me) .gain {
-    left: calc(var(--plate-w) / -2 + 5px);
-    right: auto;
-  }
-
-  .seat.spot-LL:not(.seat-me):has(.gain) .plate b {
-    padding-right: 0;
-    padding-left: 54px;
-  }
-
-  /*
-   * Eight or nine seats, an all-in show: the seats at my left and right (LL, RL) sit low beside my cards, whose fan
-   * covers the inner ends of their plates and their percents over them, and my percent over my plate's right end lay
-   * on RL's plate («9% n» for «All-in»). All three go inside their plates: mine and RL's at the right end, LL's at the
-   * outer, left one; the text of the plate leaves them room.
-   */
-  .table:is([data-seats='8'], [data-seats='9']) :is(.spot-LL, .spot-RL, .seat-me) .eq {
-    top: 0;
-    bottom: auto;
-    left: auto;
-    right: calc(var(--plate-w) / -2 + 8px);
-    transform: translateY(-50%);
-  }
-
-  .table:is([data-seats='8'], [data-seats='9']) .spot-LL .eq {
-    left: calc(var(--plate-w) / -2 + 8px);
-    right: auto;
-  }
-
-  .table:is([data-seats='8'], [data-seats='9']) .seat-eq:is(.spot-RL, .seat-me) .plate {
-    padding-right: 52px;
-  }
-
-  .table:is([data-seats='8'], [data-seats='9']) .seat-eq.spot-LL .plate {
-    padding-right: 10px;
-    padding-left: 52px;
-  }
-}
-
-/*
- * A short phone held upright: the names of my hand stand in the middle over my cards, where the percents of the side
- * seats, over their plates towards the middle, lay under them. Every other seat's percent goes inside its plate.
- */
-@media (max-height: 740px) and (orientation: portrait) {
-  .seat:not(.seat-me) .eq {
-    top: -11px;
-    left: auto;
-    right: calc(var(--plate-w) / -2 + 8px);
-  }
-
-  .seat-eq:not(.seat-me) .plate {
-    padding-right: 48px;
-  }
-}
-
 @media (min-width: 900px) and (min-height: 560px) {
-  .lside-right .eq {
+  .lside-right .eqs {
     left: auto;
     right: calc(var(--plate-w) / 2 - 12px);
   }
 
-  .lside-left .eq,
-  .lside-top .eq,
-  .lside-bottom .eq {
+  .lside-left .eqs,
+  .lside-top .eqs,
+  .lside-bottom .eqs {
     left: calc(var(--plate-w) / 2 - 12px);
     right: auto;
   }
 
   /* On the laptop my hand's name is beside my cards: my percent goes inside my plate, on the right. */
-  .seat-me .eq {
+  .seat-me .eqs {
     top: -13px;
     bottom: auto;
     left: auto;
     right: calc(var(--plate-w) / -2 + 10px);
   }
-}
 
-@media (max-height: 512px) and (orientation: landscape) {
-  /* On the side there is no room around the plates: the percent sits inside the plate, on the right. */
-  .eq,
-  .sside-left .eq,
-  .sside-right .eq,
-  .sside-top .eq,
-  .sside-bottom .eq,
-  .seat-me .eq {
-    top: -10px;
-    bottom: auto;
-    left: auto;
-    right: calc(var(--plate-w) / -2 + 5px);
-    height: 20px;
-    padding: 0 7px;
-    font-size: 12px;
-    line-height: 20px;
-  }
-
-  .seat-eq .plate {
-    padding-right: 46px;
+  .seat-me .eqs:has(.eq + .eq) {
+    flex-direction: column;
+    align-items: flex-end;
+    gap: 2px;
+    top: 0;
+    transform: translateY(-50%);
   }
 }
 
@@ -4202,4 +3979,608 @@ html.table-page body {
 /* Stage D5: the straddle's chips with their name. */
 .bet-straddle {
   white-space: nowrap;
+}
+
+/* ---------------------------------------------------------------------------
+   Stage D9: on a phone nothing lies under my cards or on them, and every bet is seen whole. What belongs to a seat
+   stays on its own cards and plate — the names of its hand a ribbon where the two meet, the percent and the winnings
+   inside the plate — and only the chips and the button go out on the felt, each to a place nothing else takes at any
+   number of players. The laptop keeps the places of the rules above: nothing here is for it.
+   --------------------------------------------------------------------------- */
+
+@media not all and (min-width: 900px) and (min-height: 560px) {
+  .table,
+  .side-mine {
+    /* A line of the ribbon, and how far it goes down over the plate: to the nick, not on it. */
+    --line: 13px;
+    --lap: 3px;
+    /* The chips: how high, and half of it. */
+    --chip: 22px;
+  }
+
+  /* The ribbon: a line for each board, on the lower edge of the cards, its right end at theirs; a name longer than the
+     hand is wide starts at the left end of the plate. Never outside the hand and its plate. */
+  .table > .seat > .tags,
+  .side-hand > .tags {
+    --w: var(--wo, calc(var(--wb) * var(--k)));
+    /* From the left end of the ribbon's box to the right end of the cards. */
+    --end: calc(2px + var(--w) * var(--hand-w));
+    z-index: 4;
+    top: auto;
+    bottom: calc(var(--plate-h) / 2 - var(--lap));
+    left: calc(var(--plate-w) / -2 + 2px);
+    right: auto;
+    width: calc(var(--plate-w) - 4px);
+    align-items: flex-start;
+    gap: 0;
+    transform: none;
+    pointer-events: none;
+  }
+
+  .table > .seat > .tags .tag,
+  .side-hand > .tags .tag {
+    position: relative;
+    left: var(--end);
+    max-width: 100%;
+    height: var(--line);
+    padding: 0 4px;
+    border-radius: 3px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    font-size: 10px;
+    line-height: var(--line);
+    letter-spacing: -0.01em;
+    transform: translateX(max(-100%, calc(-1 * var(--end))));
+  }
+
+  /* The longest names ("1 · THREE OF A KIND (10)") are a touch smaller: whole within the plate's width. */
+  .table > .seat > .tags .tag-long {
+    padding: 0 3px;
+    font-size: 9.5px;
+  }
+
+  /* The percent of an all-in show: inside the plate, at its right end. */
+  .seat .eqs,
+  .seat-me .eqs {
+    flex-direction: column;
+    align-items: flex-end;
+    gap: 2px;
+    top: 0;
+    bottom: auto;
+    left: auto;
+    right: calc(var(--plate-w) / -2 + 6px);
+    transform: translateY(-50%);
+  }
+
+  .seat .eq {
+    height: 20px;
+    padding: 0 7px;
+    border-radius: 10px;
+    font-size: 13px;
+    line-height: 20px;
+  }
+
+  /* One percent stands on the line of the stack: the nick keeps the whole of its own. */
+  .seat .eqs:not(:has(.eq + .eq)) {
+    transform: translateY(calc(-50% + 9px));
+  }
+
+  .seat-eq .plate i {
+    padding-right: 46px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  /* Two, a line for each board, take the height of the plate. */
+  .seat-eq:has(.eq + .eq) .plate b {
+    padding-right: 46px;
+  }
+
+  .plate i {
+    white-space: nowrap;
+  }
+
+  /* The winnings: inside the plate, on the nick's line at its right end; the nick gives them the room they need. */
+  .seat .gain {
+    top: calc(var(--plate-h) / -2 + 4px);
+    left: auto;
+    right: calc(var(--plate-w) / -2 + 5px);
+    transform: none;
+    height: 18px;
+    padding: 0 7px;
+    border-radius: 9px;
+    font-size: 12px;
+    line-height: 18px;
+  }
+
+  .seat:has(.gain) .plate b {
+    padding-right: calc(var(--gain, 4) * 7.4px + 12px);
+  }
+
+  .seat-me .gain {
+    top: -12px;
+    right: calc(var(--plate-w) / -2 + 8px);
+    height: 24px;
+    padding: 0 9px;
+    border-radius: 12px;
+    font-size: 14px;
+    line-height: 24px;
+  }
+
+  .seat-me:has(.gain) .plate b {
+    padding-right: calc(var(--gain, 4) * 8.6px + 16px);
+  }
+
+  /* The chips in front, and the word of the last action in their place. */
+  .seat .bet,
+  .seat .say {
+    height: var(--chip);
+    padding: 0 8px;
+    border-radius: calc(var(--chip) / 2);
+    font-size: 13px;
+    line-height: var(--chip);
+  }
+
+  .seat .say {
+    font-size: 12px;
+  }
+
+  .seat .bet-l {
+    padding: 0 6px;
+    font-size: 11px;
+  }
+
+  .seat .bet-xl {
+    padding: 0 5px;
+    font-size: 10px;
+  }
+}
+
+@media (max-width: 899px) and (orientation: portrait) {
+  /* Beside the plate, toward the middle. */
+  .side-left :is(.bet, .say) {
+    top: calc(var(--chip) / -2 + var(--drop, 0px));
+    left: calc(var(--plate-w) / 2 + 6px);
+    right: auto;
+    transform: none;
+  }
+
+  .side-right :is(.bet, .say) {
+    top: calc(var(--chip) / -2 + var(--drop, 0px));
+    left: auto;
+    right: calc(var(--plate-w) / 2 + 6px);
+    transform: none;
+  }
+
+  /* Under the plate. */
+  .side-top :is(.bet, .say) {
+    top: calc(var(--plate-h) / 2 + 4px);
+    left: 0;
+    right: auto;
+    transform: translateX(-50%);
+  }
+
+  /* With side seats close under the two top ones (seven players and more) their chips stand in the middle, clear of the
+     plates and cards of those: from the inner end of that plate, and no further than the middle of the table. */
+  .table:is([data-seats='7'], [data-seats='8'], [data-seats='9']) > .spot-TL :is(.bet, .say) {
+    left: calc(var(--edge) + 67px - 25.9cqw);
+    transform: translateX(min(0px, calc(50cqw - var(--edge) - 70px - 100%)));
+  }
+
+  .table:is([data-seats='7'], [data-seats='8'], [data-seats='9']) > .spot-TR :is(.bet, .say) {
+    left: auto;
+    right: calc(var(--edge) + 67px - 25.9cqw);
+    transform: translateX(max(0px, calc(100% - 50cqw + var(--edge) + 70px)));
+  }
+
+  /* The seats beside my cards (LL, RL): under their plates, where the felt is free, the button outside of the chips. */
+  .spot-LL :is(.bet, .say) {
+    top: calc(var(--plate-h) / 2 + 3px);
+    left: calc(var(--plate-w) / -2 + 8px);
+  }
+
+  .spot-RL :is(.bet, .say) {
+    top: calc(var(--plate-h) / 2 + 3px);
+    right: calc(var(--plate-w) / -2 + 8px);
+  }
+
+  .spot-LL:has(.dealer) :is(.bet, .say) {
+    left: calc(var(--plate-w) / -2 + 32px);
+  }
+
+  .spot-RL:has(.dealer) :is(.bet, .say) {
+    right: calc(var(--plate-w) / -2 + 32px);
+  }
+
+  .seat-me :is(.bet, .say) {
+    top: calc(var(--chip) / -2);
+    left: auto;
+    right: calc(var(--plate-w) / 2 + 6px);
+    transform: none;
+  }
+
+  /* The button: over the inner corner of the plate; mine at the right of it; for LL and RL under the plate. */
+  .dealer {
+    left: calc(var(--plate-w) / 2 + 2px);
+  }
+
+  .side-right .dealer,
+  .side-top.ph-r .dealer {
+    left: calc(var(--plate-w) / -2 - 26px);
+  }
+
+  .seat-me .dealer {
+    top: -12px;
+    left: calc(var(--plate-w) / 2 + 6px);
+  }
+
+  .room .spot-LL .dealer,
+  .room .spot-RL .dealer {
+    top: calc(var(--plate-h) / 2 - 3px);
+    left: calc(var(--plate-w) / -2 + 5px);
+  }
+
+  .room .spot-RL .dealer {
+    left: calc(var(--plate-w) / 2 - 29px);
+  }
+
+  .table > .ph-r > .tags {
+    --end: calc(var(--plate-w) - 6px);
+  }
+
+  .table > .seat-me > .tags {
+    --w: calc(var(--wb) * var(--k));
+    --line: 16px;
+    /* Two cards are narrower than most names: the name goes out a little to the right of them, over my own plate. */
+    --out: calc(max(0, 2.2 - var(--hand-w)) * 27px);
+    --end: min(calc(var(--plate-w) - 4px), calc(var(--plate-w) / 2 - 2px + var(--w) * var(--hand-w) / 2 + var(--out)));
+  }
+
+  .table > .seat-me > .tags .tag:nth-child(n) {
+    padding: 0 6px;
+    border-radius: 4px;
+    font-size: 11px;
+  }
+
+  /* Two boards, two lines of the ribbon: where the felt above a hand is free, the hand comes up a little and keeps its
+     ranks clear of them. */
+  .rows-2:is([data-seats='3'], [data-seats='4'], [data-seats='6']) > :is(.spot-LH, .spot-RH) > .shown,
+  .rows-2:is([data-seats='6'], [data-seats='7']) > .spot-LL > .shown {
+    bottom: calc(var(--plate-h) / 2 - 0.08em);
+  }
+
+  /* My cards cover the inner end of the plate at my left: its percent and winnings go to the outer end. */
+  .spot-LL .eqs {
+    left: calc(var(--plate-w) / -2 + 6px);
+    right: auto;
+  }
+
+  .seat-eq.spot-LL .plate i,
+  .seat-eq.spot-LL:has(.eq + .eq) .plate b {
+    padding-right: 0;
+    padding-left: 46px;
+  }
+
+  .seat.spot-LL .gain {
+    left: calc(var(--plate-w) / -2 + 5px);
+    right: auto;
+  }
+
+  .seat.spot-LL:has(.gain) .plate b {
+    padding-right: 0;
+    padding-left: calc(var(--gain, 4) * 7.4px + 12px);
+  }
+}
+
+/* A narrow phone: two bets between two plates have 108 px. */
+@media (max-width: 380px) and (orientation: portrait) {
+  .seat .bet {
+    padding: 0 6px;
+    font-size: 12px;
+  }
+
+  .seat .say {
+    padding: 0 6px;
+    font-size: 11px;
+  }
+
+  .seat .bet-m {
+    padding: 0 4px;
+    font-size: 11px;
+  }
+
+  .seat .bet-l,
+  .seat .bet-xl {
+    padding: 0 4px;
+    font-size: 10px;
+  }
+}
+
+/* A short phone held upright: everything a little smaller, and the side seats' chips a step lower, clear of the top ones'. */
+@media (max-height: 740px) and (orientation: portrait) {
+  .table {
+    --line: 12px;
+    --chip: 18px;
+  }
+
+  .rows-2 {
+    --line: 11px;
+  }
+
+  .room .spot-LH,
+  .room .spot-RH {
+    --drop: 5px;
+  }
+
+  /* Nobody sits above these: their hands can be as big as on a tall phone. */
+  .table:is([data-seats='3'], [data-seats='4'], [data-seats='6']) > :is(.spot-LH, .spot-RH) > :is(.backs, .shown, .tags),
+  .table:is([data-seats='6'], [data-seats='7']) > .spot-LL > :is(.backs, .shown, .tags) {
+    --wo: calc(54px * var(--k));
+  }
+
+  .rows-2 > .side-top > .shown {
+    bottom: calc(var(--plate-h) / 2 - 0.35em);
+  }
+
+  .rows-2 > :is(.spot-L2, .spot-R2) > .shown {
+    bottom: calc(var(--plate-h) / 2 - 0.08em);
+  }
+
+  .side-top :is(.bet, .say) {
+    top: calc(var(--plate-h) / 2 + 2px);
+  }
+
+  .table > .seat > .tags .tag:nth-child(n) {
+    font-size: 9px;
+  }
+
+  .table > .seat-me > .tags {
+    --line: 14px;
+    /* Clear of the plates beside my cards, which come down close to mine. */
+    --out: 12px;
+    --lap: 5px;
+  }
+
+  .table > .seat-me > .tags .tag:nth-child(n) {
+    font-size: 10px;
+  }
+
+  .dealer {
+    width: 20px;
+    height: 20px;
+    font-size: 11px;
+    line-height: 20px;
+  }
+
+  .side-right .dealer,
+  .side-top.ph-r .dealer {
+    left: calc(var(--plate-w) / -2 - 22px);
+  }
+
+  .seat-me .dealer {
+    top: -10px;
+  }
+
+  .room .spot-RL .dealer {
+    left: calc(var(--plate-w) / 2 - 25px);
+  }
+
+  /* From seven players on a seat's open hand, peeping over its plate, would cover the stack of the one above: there the
+     hands of the side seats hang under their plates, ranks up, the ribbon on their lower edge as everywhere. */
+  .table:is([data-seats='7'], [data-seats='8'], [data-seats='9']) :is(.spot-LH, .spot-RH) .shown,
+  .table:is([data-seats='8'], [data-seats='9']) :is(.spot-LL, .spot-RL) .shown {
+    z-index: 4;
+    top: calc(var(--plate-h) / 2 + 1px);
+    bottom: auto;
+  }
+
+  .table:is([data-seats='7'], [data-seats='8'], [data-seats='9']) :is(.spot-LH, .spot-RH):has(.shown) > .tags,
+  .table:is([data-seats='8'], [data-seats='9']) :is(.spot-LL, .spot-RL):has(.shown) > .tags {
+    bottom: calc(var(--plate-h) / -2 - 1px - var(--w) * var(--hand-h));
+  }
+
+  /* On two boards the first of them begins where such a hand ends: the ribbon lies between the plate and the cards. */
+  .rows-2:is([data-seats='7'], [data-seats='8'], [data-seats='9']) > :is(.spot-LH, .spot-RH) > .shown {
+    top: calc(var(--plate-h) / 2 + var(--line) * 2);
+  }
+
+  .rows-2:is([data-seats='7'], [data-seats='8'], [data-seats='9']) > :is(.spot-LH, .spot-RH):has(> .shown) > .tags {
+    top: calc(var(--plate-h) / 2 - 1px);
+    bottom: auto;
+  }
+
+  /* There the button has no room at the corner: over the upper edge, and under a hanging hand not at all. */
+  .table:is([data-seats='7'], [data-seats='8'], [data-seats='9']) .spot-LH .dealer {
+    left: calc(var(--plate-w) / 2 - 24px);
+  }
+
+  .table:is([data-seats='7'], [data-seats='8'], [data-seats='9']) .spot-RH .dealer {
+    left: calc(var(--plate-w) / -2 + 4px);
+  }
+
+  .table:is([data-seats='8'], [data-seats='9']) :is(.spot-LL, .spot-RL):has(.shown) .dealer,
+  .table:is([data-seats='8'], [data-seats='9']) .seat-me:has(.gain) .dealer {
+    visibility: hidden;
+  }
+
+  /* The hands of LL and RL hang on both sides of my plate there: my button goes inside it. */
+  .table:is([data-seats='8'], [data-seats='9']) .seat-me .dealer {
+    left: calc(var(--plate-w) / 2 - 28px);
+  }
+}
+
+/* A phone on its side: a low wide table, my cards in the right column. */
+@media (max-height: 512px) and (orientation: landscape) {
+  .table,
+  .side-mine {
+    --line: 11px;
+    --lap: 2px;
+    --chip: 17px;
+  }
+
+  .table > .seat > .tags .tag {
+    font-size: 9px;
+  }
+
+  .table > .seat > .tags .tag-long {
+    font-size: 8.4px;
+  }
+
+  .seat .bet,
+  .seat .say {
+    padding: 0 6px;
+    font-size: 12px;
+  }
+
+  .seat .bet-l,
+  .seat .bet-xl {
+    font-size: 10px;
+  }
+
+  .seat .eq {
+    height: 18px;
+    padding: 0 6px;
+    border-radius: 9px;
+    font-size: 12px;
+    line-height: 18px;
+  }
+
+  .seat .eqs:not(:has(.eq + .eq)) {
+    transform: translateY(calc(-50% + 7px));
+  }
+
+  .seat-eq .plate i,
+  .seat-eq:has(.eq + .eq) .plate b {
+    padding-right: 42px;
+  }
+
+  .seat .eq + .eq,
+  .seat .eq:has(+ .eq) {
+    height: 17px;
+    line-height: 17px;
+  }
+
+  .seat .gain {
+    top: calc(var(--plate-h) / -2 + 3px);
+    height: 16px;
+    padding: 0 5px;
+    font-size: 11px;
+    line-height: 16px;
+  }
+
+  .seat:has(.gain) .plate b {
+    padding-right: calc(var(--gain, 4) * 6.8px + 8px);
+  }
+
+  /* Under the plates at the sides, at the outer end; under the top ones; over the lower ones, right of their cards. */
+  .sside-left :is(.bet, .say) {
+    top: calc(var(--plate-h) / 2 + 2px);
+    left: calc(var(--plate-w) / -2);
+    right: auto;
+    transform: none;
+  }
+
+  .sside-right :is(.bet, .say) {
+    top: calc(var(--plate-h) / 2 + 2px);
+    left: auto;
+    right: calc(var(--plate-w) / -2);
+    transform: none;
+  }
+
+  .sside-top :is(.bet, .say) {
+    top: calc(var(--plate-h) / 2 + 2px);
+    left: 0;
+    right: auto;
+    transform: translateX(-50%);
+  }
+
+  /* Alone at the top, over the pot: the chips beside the plate. */
+  .sspot-TC :is(.bet, .say) {
+    top: calc(var(--chip) / -2);
+    left: calc(var(--plate-w) / 2 + 6px);
+    transform: none;
+  }
+
+  .sside-bottom :is(.bet, .say) {
+    top: calc(var(--plate-h) / -2 - var(--chip) - 3px);
+    left: calc(var(--plate-w) / 2 - 28px);
+    right: auto;
+    transform: none;
+  }
+
+  .sside-me :is(.bet, .say) {
+    top: calc(var(--plate-h) / -2 - var(--chip) - 3px);
+    left: 0;
+    right: auto;
+    transform: translateX(-50%);
+  }
+
+  /* Two boards, two lines of the ribbon: the hand comes up by what they cover. */
+  .rows-2 > .seat > .shown {
+    bottom: calc(var(--plate-h) / 2 - 0.02em);
+  }
+
+  /* The button on the outer corner: the inner one faces the board. An open hand takes its place from it. */
+  .sside-right .dealer,
+  .sside-top .dealer,
+  .sside-bottom .dealer {
+    left: calc(var(--plate-w) / 2 - 6px);
+  }
+
+  .sside-left .dealer,
+  .sspot-BL .dealer {
+    left: calc(var(--plate-w) / -2 - 6px);
+  }
+
+  .sside-me .dealer {
+    top: calc(var(--plate-h) / -2 - 21px);
+    left: calc(var(--plate-w) / 2 - 18px);
+  }
+
+  .seat:has(.shown) .dealer {
+    visibility: hidden;
+  }
+
+  /* My names on my cards in the column: the box is the hand itself. */
+  .side-hand > .tags {
+    --w: calc(var(--wb) * var(--k));
+    --end: 100%;
+    left: 0;
+    bottom: -4px;
+    width: 100%;
+  }
+
+  .side-hand > .tags .tag {
+    left: auto;
+    align-self: flex-end;
+    height: 15px;
+    max-width: none;
+    padding: 0 6px;
+    border-radius: 4px;
+    font-size: 10px;
+    line-height: 15px;
+    transform: none;
+  }
+
+  .side-tags {
+    display: flex;
+    align-items: center;
+  }
+
+  .side-mine > .side-tags {
+    position: static;
+    flex-direction: row;
+    justify-content: center;
+    gap: 4px;
+  }
+
+  /* The replayer has no column: my cards lie beside my plate there, their names on them. */
+  .table-replay > .seat-me > .tags {
+    --w: calc(var(--wb) * var(--k) * 0.8);
+    --end: calc(var(--w) * var(--hand-w));
+    display: flex;
+    left: calc(var(--me-w) / 2 + 6px);
+    bottom: calc(var(--me-h) / -2 - 2px);
+    width: calc(var(--w) * var(--hand-w));
+  }
 }

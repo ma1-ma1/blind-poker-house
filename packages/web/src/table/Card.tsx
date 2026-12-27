@@ -41,6 +41,12 @@ export function handStyle(count: number, mine: boolean): CSSProperties {
   return { '--k': handScale(count, mine), '--rows': box.height, width: `${box.width}em`, height: `${box.height}em` } as CSSProperties;
 }
 
+/** For the names of a hand, ribbons on the lower edge of its cards on a phone (stage D9): how wide and high it is, in W. */
+export function ribbonStyle(count: number, mine: boolean): CSSProperties {
+  const box = handLayout(count);
+  return { '--k': handScale(count, mine), '--hand-w': box.width, '--hand-h': box.height } as CSSProperties;
+}
+
 /** Where the k-th card of a hand lies: turned about its centre, so a raised card goes up along its own axis. */
 export function atStyle(count: number, k: number): CSSProperties {
   const place = handLayout(count).cards[k] ?? { x: 0, y: 0, rotate: 0 };

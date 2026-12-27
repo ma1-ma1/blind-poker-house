@@ -1240,6 +1240,15 @@ export function amount(value: number, bigBlind: number, units: Units): string {
   return `${sign}${whole}${tenths % 10 === 0 ? '' : `,${tenths % 10}`}\u00a0BB`;
 }
 
+/**
+ * How long the words on a bet are, for the phone (stage D9): two bets face each other between two plates, and a long one
+ * is set smaller, so that both stay whole.
+ */
+export function betSize(text: string): '' | 'bet-m' | 'bet-l' | 'bet-xl' {
+  if (text.length <= 5) return '';
+  return text.length === 6 ? 'bet-m' : text.length <= 8 ? 'bet-l' : 'bet-xl';
+}
+
 /** The hint over a sum in big blinds: the chips, "950 фишек", "1 фишка", "22 фишки". */
 export function chipsTitle(value: number): string {
   const n = Math.abs(Math.round(value));
@@ -1352,6 +1361,15 @@ export function showdownMarks(view: TableView): Record<number, SeatShowdown> {
     }
   }
   return out;
+}
+
+/**
+ * How the name of a hand is drawn (stage D9): on a board it won in that board's colour, any other dark. The longest
+ * names are set smaller on a phone, where the name is a ribbon no wider than the plate.
+ */
+export function ribbonClass(tag: SeatShowdown['tags'][number] | undefined, text: string): string {
+  const won = tag?.won === true && tag.board !== null ? `tag-b${tag.board}` : '';
+  return [won, text.length > 22 ? 'tag-long' : ''].filter(Boolean).join(' ');
 }
 
 /** My hand during play, by board: "PAIR (K)"; nothing before the flop or before the pineapple throw. */
@@ -1515,15 +1533,15 @@ const LAPTOP_ORDER: Record<number, string[]> = {
 const SIDE: Record<string, Spot> = {
   me: { x: 50, y: 91, side: 'me' },
   BL: { x: 22, y: 91, side: 'bottom' },
-  LL: { x: 12, y: 65, side: 'left' },
-  L: { x: 12, y: 50, side: 'left' },
-  LH: { x: 12, y: 35, side: 'left' },
-  TL: { x: 30, y: 11, side: 'top' },
-  TC: { x: 50, y: 11, side: 'top' },
-  TR: { x: 70, y: 11, side: 'top' },
-  RH: { x: 88, y: 35, side: 'right' },
-  R: { x: 88, y: 50, side: 'right' },
-  RL: { x: 88, y: 65, side: 'right' },
+  LL: { x: 11.5, y: 65, side: 'left' },
+  L: { x: 11.5, y: 50, side: 'left' },
+  LH: { x: 11.5, y: 35, side: 'left' },
+  TL: { x: 30, y: 14, side: 'top' },
+  TC: { x: 50, y: 14, side: 'top' },
+  TR: { x: 70, y: 14, side: 'top' },
+  RH: { x: 88.5, y: 35, side: 'right' },
+  R: { x: 88.5, y: 50, side: 'right' },
+  RL: { x: 88.5, y: 65, side: 'right' },
   BR: { x: 78, y: 91, side: 'bottom' },
 };
 
@@ -1534,7 +1552,8 @@ const SIDE_ORDER: Record<number, string[]> = {
   5: ['L', 'TL', 'TR', 'R'],
   6: ['BL', 'L', 'TC', 'R', 'BR'],
   7: ['BL', 'L', 'TL', 'TR', 'R', 'BR'],
-  8: ['BL', 'L', 'TL', 'TC', 'TR', 'R', 'BR'],
+  // Not TL, TC, TR: three plates in a row lie on each other on a table 426 px wide (740×360, stage D9).
+  8: ['BL', 'LL', 'LH', 'TL', 'TR', 'R', 'BR'],
   9: ['BL', 'LL', 'LH', 'TL', 'TR', 'RH', 'RL', 'BR'],
 };
 

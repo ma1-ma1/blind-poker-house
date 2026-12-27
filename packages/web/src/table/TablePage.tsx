@@ -1,6 +1,6 @@
 import { createContext, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type FormEvent, type ReactNode } from 'react';
 import { ApiError, joinTable, tableInfo, type TableInfo } from './api';
-import { atStyle, Card, CardBack, handStyle, SuitShapes } from './Card';
+import { atStyle, Card, CardBack, handStyle, ribbonStyle, SuitShapes } from './Card';
 import { DoorFelt } from '../home/DoorFelt';
 import '../home/door.css';
 import { TableConnection, type ClientState } from './connection';
@@ -9,6 +9,7 @@ import {
   autoRunItTwice,
   awayNote,
   betPresets,
+  betSize,
   isUrgent,
   bottomZone,
   boardRows,
@@ -55,6 +56,7 @@ import {
   rebuyPanel,
   rebuyRequests,
   resultRows,
+  ribbonClass,
   RUNOUT_STEP_MS,
   runoutPlan,
   runoutSeats,
@@ -548,6 +550,7 @@ function TableScreen({ tableId, session, onSignedOut }: { tableId: string; sessi
   const elapsed = state === null ? 0 : now - state.receivedAt;
   const unread = view === null || chatOpen || laptop ? 0 : chatUnread(view, seen);
   const mark = view?.hand != null && state !== null ? (state.marks[view.hand.handNo] ?? null) : null;
+  const runout = showing && plan !== null && view !== null && state !== null ? { step: plan[showStep] as RunoutStep, seats: runoutSeats(view, showStep, state.equity) } : null;
   const toggle = (next: Sheet) => setSheet((open) => (open === next ? 'none' : next));
 
   return (
@@ -591,7 +594,7 @@ function TableScreen({ tableId, session, onSignedOut }: { tableId: string; sessi
             picking={zone === 'discard'}
             picked={picked}
             onPick={setPicked}
-            runout={showing && plan !== null ? { step: plan[showStep] as RunoutStep, seats: runoutSeats(view, showStep, state.equity) } : null}
+            runout={runout}
           />
           <Zone
             view={view}
@@ -600,6 +603,7 @@ function TableScreen({ tableId, session, onSignedOut }: { tableId: string; sessi
             sinceEnd={sinceEnd - showMs}
             sinceRabbit={sinceRabbit}
             runoutStep={showStep}
+            runout={runout?.seats ?? null}
             send={send}
             raising={raising}
             onRaise={setRaising}
@@ -1058,12 +1062,14 @@ function Felt({
       seat.animate([{ transform: `translate(${from[0] - x}px, ${from[1] - y}px)` }, { transform: 'none' }], { duration: PACE.seats, easing: 'ease' });
     }
   });
-  // Hand names on a crowded table give way, measured after every render and on every resize.
+  // Hand names on a crowded table give way, measured after every render and on every resize. On a phone each is a ribbon
+  // on its own cards (stage D9): it covers nobody else's and has no need to.
   useLayoutEffect(() => {
     const table = ref.current;
     if (table === null) return;
-    fitNames(table);
-    const observer = new ResizeObserver(() => fitNames(table));
+    const fit = () => (layout === 'laptop' ? fitNames(table) : showNames(table));
+    fit();
+    const observer = new ResizeObserver(fit);
     observer.observe(table);
     return () => observer.disconnect();
   });
@@ -1165,9 +1171,15 @@ function Felt({
 const NAME_OBSTACLES =
   '.plate, .free, .board .card, .board .slot, .pot:not(.pot-none), .mine:not(.mine-folded) .card, .shown .card, .backs .back, .bet, .say, .gain, .dealer, .eq';
 
-function fitNames(table: HTMLElement) {
+/** Every name on the table in sight, whatever gave way before (a window made smaller). */
+function showNames(table: HTMLElement): HTMLElement[] {
   const tags = [...table.querySelectorAll<HTMLElement>('.tags .tag')];
   for (const tag of tags) tag.style.visibility = '';
+  return tags;
+}
+
+function fitNames(table: HTMLElement) {
+  const tags = showNames(table);
   const box = (element: Element): Box => {
     const rect = element.getBoundingClientRect();
     return { left: rect.left, top: rect.top, right: rect.right, bottom: rect.bottom };
@@ -1272,6 +1284,8 @@ function Seat({
   const lift = (card: string) => (!complete || !won ? '' : lit.includes(card) ? 'card-up' : 'card-dim');
   const say = model.bet === 0 && action !== undefined && action !== 'Fold' && !complete ? action : null;
   const pills = platePills(view, model.seat);
+  const bet = action === 'Straddle' ? `Straddle ${sum.text(model.bet)}` : sum.text(model.bet);
+  const gain = `+${sum.text(mark?.gain ?? 0)}`;
   return (
     <div className={`${place} ${model.me ? 'seat-me' : ''} ${runout?.percent != null ? 'seat-eq' : ''}`} style={style} data-seat={model.seat}>
       {mine && <MyCards view={view} model={model} lift={lift} picking={picking} picked={picked} onPick={onPick} />}
@@ -1294,7 +1308,7 @@ function Seat({
           {sum.text(hand.bombPot)}
         </span>
       )}
-      <div className={plateClass}>
+      <div className={plateClass} style={won && complete ? ({ '--gain': gain.length } as CSSProperties) : undefined}>
         <b>
           {plateLine(model)}
           {model.host && <span className="plate-host" title="Хост"> ★</span>}
@@ -1324,27 +1338,30 @@ function Seat({
         </span>
       )}
       {tags.length > 0 && (
-        <div className="tags">
+        <div className="tags" style={ribbonStyle(model.cards?.length ?? 2, model.me)}>
           {tags.map((text, k) => {
             const info = tagInfo[k];
-            const won = info?.won === true && info.board !== null;
             return (
-              <span key={text} className={`tag ${won ? `tag-b${info.board}` : ''}`} data-rank={model.me ? 0 : info?.won === true ? 1 : 2}>
+              <span key={text} className={`tag ${ribbonClass(info, text)}`} data-rank={model.me ? 0 : info?.won === true ? 1 : 2}>
                 {text}
               </span>
             );
           })}
         </div>
       )}
-      {runout?.percent != null && <span className={`eq ${runout.leader ? 'eq-lead' : ''}`}>{runout.percent}%</span>}
+      {runout?.percent != null && (
+        <span className="eqs">
+          <span className={`eq ${runout.leader ? 'eq-lead' : ''}`}>{runout.percent}%</span>
+        </span>
+      )}
       {model.bet > 0 && (
         // The straddle's 2 BB say what they are until he acts (stage D5).
-        <span className={`bet ${action === 'Straddle' ? 'bet-straddle' : ''}`} title={sum.title(model.bet)}>
-          {action === 'Straddle' ? `Straddle ${sum.text(model.bet)}` : sum.text(model.bet)}
+        <span className={`bet ${action === 'Straddle' ? 'bet-straddle' : ''} ${betSize(bet)}`} title={sum.title(model.bet)}>
+          {bet}
         </span>
       )}
       {say !== null && <span className="say">{say}</span>}
-      {won && complete && <span className="gain" title={sum.title(mark?.gain ?? 0)}>+{sum.text(mark?.gain ?? 0)}</span>}
+      {won && complete && <span className="gain" title={sum.title(mark?.gain ?? 0)}>{gain}</span>}
       {model.button && (
         <span className="dealer" aria-label="Баттон">
           D
@@ -1424,31 +1441,41 @@ function SideCards({
   picked,
   onPick,
   cards,
+  runout,
 }: {
   view: TableView;
   picking: boolean;
   picked: string | null;
   onPick: (card: string) => void;
   cards: boolean;
+  /** During the show of an all-in run-out: my hand as it stands at this step, not as it ends. */
+  runout: Record<number, RunoutSeat> | null;
 }) {
   const me = seatModels(view).find((seat) => seat.me && seat.cards !== null);
   if (me === undefined) return <div className="side-mine side-empty" />;
-  const mark = showdownMarks(view)[me.seat];
+  const mark = runout !== null ? undefined : showdownMarks(view)[me.seat];
   const complete = view.hand?.phase === 'complete';
   const won = (mark?.gain ?? 0) > 0;
   const lift = (card: string) => (!complete || !won ? '' : (mark?.lit ?? []).includes(card) ? 'card-up' : 'card-dim');
-  const tags = myHandTags(view);
+  const tags = runout !== null ? (runout[me.seat]?.tags ?? []) : myHandTags(view);
+  const names = tags.length > 0 && (
+    <div className="tags side-tags" style={ribbonStyle(me.cards?.length ?? 2, true)}>
+      {tags.map((text, k) => (
+        <span key={text} className={`tag ${ribbonClass(mark?.tags[k], text)}`}>
+          {text}
+        </span>
+      ))}
+    </div>
+  );
   return (
     <div className="side-mine">
-      {cards && <MyCards view={view} model={me} lift={lift} picking={picking} picked={picked} onPick={onPick} />}
-      {tags.length > 0 && (
-        <div className="side-tags">
-          {tags.map((text) => (
-            <span key={text} className="tag">
-              {text}
-            </span>
-          ))}
+      {cards ? (
+        <div className="side-hand">
+          <MyCards view={view} model={me} lift={lift} picking={picking} picked={picked} onPick={onPick} />
+          {names}
         </div>
+      ) : (
+        names
       )}
     </div>
   );
@@ -1475,6 +1502,7 @@ function Zone({
   onClosed,
   awayBy,
   runoutStep,
+  runout,
 }: {
   view: TableView;
   zone: ZoneKind;
@@ -1482,6 +1510,7 @@ function Zone({
   sinceEnd: number;
   sinceRabbit: number | null;
   runoutStep: number;
+  runout: Record<number, RunoutSeat> | null;
   send: Send;
   awayBy: 'turns' | 'key' | null;
   raising: boolean;
@@ -1496,7 +1525,7 @@ function Zone({
   const you = view.you;
   const preview = chatPreview(view);
   // The panel for showing cards holds my cards itself: on the side the column keeps only the hand's name.
-  const sideCards = <SideCards view={view} picking={zone === 'discard'} picked={picked} onPick={onPick} cards={zone !== 'show'} />;
+  const sideCards = <SideCards view={view} picking={zone === 'discard'} picked={picked} onPick={onPick} cards={zone !== 'show'} runout={runout} />;
   const bottom = (
     <div className="zone-foot">
       <button className="rb chat-line" type="button" aria-label={unread > 0 ? `Чат: новых сообщений ${unread}` : 'Чат'} onClick={onChat}>
