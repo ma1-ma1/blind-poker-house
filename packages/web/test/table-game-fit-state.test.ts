@@ -96,6 +96,9 @@ describe('what comes next in a list that repeats a game (stage D9, 7)', () => {
     expect(headerTitle(playing).next).toBe('дальше Pineapple');
     const bombs = at(2, 'omaha-4', { hand: hand({ variant: 'omaha-4' }), configNext: { bombPot: { enabled: false, bigBlinds: 3 } } });
     expect(headerTitle(bombs).next).toBe('дальше 5-2');
+    // The hand being dealt now has the settings it began with: what is saved during its keys waits for the one after.
+    const attempt = { handNo: 2, attemptNo: 1, variant: 'omaha-5-double', seats: [1, 2], serverCommitment: 'c', phase: 'commit' as const, deadline: 0, committed: [], commitments: null, revealed: [] };
+    expect(headerTitle(at(2, 'omaha-4', { attempt, configNext: { bombPot: { enabled: false, bigBlinds: 3 } } })).next).toBe('дальше 5-2 · Bomb Pot');
   });
 
   it('an older server does not say the place: by the game, as before', () => {

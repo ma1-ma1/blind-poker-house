@@ -19,10 +19,10 @@ afterEach(async () => {
 });
 
 /**
- * Every hand a client saw: the game, whether a bomb pot, and what the header said came next, during it and after it — the
- * last it said, and how many different things.
+ * Every hand a client saw: the game, whether a bomb pot, and what the header said came next, during it and after it, to
+ * the end of the pause and the keys of the next: every different thing it said, in order.
  */
-function seen(client: ProgramClient): Array<{ game: string; bomb: boolean; next: string | null; said: number }> {
+function seen(client: ProgramClient): Array<{ game: string; bomb: boolean; next: Array<string | null> }> {
   const hands = new Map<number, { game: string; bomb: boolean; next: Set<string | null> }>();
   for (const frame of client.frames) {
     const { view } = JSON.parse(frame) as { view?: NonNullable<ProgramClient['view']> };
@@ -31,7 +31,7 @@ function seen(client: ProgramClient): Array<{ game: string; bomb: boolean; next:
     entry.next.add(headerTitle(view).next);
     hands.set(view.hand.handNo, entry);
   }
-  return [...hands.values()].map(({ game, bomb, next }) => ({ game, bomb, next: [...next].at(-1) as string | null, said: next.size }));
+  return [...hands.values()].map(({ game, bomb, next }) => ({ game, bomb, next: [...next] }));
 }
 
 const open = (games: string[]) =>
@@ -52,9 +52,7 @@ describe('a sequence of games with repeats', () => {
       const hands = seen(client).slice(0, 11);
       expect(hands.map((hand) => hand.game)).toEqual([...WISH, ...WISH, 'texas']);
       expect(hands.map((hand) => hand.bomb)).toEqual(hands.map((hand) => hand.game === 'omaha-5-double'));
-      // One and the same all through the hand, the pause after it and the keys of the next.
-      expect(hands.map((hand) => hand.said)).toEqual(hands.map(() => 1));
-      hands.forEach((hand, k) => expect(hand.next, `hand ${k + 1}`).toBe(NAMES[WISH[(k + 1) % WISH.length] as string]));
+      hands.forEach((hand, k) => expect(hand.next, `hand ${k + 1}`).toEqual([NAMES[WISH[(k + 1) % WISH.length] as string]]));
     }
   }, 60_000);
 
@@ -76,9 +74,26 @@ describe('a sequence of games with repeats', () => {
     // The first place was played: the second and the third follow, then the first.
     expect(hands.map((hand) => hand.game)).toEqual(['texas', 'texas', 'texas', 'texas', 'pineapple', 'texas', 'texas', 'pineapple']);
     // Said from the moment it is saved, in the hand it was saved in.
-    expect(hands.slice(1, 7).map((hand) => hand.next)).toEqual(['дальше Texas', 'дальше Texas', 'дальше Pineapple', 'дальше Texas', 'дальше Texas', 'дальше Pineapple']);
+    expect(hands[1]?.next).toEqual([null, 'дальше Texas']);
+    expect(hands.slice(2, 7).map((hand) => hand.next)).toEqual([['дальше Texas'], ['дальше Pineapple'], ['дальше Texas'], ['дальше Texas'], ['дальше Pineapple']]);
     // Nothing the host did not change is sent, and the saved list reads back as it was.
     expect(settingsForm(alice.view?.config as never).games).toEqual(['pineapple', 'texas', 'texas']);
     expect(settingsChanges(settingsForm(alice.view?.config as never), alice.view?.config as never)).toEqual({});
+  }, 60_000);
+
+  it('after the button’s choice the row starts from its first game, and is said so', async () => {
+    running = await startServer({ timing: { ...FAST, pauseMs: 0, foldPauseMs: 0 } });
+    const { clients } = await open(['texas', 'pineapple']);
+    const [alice] = clients as [ProgramClient];
+    alice.send({ type: 'set-config', changes: { schedule: { mode: 'dealers-choice', games: ['texas', 'pineapple'], change: { every: 'hand' } } } });
+    alice.send({ type: 'start' });
+    await alice.waitFor((view) => view.hand?.phase === 'betting' && view.handsPlayed === 2, 'the second hand', 20_000);
+    const games = ['omaha-4', 'texas', 'texas'];
+    alice.send({ type: 'set-config', changes: { schedule: { mode: 'sequence', games, change: { every: 'hand' } } } });
+    await alice.waitFor((view) => view.handsPlayed >= 6, 'six hands', 30_000);
+    for (const client of clients) client.behaviour.act = false;
+    const hands = seen(alice).slice(0, 5);
+    expect(hands.slice(2).map((hand) => hand.game)).toEqual(games);
+    expect(hands.slice(1).map((hand) => hand.next)).toEqual([['дальше выбор баттона', 'дальше Omaha 4'], ['дальше Texas'], ['дальше Texas'], ['дальше Omaha 4']]);
   }, 60_000);
 });
