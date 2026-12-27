@@ -1520,30 +1520,38 @@ const PHONE_ORDER: Record<number, string[]> = {
   9: ['LL', 'L2', 'LH', 'TL', 'TR', 'RH', 'R2', 'RL'],
 };
 
+/**
+ * The laptop (stage D11): the plates stand outside the felt and reach onto the rail alone, so x and y go beyond the box.
+ * My seat is right of the middle of the lower side — 60 % of the window, the table being 64 % of it — and the next
+ * player clockwise left of it; the others up the left side, along the top, down the right side. Two seats at a side
+ * stand low enough to clear the columns of buttons in the corners of the window.
+ */
 const LAPTOP: Record<string, Spot> = {
-  me: { x: 50, y: 96.3, side: 'me' },
-  BL: { x: 18.1, y: 95, side: 'bottom' },
-  LL: { x: 1.5, y: 72, side: 'left' },
-  L: { x: 0.9, y: 50, side: 'left' },
-  LH: { x: 1.5, y: 28, side: 'left' },
-  TL: { x: 18.1, y: 5, side: 'top' },
-  TC: { x: 50, y: 1.7, side: 'top' },
-  TR: { x: 81.9, y: 5, side: 'top' },
-  RH: { x: 98.5, y: 28, side: 'right' },
-  R: { x: 99.1, y: 50, side: 'right' },
-  RL: { x: 98.5, y: 72, side: 'right' },
-  BR: { x: 81.9, y: 95, side: 'bottom' },
+  me: { x: 65.6, y: 105, side: 'me' },
+  alone: { x: 62.5, y: 105, side: 'me' },
+  BL: { x: 29, y: 105, side: 'bottom' },
+  LL: { x: -12.4, y: 80, side: 'left' },
+  L: { x: -12.4, y: 52, side: 'left' },
+  LH: { x: -12.4, y: 52, side: 'left' },
+  TL: { x: 20, y: -5, side: 'top' },
+  T1: { x: 30, y: -5, side: 'top' },
+  TC: { x: 50, y: -5, side: 'top' },
+  T2: { x: 70, y: -5, side: 'top' },
+  TR: { x: 80, y: -5, side: 'top' },
+  RH: { x: 112.4, y: 52, side: 'right' },
+  R: { x: 112.4, y: 52, side: 'right' },
+  RL: { x: 112.4, y: 80, side: 'right' },
 };
 
 const LAPTOP_ORDER: Record<number, string[]> = {
   2: ['TC'],
-  3: ['TL', 'TR'],
-  4: ['L', 'TC', 'R'],
-  5: ['L', 'TL', 'TR', 'R'],
-  6: ['BL', 'L', 'TC', 'R', 'BR'],
+  3: ['T1', 'T2'],
+  4: ['BL', 'T1', 'T2'],
+  5: ['BL', 'L', 'TC', 'R'],
+  6: ['BL', 'L', 'T1', 'T2', 'R'],
   7: ['BL', 'L', 'TL', 'TC', 'TR', 'R'],
-  8: ['BL', 'L', 'TL', 'TC', 'TR', 'R', 'BR'],
-  9: ['BL', 'LL', 'LH', 'TL', 'TR', 'RH', 'RL', 'BR'],
+  8: ['BL', 'LL', 'LH', 'T1', 'T2', 'RH', 'RL'],
+  9: ['BL', 'LL', 'LH', 'TL', 'TC', 'TR', 'RH', 'RL'],
 };
 
 /** A phone on its side: a low wide table, my cards in the right column, plates inside the box. */
@@ -1581,8 +1589,11 @@ export function tableSpots(count: number, layout: Layout | boolean): Spot[] {
   const mode: Layout = layout === true ? 'laptop' : layout === false ? 'phone' : layout;
   const points = mode === 'laptop' ? LAPTOP : mode === 'side' ? SIDE : PHONE;
   const orders = mode === 'laptop' ? LAPTOP_ORDER : mode === 'side' ? SIDE_ORDER : PHONE_ORDER;
-  const order = orders[Math.min(9, Math.max(2, count))] ?? [];
-  return [{ ...(points.me as Spot), name: 'me' }, ...order.map((name) => ({ ...(points[name] as Spot), name }))];
+  const chairs = Math.min(9, Math.max(2, count));
+  const order = orders[chairs] ?? [];
+  // With two or three chairs I have the lower side of the laptop's table to myself, a little nearer its middle.
+  const mine = mode === 'laptop' && chairs < 4 ? points.alone : points.me;
+  return [{ ...(mine as Spot), name: 'me' }, ...order.map((name) => ({ ...(points[name] as Spot), name }))];
 }
 
 /**

@@ -4685,63 +4685,6 @@ html.table-page body {
   }
 }
 
-/* The laptop: the ribbon as on a phone, bigger; the winnings inside the plate, on the nick's line. */
-@media (min-width: 900px) and (min-height: 560px) {
-  .table {
-    --line: 19px;
-    --lap: 4px;
-  }
-
-  .table > .seat > .tags {
-    --fs: 12.5px;
-    --pad: 7px;
-    --room: 400px;
-  }
-
-  .table > .seat > .tags .tag {
-    max-width: none;
-    border-radius: 5px;
-  }
-
-  .table > .lp-r > .tags {
-    --end: calc(var(--plate-w) - 6px);
-  }
-
-  .table > .seat-me > .tags {
-    --w: calc(var(--wb) * var(--k));
-    --end: calc(var(--plate-w) / 2 - 2px + var(--w) * var(--hand-w) / 2);
-  }
-
-  .gain {
-    top: calc(var(--plate-h) / -2 + 5px);
-    left: auto;
-    right: calc(var(--plate-w) / -2 + 6px);
-    height: 22px;
-    padding: 0 8px;
-    border-radius: 11px;
-    font-size: 13px;
-    line-height: 22px;
-    transform: none;
-  }
-
-  .seat:has(.gain) .plate b {
-    padding-right: calc(var(--gain, 4) * 8px + 14px);
-  }
-
-  .table > .seat:not(.seat-me) > .gain-low {
-    top: calc(var(--plate-h) / 2 - 28px);
-  }
-
-  .table > .seat:not(.seat-me):has(> .gain-low) .plate b {
-    padding-right: 0;
-  }
-
-  /* The counters stand on the same corner: they wait. */
-  .seat:has(> .tags) .pills {
-    visibility: hidden;
-  }
-}
-
 /* ---------------------------------------------------------------------------
    Stage D11: the cards belong to the plate. On a phone a hand is a fan as wide as its plate, sitting on the plate's
    upper edge (the rules of the hand above); on a laptop a seat is one block — the fan in the left part of a wide plate,
@@ -4815,3 +4758,320 @@ html.table-page body {
     max-width: none;
   }
 }
+
+@media (min-width: 900px) and (min-height: 560px) {
+  .table {
+    /* 64 % of the window: a plate at either side stands in the margin. Never higher than the room between the header
+       and the bottom zone leaves, with the plates above and below it. */
+    width: min(64vw, calc((100dvh - 380px) * 1.958));
+    --u: calc(100cqw / 820);
+    --wb: calc(100 * var(--u));
+    --wb2: calc(80 * var(--u));
+    --plate-w: calc(232 * var(--u));
+    --plate-h: calc(70 * var(--u));
+    --me-h: calc(70 * var(--u));
+    /* A card of another player's fan, and of mine. */
+    --wo: calc(46 * var(--u));
+    --wm: calc(76 * var(--u));
+    --line: calc(17 * var(--u));
+  }
+
+  .rail {
+    border-radius: 50cqh;
+  }
+
+  .felt {
+    border-radius: calc(50cqh - 12px);
+  }
+
+  /* The columns of buttons in the corners of the window give way to the plates at the sides of a narrower window. */
+  .rail-btn,
+  .top-right .rb {
+    width: clamp(56px, 5.94vw, 76px);
+    height: clamp(44px, 4.53vw, 58px);
+  }
+
+  .imprint {
+    top: 66%;
+    font-size: calc(72 * var(--u));
+  }
+
+  .center {
+    top: 21%;
+    gap: calc(12 * var(--u));
+  }
+
+  .rows-2 .center {
+    top: 15.5%;
+    gap: calc(8 * var(--u));
+  }
+
+  .boards {
+    gap: calc(5 * var(--u));
+  }
+
+  .pot,
+  .rows-2 .pot {
+    min-width: calc(150 * var(--u));
+    height: calc(38 * var(--u));
+    border-radius: calc(19 * var(--u));
+    font-size: calc(24 * var(--u));
+    line-height: calc(38 * var(--u));
+  }
+
+  .pot-word {
+    font-size: calc(13 * var(--u));
+  }
+
+  .plaque-slot,
+  .rows-2 .plaque-slot {
+    height: calc(38 * var(--u));
+  }
+
+  .plaque,
+  .rows-2 .plaque {
+    --fs: calc(19 * var(--u));
+    font-size: var(--fs);
+    line-height: calc(36 * var(--u));
+    border-radius: calc(18 * var(--u));
+  }
+
+  .ix {
+    width: calc(24 * var(--u));
+    height: calc(24 * var(--u));
+    border-radius: calc(7 * var(--u));
+    font-size: calc(14 * var(--u));
+    line-height: calc(24 * var(--u));
+  }
+
+  /* My plate is as wide as my fan and the words beside it. */
+  .seat-me {
+    --plate-w: calc(var(--fan-w) * var(--wm) + 136 * var(--u));
+  }
+
+  .plate,
+  .seat-me .plate {
+    padding: calc(11 * var(--u)) calc(12 * var(--u)) 0 calc(var(--fan-w) * var(--wo) + 14 * var(--u));
+    border-radius: calc(14 * var(--u));
+  }
+
+  .seat-me .plate {
+    padding-left: calc(var(--fan-w) * var(--wm) + 18 * var(--u));
+  }
+
+  .plate b {
+    font-size: calc(15 * var(--u));
+    line-height: calc(20 * var(--u));
+  }
+
+  .plate i {
+    font-size: calc(20 * var(--u));
+    line-height: calc(27 * var(--u));
+  }
+
+  .plate-state {
+    display: none;
+  }
+
+  .plate-word {
+    position: absolute;
+    left: 0;
+    top: 50%;
+    display: block;
+    width: calc(var(--fan-w) * var(--wo) + 12 * var(--u));
+    translate: 0 -50%;
+    color: #6f7682;
+    font-size: calc(15 * var(--u));
+    line-height: calc(20 * var(--u));
+    font-weight: 800;
+    letter-spacing: 0.06em;
+    text-align: center;
+    text-transform: uppercase;
+    white-space: nowrap;
+  }
+
+  .seat-me .plate-word {
+    width: calc(var(--fan-w) * var(--wm) + 16 * var(--u));
+  }
+
+  /* The fan: over the plate, in the middle of its room at the left; the middle card 0.62 W over the upper edge. */
+  .backs,
+  .shown,
+  .mine {
+    z-index: 4;
+    left: calc(var(--plate-w) / -2 + 6 * var(--u) + (var(--fan-w) - var(--cols)) * 0.5em);
+    top: calc(var(--plate-h) / -2 - 0.62em);
+    bottom: auto;
+    transform: none;
+  }
+
+  .mine {
+    --w: var(--wm);
+    left: calc(var(--plate-w) / -2 + 8 * var(--u) + (var(--fan-w) - var(--cols)) * 0.5em);
+  }
+
+  /* The names of the hand: on the lower edge of the fan, inside the plate, each in the middle of the fan's room. */
+  .table > .seat > .tags {
+    --w: var(--wo);
+    --fs: calc(10.5 * var(--u));
+    --pad: calc(5 * var(--u));
+    --room: calc(var(--fan-w) * var(--w) + 6 * var(--u));
+    z-index: 5;
+    left: calc(var(--plate-w) / -2 + 3 * var(--u));
+    bottom: calc(var(--plate-h) / -2 + 2 * var(--u));
+    width: var(--room);
+    align-items: center;
+    gap: calc(2 * var(--u));
+  }
+
+  .table > .seat-me > .tags {
+    --w: var(--wm);
+    --fs: calc(11.5 * var(--u));
+    left: calc(var(--plate-w) / -2 + 5 * var(--u));
+  }
+
+  .table > .seat > .tags .tag {
+    left: auto;
+    border-radius: calc(4 * var(--u));
+    transform: none;
+  }
+
+  /* The counters of hands won and rebuys: on the upper right corner of the plate, half over its edge. */
+  .pills.only-laptop {
+    top: calc(var(--plate-h) / -2 - 10 * var(--u));
+    right: calc(var(--plate-w) / -2 + 8 * var(--u));
+    gap: calc(4 * var(--u));
+  }
+
+  .pill {
+    gap: calc(3 * var(--u));
+    height: calc(20 * var(--u));
+    padding: 0 calc(7 * var(--u));
+    border-radius: calc(10 * var(--u));
+    font-size: calc(11 * var(--u));
+    line-height: calc(20 * var(--u));
+  }
+
+  .pill-ic {
+    width: calc(13 * var(--u));
+    height: calc(13 * var(--u));
+  }
+
+  /* The winnings: a third line under the stack; the plate of the winner sets its lines closer. */
+  .plate-win,
+  .seat-me .plate-win {
+    padding-top: calc(8 * var(--u));
+  }
+
+  .plate-win b {
+    line-height: calc(17 * var(--u));
+  }
+
+  .plate-win i {
+    line-height: calc(22 * var(--u));
+  }
+
+  .seat .gain,
+  .seat-me .gain {
+    top: auto;
+    bottom: calc(var(--plate-h) / -2 + 4 * var(--u));
+    left: calc(var(--plate-w) / -2 + var(--fan-w) * var(--wo) + 14 * var(--u));
+    right: auto;
+    height: calc(19 * var(--u));
+    padding: 0 calc(7 * var(--u));
+    border-radius: calc(6 * var(--u));
+    font-size: calc(14 * var(--u));
+    line-height: calc(19 * var(--u));
+    transform: none;
+  }
+
+  .seat-me .gain {
+    left: calc(var(--plate-w) / -2 + var(--fan-w) * var(--wm) + 18 * var(--u));
+  }
+
+  /* The chips and Check: a capsule at the edge of the plate that looks at the pot. */
+  .seat .bet,
+  .seat .say {
+    height: calc(38 * var(--u));
+    padding: 0 calc(15 * var(--u));
+    border-radius: calc(19 * var(--u));
+    font-size: calc(20 * var(--u));
+    line-height: calc(38 * var(--u));
+    box-shadow: 0 2px 8px rgba(0, 0, 0, 0.4);
+  }
+
+  .seat .say {
+    font-size: calc(18 * var(--u));
+  }
+
+  .lside-left :is(.bet, .say) {
+    top: calc(var(--plate-h) / -2 - 4 * var(--u));
+    left: calc(var(--plate-w) / 2 + 10 * var(--u));
+    right: auto;
+    transform: none;
+  }
+
+  .lside-right :is(.bet, .say) {
+    top: calc(var(--plate-h) / -2 - 4 * var(--u));
+    left: auto;
+    right: calc(var(--plate-w) / 2 + 10 * var(--u));
+    transform: none;
+  }
+
+  .lside-top :is(.bet, .say) {
+    top: calc(var(--plate-h) / 2 + 10 * var(--u));
+    left: 0;
+    right: auto;
+    transform: translateX(-50%);
+  }
+
+  /* On the lower side the fan stands over the left of the plate: the chips on the felt over it, left of the button. */
+  .lside-bottom :is(.bet, .say),
+  .lside-me :is(.bet, .say) {
+    top: calc(var(--plate-h) / -2 - 0.62 * var(--wo) - 46 * var(--u));
+    left: auto;
+    right: calc(var(--plate-w) / -2 + 40 * var(--u));
+    transform: none;
+  }
+
+  .lside-me :is(.bet, .say) {
+    top: calc(var(--plate-h) / -2 - 0.62 * var(--wm) - 46 * var(--u));
+  }
+
+  /* The replayer's table: the plates stand outside it there too, within the panel. */
+  .replay-felt .table {
+    width: min(63cqw, calc(72cqh * 1.958));
+    translate: -50% -47%;
+  }
+
+  /* The button: on the corner of the plate that looks at the table. */
+  .seat .dealer {
+    width: calc(34 * var(--u));
+    height: calc(34 * var(--u));
+    font-size: calc(15 * var(--u));
+    line-height: calc(34 * var(--u));
+  }
+
+  .lside-left .dealer {
+    top: calc(var(--plate-h) / 2 - 14 * var(--u));
+    left: calc(var(--plate-w) / 2 - 12 * var(--u));
+  }
+
+  .lside-right .dealer {
+    top: calc(var(--plate-h) / 2 - 14 * var(--u));
+    left: calc(var(--plate-w) / -2 - 22 * var(--u));
+  }
+
+  .lside-top .dealer {
+    top: calc(var(--plate-h) / 2 - 10 * var(--u));
+    left: calc(var(--plate-w) / 2 - 26 * var(--u));
+  }
+
+  /* Over the right end of a lower plate, clear of the counters on its corner. */
+  .lside-bottom .dealer,
+  .lside-me .dealer {
+    top: calc(var(--plate-h) / -2 - 46 * var(--u));
+    left: calc(var(--plate-w) / 2 - 32 * var(--u));
+  }
+}
+

@@ -238,14 +238,17 @@ describe('the bottom zone', () => {
 });
 
 describe('where the seats sit', () => {
-  it('mine first and at the bottom middle; every spot inside the box, none twice', () => {
+  it('mine first and at the bottom; on a phone in the middle and every spot inside the box, none twice', () => {
     for (const layout of ['phone', 'laptop', 'side'] as const) {
       for (let count = 2; count <= 9; count += 1) {
         const spots = tableSpots(count, layout);
         expect(spots).toHaveLength(count);
-        expect(spots[0]).toMatchObject({ x: 50, side: 'me', name: 'me' });
+        expect(spots[0]).toMatchObject({ side: 'me', name: 'me' });
         expect(spots[0]!.y).toBeGreaterThan(85);
         expect(new Set(spots.map((s) => s.name)).size).toBe(count);
+        // The laptop's plates stand outside the felt (stage D11): table-laptop-seats.test.ts.
+        if (layout === 'laptop') continue;
+        expect(spots[0]!.x).toBe(50);
         for (const spot of spots) {
           expect(spot.x).toBeGreaterThanOrEqual(0);
           expect(spot.x).toBeLessThanOrEqual(100);
