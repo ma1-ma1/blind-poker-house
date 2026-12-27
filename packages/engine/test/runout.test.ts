@@ -97,6 +97,62 @@ describe('the run-out of an all-in hand', () => {
     expect(first).toEqual(wholePercents(kept.shares));
   });
 
+  it('two boards: a share on each beside the share of the pot; on a board it is the share of Omaha 4 or 5 there (stage D9)', () => {
+    for (const [variant, single] of [['omaha-4-double', 'omaha-4'], ['omaha-5-double', 'omaha-5']] as const) {
+      const setup = table({ variant, players: [[1, 30], [2, 30], [3, 30]], button: 1, bombPot: 30 });
+      const allIn = replayHand(setup, []);
+      const steps = runoutEquity(allIn, 3);
+      const counts = runoutCounts(allIn)?.first ?? [];
+      expect(steps).toHaveLength(3);
+      const live = allIn.seats.filter((seat) => !seat.folded).map((seat) => ({ seat: seat.seat, hole: seat.hole }));
+      steps.forEach((step, k) => {
+        for (const b of [0, 1]) {
+          // Whole and 100 together on every board, rounded as the share of the pot is.
+          expect(step.map((entry) => entry.boards?.[b]).every((percent) => Number.isInteger(percent))).toBe(true);
+          expect(step.reduce((sum, entry) => sum + (entry.boards?.[b] as number), 0)).toBe(100);
+        }
+        // The same hands on that board alone, the cards of the other board known to be gone. A bomb pot starts on the flop:
+        // two cards to come are walked whole on both sides, so the shares are the same to the last digit.
+        const boards = allIn.boards.map((board) => board.slice(0, counts[k]));
+        for (const b of [0, 1]) {
+          const alone = equity({ variant: single, players: live, boards: [boards[b] as number[]], dead: boards[1 - b] as number[] }, { seed: 1, method: 'exact' });
+          expect(step.map((entry) => ({ seat: entry.seat, percent: entry.boards?.[b] }))).toEqual(wholePercents(alone.shares));
+        }
+      });
+      // On the river a board is won or split, and the pot is the two halves.
+      const river = steps[2] ?? [];
+      for (const entry of river) expect(Math.abs(entry.percent - ((entry.boards?.[0] ?? 0) + (entry.boards?.[1] ?? 0)) / 2)).toBeLessThanOrEqual(1);
+    }
+  });
+
+  it('two boards: equity gives the shares of each board, and their mean is the share of the pot', () => {
+    const input = {
+      variant: 'omaha-4-double' as const,
+      players: [{ seat: 1, hole: cardsOf('As Ad Kc Qh') }, { seat: 2, hole: cardsOf('7s 7d 6c 5h') }],
+      boards: [cardsOf('Ah 9c 2d'), cardsOf('7h 7c 2s')],
+    };
+    const result = equity(input, { seed: 9 });
+    expect(result.boards).toHaveLength(2);
+    // Aces on the first board, four sevens on the second.
+    expect(result.boards[0]?.[0]?.share).toBeGreaterThan(0.9);
+    expect(result.boards[1]?.[1]?.share).toBe(1);
+    result.shares.forEach(({ seat, share }, p) => {
+      expect(result.boards.map((board) => board[p]?.seat)).toEqual([seat, seat]);
+      expect(((result.boards[0]?.[p]?.share as number) + (result.boards[1]?.[p]?.share as number)) / 2).toBeCloseTo(share, 12);
+    });
+    // Drawn, not walked, the first board is drawn as Omaha 4 on it would be from the same seed.
+    const drawn = equity(input, { seed: 9, method: 'sample', runs: 300 });
+    const alone = equity({ variant: 'omaha-4', players: input.players, boards: [input.boards[0] as number[]], dead: input.boards[1] as number[] }, { seed: 9, method: 'sample', runs: 300 });
+    expect(drawn.boards[0]).toEqual(alone.shares);
+  });
+
+  it('one board has no shares by board: neither an ordinary game nor a second run', () => {
+    const twice = play(table({ players: [[1, 1000], [2, 1000]], button: 1, holes: { 1: 'As Ad', 2: 'Kh Kd' }, board: 'Ks 7c 2d 9h Ac', after: '3s', runItTwice: true }), [...turnActions, '2 twice yes', '1 twice yes']);
+    for (const state of [play(turnAllIn, turnActions), twice]) {
+      for (const step of runoutEquity(state, 7)) for (const entry of step) expect(Object.keys(entry)).toEqual(['seat', 'percent']);
+    }
+  });
+
   it('whole percents add up to 100, the largest remainders take the leftover', () => {
     expect(wholePercents([{ seat: 1, share: 1 / 3 }, { seat: 2, share: 1 / 3 }, { seat: 3, share: 1 / 3 }])).toEqual([
       { seat: 1, percent: 34 },

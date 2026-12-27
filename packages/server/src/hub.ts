@@ -204,7 +204,11 @@ class TableRunner {
       .compute(state, this.hub.random(4).readUInt32BE(0))
       .then((steps) => {
         if (this.hub.closed) return;
-        const text = JSON.stringify({ type: 'equity', handNo, steps: steps.map((step) => Object.fromEntries(step.map(({ seat, percent }) => [seat, percent]))) });
+        const bySeat = steps.map((step) => Object.fromEntries(step.map(({ seat, percent }) => [seat, percent])));
+        // On two boards the shares on each go with them: by step, by board (stage D9).
+        const count = steps[0]?.[0]?.boards?.length ?? 0;
+        const boards = steps.map((step) => Array.from({ length: count }, (_, b) => Object.fromEntries(step.map((entry) => [entry.seat, entry.boards?.[b] ?? 0]))));
+        const text = JSON.stringify({ type: 'equity', handNo, steps: bySeat, ...(count === 0 ? {} : { boards }) });
         this.equity = { handNo, text };
         for (const peer of this.peers.values()) peer.send(text);
       })

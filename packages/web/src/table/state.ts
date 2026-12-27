@@ -1877,29 +1877,47 @@ export interface RunoutSeat {
   percent: number | null;
   /** Ahead of the others at this step. */
   leader: boolean;
+  /** On two boards: the same on the first and on the second, shown instead of the one of the pot (stage D9). */
+  boards?: Array<{ percent: number; leader: boolean }>;
   tags: string[];
   /** The stack before the pot was paid. */
   stack: number;
 }
 
+/** The shares of an all-in run-out as the server sends them: by step, seat to percent; on two boards by board too. */
+export interface RunoutShares {
+  handNo: number;
+  steps: Array<Record<string, number>>;
+  boards?: Array<Array<Record<string, number>>>;
+}
+
+/** A seat's share among those of everyone still in, and whether it is the biggest; all who share the lead lead. */
+function shareOf(shares: Record<string, number>, seat: number): { percent: number; leader: boolean } | null {
+  const percent = shares[String(seat)];
+  return percent === undefined ? null : { percent, leader: percent > 0 && percent === Math.max(...Object.values(shares)) };
+}
+
 /** What each player still in shows at a step of the show. */
-export function runoutSeats(view: TableView, step: number, equity: { handNo: number; steps: Array<Record<string, number>> } | null): Record<number, RunoutSeat> {
+export function runoutSeats(view: TableView, step: number, equity: RunoutShares | null): Record<number, RunoutSeat> {
   const hand = view.hand;
   const plan = runoutPlan(hand);
   const at = plan?.[step];
   if (hand === null || at === undefined) return {};
-  const shares = equity !== null && equity.handNo === hand.handNo ? (equity.steps[step] ?? null) : null;
-  const top = shares === null ? null : Math.max(...Object.values(shares));
+  const mine = equity !== null && equity.handNo === hand.handNo;
+  const shares = mine ? (equity.steps[step] ?? {}) : {};
+  const byBoard = mine ? (equity.boards?.[step] ?? []) : [];
   const gains = showdownMarks(view);
   const out: Record<number, RunoutSeat> = {};
   for (const seat of hand.seats) {
     if (seat.folded || seat.cards === null) continue;
     const cards = seat.cards.filter((card) => card !== seat.thrown);
-    const percent = shares?.[String(seat.seat)] ?? null;
+    const share = shareOf(shares, seat.seat);
+    const boards = byBoard.flatMap((one) => shareOf(one, seat.seat) ?? []);
     const player = view.players.find((p) => p.seat === seat.seat);
     out[seat.seat] = {
-      percent,
-      leader: percent !== null && top !== null && percent === top && percent > 0,
+      percent: share?.percent ?? null,
+      leader: share?.leader ?? false,
+      ...(boards.length < 2 ? {} : { boards }),
       tags: handTagsOn(hand.variant, cards, at.rows),
       stack: (player?.stack ?? seat.stack) - (gains[seat.seat]?.gain ?? 0),
     };

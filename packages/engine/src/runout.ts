@@ -70,18 +70,32 @@ export function wholePercents(shares: ReadonlyArray<{ seat: number; share: numbe
   return floors.map(({ seat, percent }) => ({ seat, percent }));
 }
 
+/** A player's share at one step of the show, in whole percents: of the pot and, on two boards, of what each board pays. */
+export interface RunoutShare {
+  seat: number;
+  percent: number;
+  /** Two boards alone (stage D9): his share on the first and on the second; on each the shares add up to 100. */
+  boards?: number[];
+}
+
 /**
  * Each player's share of the pot at each step, in whole percents: the pot all
- * the players still in contend for. Two boards give one figure a player; the
- * second run counts the first run's new cards as gone.
+ * the players still in contend for. On two boards each share comes with the
+ * shares on the first board and on the second; the second run counts the
+ * first run's new cards as gone.
  */
-export function runoutEquity(state: HandState, seed: number): Array<Array<{ seat: number; percent: number }>> {
+export function runoutEquity(state: HandState, seed: number): RunoutShare[][] {
   const counts = runoutCounts(state);
   if (counts === null) return [];
   const live = state.seats.filter((seat) => !seat.folded);
   const players = live.map((seat) => ({ seat: seat.seat, hole: seat.hole.filter((card) => card !== seat.discarded) }));
-  const step = (boards: Card[][], dead: Card[]) =>
-    wholePercents(equity({ variant: state.setup.variant, players, boards, dead }, { seed }).shares);
+  const step = (boards: Card[][], dead: Card[]): RunoutShare[] => {
+    const result = equity({ variant: state.setup.variant, players, boards, dead }, { seed });
+    const shares = wholePercents(result.shares);
+    if (result.boards.length < 2) return shares;
+    const byBoard = result.boards.map(wholePercents);
+    return shares.map((entry, p) => ({ ...entry, boards: byBoard.map((board) => (board[p] as { percent: number }).percent) }));
+  };
   const out = counts.first.map((shown) => step(state.boards.map((board) => board.slice(0, shown)), []));
   if (state.secondRun !== null) {
     const shared = SHOWN[state.secondRun.from];

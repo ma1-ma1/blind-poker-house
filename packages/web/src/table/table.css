@@ -3590,6 +3590,12 @@ html.table-page body {
     top: 0;
     transform: translateY(-50%);
   }
+
+  /* Two percents on a plate right of the middle, where the hand lies at the right end: toward the middle, clear of it. */
+  .lp-r:is(.lside-top, .lside-bottom) .eqs:has(.eq + .eq) {
+    left: auto;
+    right: calc(var(--plate-w) / 2 - 12px);
+  }
 }
 
 .hands-done {

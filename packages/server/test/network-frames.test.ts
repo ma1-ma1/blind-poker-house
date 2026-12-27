@@ -179,7 +179,7 @@ describe('every frame the server sends', () => {
             }
           } else if (message.type === 'equity') {
             expect(cardsIn(message)).toEqual([]);
-            for (const step of message.steps) {
+            for (const step of [...message.steps, ...(message.boards ?? []).flat()]) {
               expect(Object.values(step).reduce((sum, percent) => sum + percent, 0)).toBe(100);
               for (const percent of Object.values(step)) expect(Number.isInteger(percent) && percent >= 0 && percent <= 100).toBe(true);
             }

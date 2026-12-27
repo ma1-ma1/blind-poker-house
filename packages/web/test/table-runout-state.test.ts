@@ -105,3 +105,45 @@ describe('the players during the show', () => {
     ).toEqual(['1 · THREE OF A KIND (A)', '2 · PAIR (A)']);
   });
 });
+
+describe('two boards: a percent for each (stage D9)', () => {
+  const flop = ['Kd', 'Kh', '7c'];
+  const two = done({
+    variant: 'omaha-4-double',
+    bombPot: 6,
+    boards: [[...flop, '4s', '2d'], ['9s', '9d', '3c', '5h', 'Jc']],
+    seats: done().seats.map((seat) => (seat.seat === 4 ? { ...seat, cards: ['7d', '7h', 'Qs', 'Js'] } : seat.seat === 1 ? { ...seat, cards: ['As', 'Td', '9h', '9c'] } : seat)),
+    history: [{ street: 'flop', seat: 1, type: 'raise', amount: 200, to: 200, allIn: true }, { street: 'flop', seat: 4, type: 'call', amount: 200, to: 200, allIn: true }],
+  });
+  const equity = {
+    handNo: 3,
+    steps: [{ 1: 48, 4: 52 }, { 1: 50, 4: 50 }, { 1: 50, 4: 50 }],
+    boards: [[{ 1: 0, 4: 100 }, { 1: 96, 4: 4 }], [{ 1: 0, 4: 100 }, { 1: 100, 4: 0 }], [{ 1: 50, 4: 50 }, { 1: 100, 4: 0 }]],
+  };
+
+  it('each player has the share on the first board and on the second, the leader of each marked', () => {
+    const seats = runoutSeats(view({ hand: two }), 0, equity);
+    expect(seats[1]?.boards).toEqual([{ percent: 0, leader: false }, { percent: 96, leader: true }]);
+    expect(seats[4]?.boards).toEqual([{ percent: 100, leader: true }, { percent: 4, leader: false }]);
+    // Even on a board: both lead there, as with one board.
+    const last = runoutSeats(view({ hand: two }), 2, equity);
+    expect([last[1]?.boards?.[0]?.leader, last[4]?.boards?.[0]?.leader]).toEqual([true, true]);
+    expect(last[4]?.boards?.[1]?.leader).toBe(false);
+  });
+
+  it('one board, a second run and a server that sends no shares by board: the one share of the pot, as before', () => {
+    const { boards: _none, ...older } = equity;
+    expect(runoutSeats(view({ hand: two }), 0, older)[1]).toMatchObject({ percent: 48, leader: false });
+    const twice = done({ secondRun: ['Kd', 'Kh', '7c', '9s', '9d'], runItTwice: { from: 'flop', agreed: [1, 4] } });
+    for (const seats of [
+      runoutSeats(view({ hand: two }), 0, older),
+      runoutSeats(view({ hand: done() }), 0, { handNo: 3, steps: [{ 1: 18, 4: 82 }] }),
+      runoutSeats(view({ hand: twice }), 0, { handNo: 3, steps: [{ 1: 18, 4: 82 }] }),
+      // Of another hand, or not here yet.
+      runoutSeats(view({ hand: two }), 0, { ...equity, handNo: 2 }),
+      runoutSeats(view({ hand: two }), 0, null),
+    ]) {
+      expect(seats[1]?.boards).toBeUndefined();
+    }
+  });
+});

@@ -7,7 +7,7 @@
 
 import { commitFor, dealtEntry, handKeyMark, protocolStep, revealedEntry, type KeyEntry, type KeyMark, type KeyRing } from './protocol.js';
 import { handWrong, seenEntry, seenKeyless, seenLine, type SeenCheck, type ShownHands } from './seen.js';
-import { keysKey, shownKey, type Session } from './state.js';
+import { keysKey, shownKey, type RunoutShares, type Session } from './state.js';
 import type { ClientMessage, LogEntryView, ServerMessage, TableView } from './types.js';
 
 export type LinkStatus = 'connecting' | 'online' | 'offline' | 'replaced' | 'signed-out';
@@ -28,7 +28,7 @@ export interface ClientState {
   /** Quick reactions as they came, the last few. */
   reactions: Array<{ seat: number; emoji: string; at: number }>;
   /** The shares of the last all-in run-out, step by step (stage D2). */
-  equity: { handNo: number; steps: Array<Record<string, number>> } | null;
+  equity: RunoutShares | null;
 }
 
 /** What this browser keeps under a name; nothing where there is none, or it cannot be read. */
@@ -158,7 +158,7 @@ export class TableConnection {
     if (message.type === 'notice') return this.update({ notices: [...this.state.notices, message.text].slice(-3) });
     if (message.type === 'log') return this.update({ log: message.entries });
     if (message.type === 'equity') {
-      return this.update({ equity: { handNo: message.handNo, steps: message.steps } });
+      return this.update({ equity: { handNo: message.handNo, steps: message.steps, ...(message.boards === undefined ? {} : { boards: message.boards }) } });
     }
     if (message.type === 'reaction') {
       return this.update({ reactions: [...this.state.reactions, { seat: message.seat, emoji: message.emoji, at: performance.now() }].slice(-12) });

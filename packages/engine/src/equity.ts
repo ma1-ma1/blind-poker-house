@@ -63,6 +63,8 @@ export interface EquityResult {
   runs: number;
   /** In the order the players were given; the shares add up to 1. */
   shares: EquityShare[];
+  /** The same on each board by itself: what a player expects of the half that board pays (stage D9). */
+  boards: EquityShare[][];
 }
 
 function binomial(n: number, k: number): number {
@@ -174,6 +176,7 @@ export function equity(input: EquityInput, options: EquityOptions): EquityResult
   const random = seeded(options.seed);
   const n = players.length;
   const shares = new Array<number>(n).fill(0);
+  const byBoard: number[][] = [];
 
   for (const out of boards) {
     const missing = BOARD_CARDS - out.length;
@@ -221,16 +224,20 @@ export function equity(input: EquityInput, options: EquityOptions): EquityResult
       }
     }
 
+    const here: number[] = [];
     for (let p = 0; p < n; p += 1) {
       let share = 0;
       for (let w = 1; w <= n; w += 1) share += (wins[p * (n + 1) + w] as number) / w;
+      here.push(share / finishes);
       shares[p] = (shares[p] as number) + share / finishes / boards.length;
     }
+    byBoard.push(here);
   }
 
   return {
     method,
     runs: method === 'exact' ? ways : runs,
     shares: players.map(({ seat }, p) => ({ seat, share: shares[p] as number })),
+    boards: byBoard.map((here) => players.map(({ seat }, p) => ({ seat, share: here[p] as number }))),
   };
 }

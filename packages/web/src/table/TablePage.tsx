@@ -1351,7 +1351,16 @@ function Seat({
       )}
       {runout?.percent != null && (
         <span className="eqs">
-          <span className={`eq ${runout.leader ? 'eq-lead' : ''}`}>{runout.percent}%</span>
+          {runout.boards === undefined ? (
+            <span className={`eq ${runout.leader ? 'eq-lead' : ''}`}>{runout.percent}%</span>
+          ) : (
+            // A percent for each board, in the colours of their marks (stage D9).
+            runout.boards.map((board, b) => (
+              <span key={b} className={`eq eq-b${b} ${board.leader ? 'eq-lead' : ''}`} aria-label={`Борд ${b + 1}: ${board.percent}%`}>
+                {board.percent}%
+              </span>
+            ))
+          )}
         </span>
       )}
       {model.bet > 0 && (

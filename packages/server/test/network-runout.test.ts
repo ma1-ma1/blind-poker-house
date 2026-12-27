@@ -51,6 +51,32 @@ describe('an all-in run-out over the network (D2)', () => {
     expect(Date.now() - endedAt).toBeGreaterThanOrEqual(message.steps.length * STEP - 300);
   }, 40_000);
 
+  it('two boards: the shares on each board come in the same frame, from the hands the all-in opened (stage D9)', async () => {
+    running = await startServer({ timing: { ...TIMING, runoutStepMs: 50 } });
+    const { clients } = await openTable(running.base, { nick: 'Alice', pin: '1111', seat: 1, buyIn: 200 }, [{ nick: 'Bob', pin: '2222', seat: 2, buyIn: 200 }], { buyIn: 200, games: ['omaha-5-double', 'texas'] }, false);
+    const [alice, bob] = clients as [ProgramClient, ProgramClient];
+    alice.behaviour = { ...alice.behaviour, allIn: 1, rebuy: 200, approve: true };
+    bob.behaviour = { ...bob.behaviour, allIn: 1, rebuy: 200 };
+    alice.send({ type: 'start' });
+    // The first hand is 5-2, the second Texas.
+    const double = (await alice.waitForMessage((m) => m.type === 'equity' && m.handNo === 1, 'the shares of 5-2')) as { steps: Array<Record<string, number>>; boards?: Array<Array<Record<string, number>>> };
+    expect(await bob.waitForMessage((m) => m.type === 'equity' && m.handNo === 1, 'the same for bob')).toEqual(double);
+    expect(double.boards).toHaveLength(double.steps.length);
+    const river = double.boards?.at(-1) ?? [];
+    for (const step of double.boards ?? []) {
+      expect(step).toHaveLength(2);
+      for (const board of step) {
+        expect(Object.keys(board).sort()).toEqual(['1', '2']);
+        expect(Object.values(board).reduce((sum, value) => sum + value, 0)).toBe(100);
+      }
+    }
+    // On the river each board is won or split; the share of the pot is the two halves together.
+    for (const board of river) expect([0, 50, 100]).toContain(board['1']);
+    expect(double.steps.at(-1)?.['1']).toBe(((river[0]?.['1'] as number) + (river[1]?.['1'] as number)) / 2);
+    const texas = await alice.waitForMessage((m) => m.type === 'equity' && m.handNo === 2, 'the shares of Texas');
+    expect(Object.keys(texas).sort()).toEqual(['handNo', 'steps', 'type']);
+  }, 40_000);
+
   it('a hand won by a fold sends no shares', async () => {
     running = await startServer({ timing: TIMING });
     const { clients } = await two(running.base);

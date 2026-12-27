@@ -236,8 +236,11 @@ export type ServerMessage =
   | { type: 'notice'; text: string }
   | { type: 'log'; entries: LogEntryView[] }
   | { type: 'reaction'; seat: number; emoji: string }
-  /** An all-in run-out: each player's share of the pot, in whole percents, at each step of the show (seat to percent). */
-  | { type: 'equity'; handNo: number; steps: Array<Record<string, number>> };
+  /**
+   * An all-in run-out: each player's share of the pot, in whole percents, at each step of the show (seat to percent). On
+   * two boards also the share on each: by step, by board (stage D9; an older server sends none).
+   */
+  | { type: 'equity'; handNo: number; steps: Array<Record<string, number>>; boards?: Array<Array<Record<string, number>>> };
 
 /** One entry of the table log, as the server sends it. */
 export type LogEntryView =
