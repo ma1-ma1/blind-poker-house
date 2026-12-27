@@ -144,6 +144,7 @@ import {
   handScale,
   plateWord,
   zoneCards,
+  zoneStatus,
   type HandForm,
 } from './state';
 import type { KeyRing } from './protocol';
@@ -1652,7 +1653,7 @@ function Zone({
   );
   if (zone === 'turn' && raising) {
     return (
-      <footer className="zone zone-whole" aria-label="Ставка">
+      <footer className="zone zone-whole zone-raise" aria-label="Ставка">
         {sideCards}
         <RaisePanel view={view} send={send} onBack={() => onRaise(false)} />
       </footer>
@@ -1660,7 +1661,7 @@ function Zone({
   }
   if (zone === 'choice') {
     return (
-      <footer className="zone zone-whole" aria-label="Выбор игры">
+      <footer className="zone zone-whole zone-choice" aria-label="Выбор игры">
         {sideCards}
         <ChoicePanel view={view} send={send} elapsed={elapsed} />
       </footer>
@@ -1669,7 +1670,7 @@ function Zone({
   if (zone === 'runout') {
     const status = runoutStatus(view, runoutStep);
     return (
-      <footer className="zone" aria-label="Олл-ин">
+      <footer className="zone zone-runout" aria-label="Олл-ин">
         {sideCards}
         <StatusRow text={status.text} right={status.right} />
         {canReact(view) ? <Reactions send={send} className="reacts-zone" /> : <div className="acts acts-empty" />}
@@ -1679,7 +1680,7 @@ function Zone({
   }
   if (zone === 'result') {
     return (
-      <footer className="zone" aria-label="Итог раздачи">
+      <footer className="zone zone-result" aria-label="Итог раздачи">
         {sideCards}
         <ResultBox view={view} sinceEnd={sinceEnd} sinceRabbit={sinceRabbit} step={step} send={send} />
         {bottom}
@@ -1687,7 +1688,7 @@ function Zone({
     );
   }
   return (
-    <footer className="zone" aria-label="Действия">
+    <footer className={`zone zone-k-${zone}`} aria-label="Действия">
         {sideCards}
       <ZoneBody view={view} zone={zone} elapsed={elapsed} sinceEnd={sinceEnd} sinceRabbit={sinceRabbit} step={step} send={send} onRaise={() => onRaise(true)} picked={picked} onClosed={onClosed} awayBy={awayBy} />
       {bottom}
@@ -1696,6 +1697,8 @@ function Zone({
 }
 
 function StatusRow({ text, seconds, hot, right, sub }: { text: string; seconds?: number | null; hot?: boolean; right?: ReactNode; sub?: string | null }) {
+  // Nothing to say (a phone while another player acts): the strip keeps its room, empty.
+  if (text === '' && right == null) return <div className="status-row" role="status" />;
   // My own clock in its last ten seconds turns red.
   const urgent = hot === true && isUrgent(seconds ?? null);
   return (
@@ -1872,6 +1875,8 @@ function WaitPanel({ view, send, seconds }: { view: TableView; send: Send; secon
   const you = view.you;
   const hand = view.hand;
   const someoneActs = hand !== null && hand.phase === 'betting' && hand.toAct !== null;
+  // A phone does not write whose turn it is: the white plate says it (stage D11, 10).
+  const status = zoneStatus(view, useLayout());
   const buttons: ReactNode[] = [];
   if (you?.host === true && !view.running && view.closed === null) {
     buttons.push(
@@ -1889,7 +1894,7 @@ function WaitPanel({ view, send, seconds }: { view: TableView; send: Send; secon
   }
   return (
     <>
-      <StatusRow text={statusLine(view)} seconds={someoneActs ? seconds : null} />
+      <StatusRow text={status.text} seconds={someoneActs && status.clock ? seconds : null} />
       {buttons.length > 0 ? (
         <div className={`acts acts-${buttons.length}`}>{buttons}</div>
       ) : canReact(view) ? (

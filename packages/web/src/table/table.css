@@ -5678,3 +5678,193 @@ html.table-page body {
     translate: calc(var(--shift) / -2 - 13px) 0;
   }
 }
+
+/* ---------------------------------------------------------------------------
+   Stage D11, points 10 and 11: a phone upright has one row under the table — 112 px with the strip of the state over
+   it, where there were 192 — and the table has the rest. The strip (32 px) is kept always, so the table does not
+   jump: my turn and its seconds, an all-in, a pause, the last line of the result with the time to the next hand; while
+   another player acts it is empty — the white plate says whose turn it is. The row (56 px): the chat, the reactions
+   and Away while I wait; in my turn the chat is an icon at its left and Fold, Check or Call, Raise fill the rest. The
+   tall panels — the size of a raise, the choice of a game — come up over the lower edge of the table, which does not
+   move; my own seat stands over them meanwhile.
+   --------------------------------------------------------------------------- */
+
+@media (max-width: 899px) and (orientation: portrait) {
+  .room {
+    grid-template-rows: auto minmax(0, 1fr) calc(112px + env(safe-area-inset-bottom));
+  }
+
+  .zone {
+    --zone-h: 92px;
+    --act-h: 56px;
+    --status-h: 32px;
+    gap: 8px;
+    height: calc(112px + env(safe-area-inset-bottom));
+    padding: 4px 12px calc(12px + env(safe-area-inset-bottom));
+  }
+
+  /* The room the buttons of a turn were kept: gone, the row is one. */
+  .zone .acts-empty,
+  .zone .reacts-zone {
+    display: none;
+  }
+
+  .status {
+    font-size: 15px;
+  }
+
+  .status-row .rb {
+    height: 30px;
+    font-size: 13px;
+  }
+
+  .zone-foot {
+    height: 56px;
+  }
+
+  .zone-foot > .rb,
+  .zone-foot .react-toggle {
+    height: 56px;
+  }
+
+  /* Whatever the zone asks of me stands in the row, the chat an icon at its left; Away waits for the row to be free. */
+  .zone:has(> .acts:not(.acts-empty)) {
+    display: grid;
+    grid-template-columns: 44px minmax(0, 1fr);
+    grid-template-rows: 32px 56px;
+    align-content: end;
+  }
+
+  .zone:has(> .acts:not(.acts-empty)) > .status-row {
+    grid-column: 1 / -1;
+  }
+
+  .zone:has(> .acts:not(.acts-empty)) > .acts {
+    grid-column: 2;
+    grid-row: 2;
+    height: 56px;
+  }
+
+  .zone:has(> .acts:not(.acts-empty)) > .zone-foot {
+    display: contents;
+  }
+
+  .zone:has(> .acts:not(.acts-empty)) .chat-line {
+    grid-column: 1;
+    grid-row: 2;
+    justify-content: center;
+    width: 44px;
+    height: 56px;
+    padding: 0;
+  }
+
+  .zone:has(> .acts:not(.acts-empty)) :is(.chat-peek, .zone-away, .react-box) {
+    display: none;
+  }
+
+  .zone:has(> .acts:not(.acts-empty)) .unread {
+    position: absolute;
+    top: 4px;
+    right: 2px;
+  }
+
+  .zone .act {
+    padding: 0 4px;
+    font-size: 17px;
+  }
+
+  /* After a hand: one line in the strip — the last of the result and the time to the next; every line of the result is
+     on the plaque over the boards and in the log. */
+  .zone-result {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-rows: 32px 56px;
+    align-content: end;
+    column-gap: 10px;
+  }
+
+  .zone-result > .result-line {
+    grid-column: 1;
+    grid-row: 1;
+    min-width: 0;
+    height: 32px;
+  }
+
+  .zone-result .results {
+    padding: 0;
+    background: none;
+  }
+
+  .zone-result .result:not(:last-child) {
+    display: none;
+  }
+
+  .zone-result .result {
+    min-height: 32px;
+  }
+
+  .zone-result .result-who {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .zone-result > .next-line {
+    grid-column: 2;
+    grid-row: 1;
+    align-self: center;
+    max-width: 46vw;
+    margin: 0;
+    overflow: hidden;
+    font-size: 12px;
+    text-align: right;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .zone-result > .zone-foot {
+    grid-column: 1 / -1;
+    grid-row: 2;
+  }
+
+  .zone-result .act-rabbit {
+    height: 30px;
+    font-size: 13px;
+  }
+
+  /* The tall panels come up over the lower edge of the table. */
+  .zone-whole {
+    position: absolute;
+    z-index: 40;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    --act-h: 52px;
+    height: calc(196px + env(safe-area-inset-bottom));
+    padding: 10px 12px calc(12px + env(safe-area-inset-bottom));
+    border-radius: 18px 18px 0 0;
+    background: var(--sheet);
+    box-shadow: 0 -10px 24px rgba(0, 0, 0, 0.5);
+  }
+
+  /* My seat stands over the panel while it is up: my cards, my nick and my stack stay in sight. */
+  .room:has(.zone-whole) .table > .seat-me {
+    translate: 0 -88px;
+    transition: translate 0.2s ease-out;
+  }
+}
+
+/* A short phone: the table is higher by what the zone gave back, the cards on it stay as wide as they were — the seats
+   at the sides stand close, and a wider fan of mine would lie on the nicks beside it. */
+@media (max-width: 899px) and (max-height: 740px) and (orientation: portrait) {
+  .table {
+    --wb: clamp(46px, min(10.8cqh, 16cqw), 60px);
+    --wb2: clamp(36px, 8.5cqh, 58px);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .room:has(.zone-whole) .table > .seat-me {
+    transition: none;
+  }
+}

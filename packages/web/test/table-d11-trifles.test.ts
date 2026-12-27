@@ -124,3 +124,30 @@ describe('the bar of the turn in two colours', () => {
     expect(turnParts(view({ hand: null }), 0)).toBeNull();
   });
 });
+
+describe('a phone does not write whose turn it is (stage D11, 10): the white plate with the bar says it', () => {
+  // Боб (seat 4) is to act; I am Аня.
+  const his = view({ hand: hand({ toAct: 4, legal: null }) });
+
+  it('another player to act: the line is empty on a phone, upright and on its side; a laptop has it as before', async () => {
+    const { zoneStatus } = await import('../src/table/state.js');
+    expect(zoneStatus(his, 'laptop')).toEqual({ text: 'Ходит Боб', clock: true });
+    expect(zoneStatus(his, 'phone')).toEqual({ text: '', clock: false });
+    expect(zoneStatus(his, 'side')).toEqual({ text: '', clock: false });
+  });
+
+  it('everything else stays on a phone: waiting for players, a pause with no keys, a discard, Run it twice, the choice of a game', async () => {
+    const { zoneStatus, statusLine } = await import('../src/table/state.js');
+    const others = [
+      view({ hand: null, running: false }),
+      view({ hand: null, paused: true }),
+      view({ hand: hand({ phase: 'discard', toAct: null, legal: null, pending: [4] }) }),
+      view({ hand: hand({ phase: 'run-it-twice', toAct: null, legal: null, pending: [4] }) }),
+      view({ hand: null, choosing: { chooser: 4, options: ['texas', 'omaha-4'], fallback: 'texas', deadline: 30_000 } }),
+    ];
+    for (const one of others) {
+      expect(statusLine(one)).not.toBe('');
+      expect(zoneStatus(one, 'phone').text, statusLine(one)).toBe(statusLine(one));
+    }
+  });
+});

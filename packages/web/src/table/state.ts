@@ -488,6 +488,17 @@ export function resultLines(view: TableView): string[] {
 }
 
 /** The one line that says what the table is waiting for. */
+/**
+ * The line of the bottom zone while I wait (stage D11, 10). A phone, upright and on its side, does not write whose turn
+ * it is: the white plate with the bar of time says it. `clock`: whether the seconds of the turn stand beside the words.
+ */
+export function zoneStatus(view: TableView, layout: Layout): { text: string; clock: boolean } {
+  const hand = view.hand;
+  const others = hand !== null && hand.phase === 'betting' && hand.toAct !== null && hand.toAct !== view.you?.seat;
+  if (others && layout !== 'laptop' && view.closed === null && view.you?.seat != null) return { text: '', clock: false };
+  return { text: statusLine(view), clock: others };
+}
+
 export function statusLine(view: TableView): string {
   const you = view.you;
   if (view.closed !== null) return view.closed.reason === 'idle' ? 'Стол закрыт: долго ничего не происходило' : 'Стол закрыт';

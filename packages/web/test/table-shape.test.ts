@@ -86,6 +86,30 @@ describe('round the table of a laptop', () => {
   });
 });
 
+describe('under the table of a phone held upright (stage D11, 11)', () => {
+  const PHONE = '@media (max-width: 899px) and (orientation: portrait)';
+
+  it('one row and the strip of the state over it: 112 px, kept always', () => {
+    expect(rule('.room', PHONE)).toMatch(/grid-template-rows: auto minmax\(0, 1fr\) calc\(112px \+ env\(safe-area-inset-bottom\)\);/);
+    const zone = rule('.zone', PHONE);
+    expect(zone).toMatch(/--act-h: 56px;/);
+    expect(zone).toMatch(/--status-h: 32px;/);
+    expect(zone).toMatch(/height: calc\(112px \+ env\(safe-area-inset-bottom\)\);/);
+  });
+
+  it('what the zone asks of me stands in the row with the chat as an icon at its left: 44 px and the rest', () => {
+    expect(rule('.zone:has(> .acts:not(.acts-empty))', PHONE)).toMatch(/grid-template-columns: 44px minmax\(0, 1fr\);/);
+    // The words of the chat, Away and the reactions wait for the row to be free (the selector holds commas: joined back).
+    const hidden = all.find((one) => one.query === PHONE && one.selectors.join(', ') === '.zone:has(> .acts:not(.acts-empty)) :is(.chat-peek, .zone-away, .react-box)');
+    expect(hidden?.body).toMatch(/display: none;/);
+  });
+
+  it('a tall panel comes up over the lower edge of the table, which keeps its size; my seat stands over the panel', () => {
+    expect(rule('.zone-whole', PHONE)).toMatch(/position: absolute;/);
+    expect(rule('.room:has(.zone-whole) .table > .seat-me', PHONE)).toMatch(/translate: 0 -88px;/);
+  });
+});
+
 describe('the line of the winner in the place of the pot', () => {
   it('takes the whole width of its row inside the wrapper of the pot', () => {
     expect(rule('.pot-slot > .plaque-slot')).toMatch(/flex: 1 1 auto;/);
