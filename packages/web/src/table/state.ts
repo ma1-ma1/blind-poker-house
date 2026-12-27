@@ -196,6 +196,38 @@ export function boardRows(hand: HandView): Array<{ label: string | null; cards: 
   return hand.boards.map((cards, k) => ({ label: String(k + 1), cards }));
 }
 
+/**
+ * Two rows of the board lie one over the other (stage D11, 1): the second covers the lower 45 % of the first and stands
+ * 8 px to the right. A card of the first row keeps its rank and small suit in sight; the big suit is covered.
+ */
+export const BOARD_LAP = 0.45;
+export const BOARD_SHIFT = 8;
+
+export interface BoardShape {
+  /** The leading cards both rows hold — a second run after cards were out: they stand once. 0 on two boards and on one. */
+  shared: number;
+  /** The row on top. The second lies over the first; at a step of the showdown the board shown comes to the front. */
+  front: number;
+  /** The labels 1 and 2: left of two boards, at the doubled cards of a second run; none on one board. */
+  labels: 'none' | 'left' | 'right';
+}
+
+/** How the rows lie; shown — the board of the showdown's step, null outside the steps. */
+export function boardShape(rows: ReadonlyArray<{ label: string | null; cards: readonly string[] }>, shown: number | null): BoardShape {
+  const [first, second] = rows;
+  if (first === undefined || second === undefined) return { shared: 0, front: 0, labels: 'none' };
+  let shared = 0;
+  while (shared < 5 && first.cards[shared] !== undefined && first.cards[shared] === second.cards[shared]) shared += 1;
+  return { shared, front: shown === 0 ? 0 : 1, labels: shared > 0 ? 'right' : 'left' };
+}
+
+/** The box the cards of the board fill, in px, for cards W wide and a gap between them. */
+export function boardBlock(rows: number, w: number, gap: number): { width: number; height: number } {
+  const row = 5 * w + 4 * gap;
+  if (rows < 2) return { width: row, height: 1.22 * w };
+  return { width: row + BOARD_SHIFT, height: 1.22 * w * (2 - BOARD_LAP) };
+}
+
 const myTurnIn = (view: TableView, phase: HandView['phase']): HandView | null => {
   const hand = view.hand;
   const seat = view.you?.seat ?? null;

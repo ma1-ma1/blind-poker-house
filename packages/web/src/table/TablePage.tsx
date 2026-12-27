@@ -31,7 +31,10 @@ import {
   betSize,
   isUrgent,
   bottomZone,
+  BOARD_LAP,
+  BOARD_SHIFT,
   boardRows,
+  boardShape,
   canChat,
   canReact,
   chatLines,
@@ -1072,6 +1075,8 @@ function Felt({
   const share = turnShare(view, elapsed);
   const urgent = isUrgent(turnSecondsLeft(view, elapsed));
   const rows = hand === null ? [] : runout !== null ? runout.step.rows : boardRows(hand);
+  // Two rows lie one over the other; the board of the showdown's step comes to the front (stage D11, 1).
+  const shape = boardShape(rows, show !== null && !show.fold ? show.board : null);
   // Rabbit hunting: the cards that would have come lie in the empty places, dimmed (stage D5).
   const rabbit = hand === null || runout !== null ? [] : rabbitRows(hand);
   // The capsule holds the pot of the streets played; "всего" adds the bets on the felt (stage D10, 9).
@@ -1154,17 +1159,23 @@ function Felt({
             BOMB POT
           </div>
         )}
-        <div className="boards">
+        <div
+          className={`boards ${rows.length > 1 ? `boards-two front-${shape.front}` : ''} ${shape.shared > 0 ? 'boards-run' : ''}`}
+          style={{ '--lap': BOARD_LAP, '--shift': `${BOARD_SHIFT}px` } as CSSProperties}
+        >
           {rows.map((row, r) => (
             <div className={`board ${show !== null && !show.fold && show.board !== null && show.board !== r ? 'board-off' : ''}`} key={r} aria-label={row.label === null ? 'Борд' : `Борд ${row.label}`}>
               {row.label !== null && <span className={`ix ix-${row.label}`}>{row.label}</span>}
               {[0, 1, 2, 3, 4].map((k) =>
-                row.cards[k] !== undefined ? (
+                r === 1 && k < shape.shared ? (
+                  // A second run: the cards both runs share stand once, in the first row.
+                  <span key={k} className="slot slot-shared card-board2" />
+                ) : row.cards[k] !== undefined ? (
                   <Card
                     key={`${hand?.handNo}-${k}-${row.cards[k]}`}
                     card={row.cards[k] as string}
                     size={rows.length > 1 ? 'board2' : 'board'}
-                    className={`card-flip ${show === null || show.fold || (show.board ?? r) !== r ? '' : show.lit.includes(row.cards[k] as string) ? 'card-up card-won' : 'card-dim'}`}
+                    className={`card-flip ${k < shape.shared ? 'card-shared' : ''} ${show === null || show.fold || ((show.board ?? r) !== r && k >= shape.shared) ? '' : show.lit.includes(row.cards[k] as string) ? 'card-up card-won' : 'card-dim'}`}
                     style={{ animationDelay: `${Math.max(0, k - (firstNew[r] ?? 0)) * PACE.flipStep}ms` }}
                   />
                 ) : rabbit[r]?.[k - row.cards.length] !== undefined ? (

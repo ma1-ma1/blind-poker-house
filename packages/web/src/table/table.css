@@ -648,8 +648,10 @@ html.table-page body {
   pointer-events: none;
 }
 
+/* Two boards lie one over the other (stage D11, 1), so their block is no higher than one row and a half: the pot stands
+   where it does over one board, clear of the chips of the seats beside it. */
 .rows-2 .center {
-  top: 29%;
+  top: 31.2%;
   gap: 6px;
 }
 
@@ -728,7 +730,7 @@ html.table-page body {
  */
 .table {
   --wb: clamp(46px, min(11.9cqh, 16cqw), 60px);
-  --wb2: clamp(36px, min(9.1cqh, 15cqw), 54px);
+  --wb2: clamp(38px, min(9.8cqh, 15.5cqw), 58px);
 }
 
 .card,
@@ -1889,7 +1891,7 @@ html.table-page body {
 @media (max-height: 740px) and (orientation: portrait) {
   .table {
     --me-h: 48px;
-    --wb2: clamp(34px, 8.6cqh, 54px);
+    --wb2: clamp(36px, 9.4cqh, 58px);
     /* Other players' hands as small as before: the side seats lie close, a bigger hand would cover the plate above. */
     --wo: calc(37.5px * var(--k, 0.667));
   }
@@ -1898,8 +1900,9 @@ html.table-page body {
     top: 29%;
   }
 
+  /* Two boards one over the other are no higher than one row and a half: the pot stands as over one board. */
   .rows-2 .center {
-    top: 25.5%;
+    top: 28.5%;
     gap: 5px;
   }
 
@@ -4454,12 +4457,16 @@ html.table-page body {
   }
 }
 
-/* The other board waits, or has had its turn. */
-.board {
+/* The other board waits, or has had its turn: pale. The cards two runs share belong to both. */
+.board > .card,
+.board > .slot,
+.board > .ix {
   transition: opacity 0.3s;
 }
 
-.board-off {
+.board-off > .card:not(.card-shared),
+.board-off > .slot,
+.board-off > .ix {
   opacity: 0.3;
 }
 
@@ -4846,7 +4853,7 @@ html.table-page body {
     width: var(--tw);
     aspect-ratio: 770 / 438;
     --wb: calc(100 * var(--u));
-    --wb2: calc(80 * var(--u));
+    --wb2: calc(92 * var(--u));
     --plate-w: calc(232 * var(--u));
     --plate-h: calc(70 * var(--u));
     --me-h: calc(70 * var(--u));
@@ -5467,6 +5474,18 @@ html.table-page body {
   }
 }
 
+/* A tall phone, seven and more: the bigger chips of an upper seat reached the button of the side seat under it. The
+   chips of the upper seats stand 3 px higher, the button and the chips of the upper side seats 4 px lower. */
+@media (min-height: 741px) and (orientation: portrait) {
+  .table:is([data-seats='7'], [data-seats='8'], [data-seats='9']) :is(.spot-TL, .spot-TR) :is(.bet, .say) {
+    translate: 0 -3px;
+  }
+
+  .table:is([data-seats='7'], [data-seats='8'], [data-seats='9']) :is(.spot-LH, .spot-RH) :is(.bet, .say, .dealer) {
+    translate: 0 4px;
+  }
+}
+
 /* A short phone, and a phone on its side: the same, a size down. */
 @media (max-height: 740px) and (orientation: portrait) {
   .table {
@@ -5485,6 +5504,23 @@ html.table-page body {
 
   .seat .bet-l {
     padding: 0 7px;
+    font-size: 12px;
+  }
+}
+
+/* A short and narrow phone (360×640): the chips of neighbours touched — a little narrower. */
+@media (max-height: 740px) and (max-width: 380px) and (orientation: portrait) {
+  .table {
+    --chip: 22px;
+  }
+
+  .seat .bet,
+  .seat .say {
+    padding: 0 6px;
+    font-size: 13px;
+  }
+
+  .seat .say {
     font-size: 12px;
   }
 }
@@ -5535,3 +5571,87 @@ html.table-page body {
     margin-bottom: calc(6 * var(--u));
   }
 }
+
+/* ---------------------------------------------------------------------------
+   Stage D11, point 1: two boards lie one over the other. The second row covers the lower part of the first (--lap of
+   its height, 0.45) and stands --shift to the right: a card of the first row keeps its rank and small suit in sight, and
+   the block is lower than two whole rows were, so the cards are bigger. At a step of the showdown the board shown
+   comes to the front whole. A second run shows the cards both runs share once, half way down the block, and doubles
+   only the streets dealt twice; the labels stand at the doubled cards.
+   --------------------------------------------------------------------------- */
+
+.boards-two {
+  gap: 0;
+  /* The second row stands --shift to the right: the two together stay in the middle of the table. */
+  translate: calc(var(--shift) / -2) 0;
+}
+
+.boards-two > .board {
+  position: relative;
+}
+
+.boards-two > .board > .card,
+.boards-two > .board > .slot {
+  position: relative;
+  z-index: 1;
+}
+
+.boards-two > .board + .board {
+  left: var(--shift);
+  margin-top: calc(var(--wb2) * -1.22 * var(--lap));
+}
+
+.boards-two > .board + .board > .card,
+.boards-two > .board + .board > .slot {
+  z-index: 2;
+}
+
+.boards-two.front-0 > .board:first-child > .card {
+  z-index: 3;
+}
+
+/* The labels: each at its own row — the first at the top of the block, the second at its foot. */
+.boards-two .ix {
+  position: relative;
+  z-index: 4;
+  align-self: flex-start;
+  margin-top: 4px;
+}
+
+.boards-two > .board + .board > .ix {
+  align-self: flex-end;
+  margin-top: 0;
+  margin-bottom: 5px;
+}
+
+/* A second run. */
+.boards-run .card-shared {
+  top: calc(var(--wb2) * 1.22 * (1 - var(--lap)) / 2);
+  z-index: 4;
+}
+
+.slot-shared {
+  visibility: hidden;
+}
+
+.boards-run .ix,
+.boards-run > .board + .board > .ix {
+  position: absolute;
+  left: calc(100% + 5px);
+  top: 4px;
+  margin: 0;
+}
+
+.boards-run > .board + .board > .ix {
+  top: auto;
+  bottom: 5px;
+}
+
+/* A phone on its side: the plates of the side seats stand close to the board — the rows of a second run make room
+   for their labels at the right. */
+@media (max-height: 512px) and (orientation: landscape) {
+  .boards-run {
+    translate: calc(var(--shift) / -2 - 13px) 0;
+  }
+}
+
