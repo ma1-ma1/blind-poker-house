@@ -1443,17 +1443,27 @@ html.table-page body {
   display: flex;
 }
 
-.acts-beside .act:not(.act-beside),
-.acts-rebuy:has(.act-beside) .act-main {
+.acts-beside .act:not(.act-beside) {
   flex: 1;
   min-width: 0;
 }
 
-.acts-rebuy:has(.act-beside) .other {
-  width: 112px;
+/* The sum of the rebuy is always seen whole: it is the field beside it that gives way. */
+.acts-rebuy:has(.act-beside) .act-main {
+  flex: 1 0 auto;
 }
 
-.act-beside {
+.acts-rebuy:has(.act-beside) .other {
+  flex: 0 1 112px;
+  width: 0;
+  min-width: 0;
+}
+
+.acts-rebuy:has(.act-beside) .other::placeholder {
+  font-size: 13px;
+}
+
+.act.act-beside {
   flex: none;
   width: 72px;
   font-size: 15px;
