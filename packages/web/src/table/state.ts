@@ -724,6 +724,36 @@ export type SettingsNumber =
   | 'bombBigBlinds'
   | 'bombChance';
 
+/** The seven games, in the order of their buttons. */
+export const ALL_GAMES: readonly string[] = ['texas', 'super-texas', 'pineapple', 'omaha-4', 'omaha-5', 'omaha-4-double', 'omaha-5-double'];
+
+/** The longest row of games the screen makes (stage D9). */
+export const MAX_STEPS = 30;
+
+/**
+ * A press on a game's button in the settings and on the front door. In turn, the game goes to the end of the row, as many
+ * times as it is pressed (stage D9); where the button chooses, it goes in or out.
+ */
+export function pressGame(games: readonly string[], mode: SettingsForm['mode'], game: string): string[] {
+  if (mode === 'sequence') return games.length < MAX_STEPS ? [...games, game] : [...games];
+  return ALL_GAMES.filter((one) => (one === game ? !games.includes(game) : games.includes(one)));
+}
+
+/** Which game comes next is asked with two games in the row, and whenever the button chooses: else the row could not come back. */
+export function asksOrder({ games, mode }: Pick<SettingsForm, 'games' | 'mode'>): boolean {
+  return games.length > 1 || mode === 'dealers-choice';
+}
+
+/** A press on a game in the row takes that one out. */
+export function dropStep(games: readonly string[], at: number): string[] {
+  return games.filter((_, k) => k !== at);
+}
+
+/** The games as they are saved: the row as it stands, or, where the button chooses, every game once in the order of the buttons. */
+export function scheduledGames(games: readonly string[], mode: SettingsForm['mode']): string[] {
+  return mode === 'sequence' ? [...games] : ALL_GAMES.filter((game) => games.includes(game));
+}
+
 /** What the host has typed into the number fields, where it is not yet the number in the form (an emptied field). */
 export type SettingsTexts = Partial<Record<SettingsNumber, string>>;
 
@@ -748,7 +778,7 @@ export function settingsSaveable(form: SettingsForm, texts: SettingsTexts): bool
  */
 export function settingsParts(form: SettingsForm): { order: boolean; fee: boolean; chanceIn: boolean; timeButton: string } {
   return {
-    order: form.games.length > 1,
+    order: asksOrder(form),
     fee: form.bombPot || form.bombChance > 0,
     chanceIn: form.bombChance > 0,
     timeButton: `+${form.timeSeconds} с за ${form.timePrice}`,
@@ -782,9 +812,9 @@ export function settingsChanges(form: SettingsForm, config: TableConfigView): Ta
       ...(form.bombChanceIn !== 'all' || config.bombPot.chanceIn !== undefined ? { chanceIn: form.bombChanceIn } : {}),
     };
   }
-  const sameGames = form.games.length === config.schedule.games.length && form.games.every((game, k) => game === config.schedule.games[k]);
-  if (!sameGames || form.mode !== config.schedule.mode) {
-    changes.schedule = { mode: form.mode, games: [...form.games], change: config.schedule.change };
+  const games = scheduledGames(form.games, form.mode);
+  if (form.mode !== config.schedule.mode || games.join() !== scheduledGames(config.schedule.games, config.schedule.mode).join()) {
+    changes.schedule = { mode: form.mode, games, change: config.schedule.change };
   }
   if (form.runItTwice !== config.runItTwice) changes.runItTwice = form.runItTwice;
   if (form.rabbit !== (config.rabbit === true)) changes.rabbit = form.rabbit;
@@ -1287,18 +1317,22 @@ export function headerTitle(view: TableView): HeaderTitle {
 }
 
 function nextGame(view: TableView): string | null {
-  const { schedule, bombPot } = view.config;
+  const hand = view.hand;
+  const dealing = hand !== null && hand.phase === 'complete' && view.attempt !== null;
+  // What the host changed during a hand holds from the next one; the hand being dealt now has the table's settings.
+  const { schedule, bombPot } = dealing ? view.config : { ...view.config, ...view.configNext };
   // A bomb pot is promised only when it is certain: 4-2 and 5-2 always, or a chance of 100 where it plays (stage D5).
   const certain = (variant: string): boolean =>
     (bombPot.enabled && variant.endsWith('-double')) || ((bombPot.chance ?? 0) >= 100 && bombChanceApplies(variant, bombPot.chanceIn));
   const name = (variant: string): string => `дальше ${gameTitle(variant)}${certain(variant) ? ' · Bomb Pot' : ''}`;
-  const hand = view.hand;
   if (view.closed !== null || view.choosing !== null) return null;
-  if (hand !== null && hand.phase === 'complete' && view.attempt !== null) return name(view.attempt.variant);
+  if (dealing && view.attempt !== null) return name(view.attempt.variant);
   if (schedule.mode === 'dealers-choice') return 'дальше выбор баттона';
   if (schedule.games.length < 2 || schedule.change.every !== 'hand' || hand === null) return null;
-  const at = schedule.games.indexOf(hand.variant);
-  if (at < 0) return null;
+  // By the place of the hand in the list, not by its game: a game may be there more than once (stage D9). An older
+  // server does not say the place.
+  const at = view.gameIndex ?? schedule.games.indexOf(hand.variant);
+  if (at < 0 && view.gameIndex === undefined) return null;
   // As the server plans it: the next game of the list the deck can deal to everyone (5-2 is skipped with nine).
   const players = nextHandPlayers(view);
   for (let k = 1; k <= schedule.games.length; k += 1) {

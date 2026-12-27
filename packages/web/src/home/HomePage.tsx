@@ -1,12 +1,11 @@
 import { useState, type FormEvent } from 'react';
 import { ApiError, createTable } from '../table/api';
-import { DOOR_DEFAULTS, errorText, gameNote, gameTitle, inBigBlinds, sessionKey } from '../table/state';
+import { DOOR_DEFAULTS, errorText, inBigBlinds, scheduledGames, sessionKey, type SettingsForm } from '../table/state';
 import { DoorFelt } from './DoorFelt';
+import { GamesField } from './GamesField';
 import '../table/table.css';
 import './door.css';
 import '@fontsource/playfair-display/latin-800.css';
-
-const ALL_GAMES = ['texas', 'super-texas', 'pineapple', 'omaha-4', 'omaha-5', 'omaha-4-double', 'omaha-5-double'];
 
 /** The board on the felt of the front door. */
 const HERO = ['As', 'Kh', 'Qd', 'Jc', 'Ts'];
@@ -21,13 +20,11 @@ export function HomePage() {
     bigBlind: String(DOOR_DEFAULTS.bigBlind),
     buyIn: String(DOOR_DEFAULTS.buyIn),
   });
-  const [games, setGames] = useState<string[]>([...DOOR_DEFAULTS.games]);
-  const [mode, setMode] = useState<'sequence' | 'dealers-choice'>(DOOR_DEFAULTS.mode);
+  const [play, setPlay] = useState<Pick<SettingsForm, 'games' | 'mode'>>({ games: [...DOOR_DEFAULTS.games], mode: DOOR_DEFAULTS.mode });
   const [twice, setTwice] = useState<boolean>(DOOR_DEFAULTS.runItTwice);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const set = (key: keyof typeof form) => (event: { target: { value: string } }) => setForm({ ...form, [key]: event.target.value });
-  const toggle = (game: string) => setGames(games.includes(game) ? games.filter((one) => one !== game) : [...games, game]);
   const buyInBlinds = Number(form.buyIn) > 0 && Number(form.bigBlind) > 0 ? inBigBlinds(Number(form.buyIn), Number(form.bigBlind)) : '';
 
   async function submit(event: FormEvent) {
@@ -42,8 +39,8 @@ export function HomePage() {
         smallBlind: Number(form.smallBlind),
         bigBlind: Number(form.bigBlind),
         buyIn: Number(form.buyIn),
-        games: ALL_GAMES.filter((game) => games.includes(game)),
-        mode,
+        games: scheduledGames(play.games, play.mode),
+        mode: play.mode,
         runItTwice: twice,
       });
       localStorage.setItem(sessionKey(created.tableId), JSON.stringify({ token: created.token, playerId: created.playerId, nick: form.nick.trim() }));
@@ -122,31 +119,7 @@ export function HomePage() {
           </label>
         </div>
 
-        <fieldset className="door-group door-games">
-          <legend>Игры</legend>
-          <div className="door-chips">
-            {ALL_GAMES.map((game) => (
-              <button key={game} type="button" className="door-chip" aria-pressed={games.includes(game)} onClick={() => toggle(game)}>
-                <b>{gameTitle(game)}</b>
-                <small>{gameNote(game)}</small>
-              </button>
-            ))}
-          </div>
-          {games.length > 1 && (
-            <div className="door-field door-order">
-              <span id="door-mode">Какая игра следующая</span>
-              <div className="door-seg" role="group" aria-labelledby="door-mode">
-                <button type="button" aria-pressed={mode === 'sequence'} onClick={() => setMode('sequence')}>
-                  По очереди
-                </button>
-                <button type="button" aria-pressed={mode === 'dealers-choice'} onClick={() => setMode('dealers-choice')}>
-                  Выбирает баттон
-                </button>
-              </div>
-            </div>
-          )}
-          {games.length === 0 && <p className="door-hint-line">Выберите хотя бы одну игру.</p>}
-        </fieldset>
+        <GamesField id="door" value={play} onChange={setPlay} />
 
         <label className="door-switch">
           <span>
@@ -161,7 +134,7 @@ export function HomePage() {
             {error}
           </p>
         )}
-        <button className="btn btn-main door-go" type="submit" disabled={busy || games.length === 0}>
+        <button className="btn btn-main door-go" type="submit" disabled={busy || play.games.length === 0}>
           {busy ? 'Открываем стол…' : 'Открыть стол'}
         </button>
       </form>

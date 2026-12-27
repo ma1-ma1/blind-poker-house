@@ -67,3 +67,39 @@ describe('the host’s settings say which game the table skips', () => {
     expect(settingsGameNote([], 9)).toBeNull();
   });
 });
+
+describe('what comes next in a list that repeats a game (stage D9, 7)', () => {
+  const row = ['texas', 'texas', 'omaha-4', 'omaha-5-double'];
+  const at = (gameIndex: number | undefined, variant: string, over: Partial<TableView> = {}): TableView => {
+    const base = view({ hand: done({ variant }), ...over });
+    return { ...base, ...(gameIndex === undefined ? {} : { gameIndex }), config: { ...base.config, seats: 9, schedule: { mode: 'sequence', games: row, change: { every: 'hand' } } } };
+  };
+
+  it('is told by the place of the hand in the list, not by its game: the same game again is said too', () => {
+    expect(headerTitle(at(0, 'texas')).next).toBe('дальше Texas');
+    expect(headerTitle(at(1, 'texas')).next).toBe('дальше Omaha 4');
+    expect(headerTitle(at(2, 'omaha-4')).next).toBe('дальше 5-2 · Bomb Pot');
+    expect(headerTitle(at(3, 'omaha-5-double')).next).toBe('дальше Texas');
+    expect(headerTitle({ ...at(0, 'texas'), config: { ...at(0, 'texas').config, schedule: { mode: 'sequence', games: ['texas', 'texas'], change: { every: 'hand' } } } }).next).toBe('дальше Texas');
+  });
+
+  it('a list changed since, or a game the button had chosen: from the place, as the table plans it', () => {
+    // Pineapple is no longer in the list: the second place follows the first.
+    expect(headerTitle(at(0, 'pineapple')).next).toBe('дальше Texas');
+    expect(headerTitle(at(-1, 'pineapple')).next).toBe('дальше Texas');
+    // A longer list was cut: the fifth place goes round.
+    expect(headerTitle(at(5, 'texas')).next).toBe('дальше Omaha 4');
+  });
+
+  it('what the host saved during a hand holds from the next one, and is said at once', () => {
+    const playing = at(0, 'texas', { hand: hand({ variant: 'texas' }), configNext: { schedule: { mode: 'sequence', games: ['texas', 'pineapple'], change: { every: 'hand' } } } });
+    expect(headerTitle(playing).next).toBe('дальше Pineapple');
+    const bombs = at(2, 'omaha-4', { hand: hand({ variant: 'omaha-4' }), configNext: { bombPot: { enabled: false, bigBlinds: 3 } } });
+    expect(headerTitle(bombs).next).toBe('дальше 5-2');
+  });
+
+  it('an older server does not say the place: by the game, as before', () => {
+    expect(headerTitle(at(undefined, 'omaha-4')).next).toBe('дальше 5-2 · Bomb Pot');
+    expect(headerTitle(at(undefined, 'pineapple')).next).toBeNull();
+  });
+});

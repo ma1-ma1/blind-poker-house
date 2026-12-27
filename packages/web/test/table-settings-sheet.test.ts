@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { SHOWDOWN_SECONDS, pickShowdown, settingsChanges, settingsForm, settingsParts, settingsSaveable, shownShowdown, typeSetting, type SettingsForm } from '../src/table/state.js';
+import { MAX_STEPS, SHOWDOWN_SECONDS, dropStep, pickShowdown, pressGame, scheduledGames, settingsChanges, settingsForm, settingsParts, settingsSaveable, shownShowdown, typeSetting, type SettingsForm } from '../src/table/state.js';
 import { view } from './fixtures.js';
 
 const FORM: SettingsForm = {
@@ -63,5 +63,58 @@ describe('the host’s settings, as the front door’s sheet', () => {
     expect(settingsChanges(twelve, config)).toEqual({ pauseMs: 12_000 });
     // And back: the number it had.
     expect(pickShowdown(twelve, config, 6).pauseSeconds).toBe(7);
+  });
+});
+
+describe('the games: an order of the host’s own, with repeats (stage D9, 7)', () => {
+  it('in turn: a game goes to the end of the row at every press, and out of it at a press on it there', () => {
+    // Aleksandr's example, from a new table's one Texas.
+    let row = ['texas'];
+    for (const game of ['texas', 'omaha-4', 'omaha-4', 'omaha-5-double']) row = pressGame(row, 'sequence', game);
+    expect(row).toEqual(['texas', 'texas', 'omaha-4', 'omaha-4', 'omaha-5-double']);
+    expect(dropStep(row, 1)).toEqual(['texas', 'omaha-4', 'omaha-4', 'omaha-5-double']);
+    expect(dropStep(dropStep(['texas', 'pineapple'], 0), 0)).toEqual([]);
+    // The order is that of the presses, not of the buttons, and it is what is sent.
+    expect(pressGame(['omaha-5'], 'sequence', 'texas')).toEqual(['omaha-5', 'texas']);
+    expect(scheduledGames(row, 'sequence')).toEqual(row);
+  });
+
+  it('no more than thirty steps', () => {
+    expect(MAX_STEPS).toBe(30);
+    const full = Array.from({ length: 30 }, (_, k) => (k % 2 === 0 ? 'texas' : 'pineapple'));
+    expect(pressGame(full.slice(1), 'sequence', 'omaha-4')).toHaveLength(30);
+    expect(pressGame(full, 'sequence', 'omaha-4')).toEqual(full);
+  });
+
+  it('the button chooses: a press puts a game in or takes it out, and the list is in the order of the buttons, as before', () => {
+    expect(pressGame(['texas'], 'dealers-choice', 'omaha-4')).toEqual(['texas', 'omaha-4']);
+    expect(pressGame(['omaha-4', 'texas'], 'dealers-choice', 'omaha-4')).toEqual(['texas']);
+    expect(scheduledGames(['omaha-5-double', 'texas', 'omaha-4', 'texas'], 'dealers-choice')).toEqual(['texas', 'omaha-4', 'omaha-5-double']);
+    // Out of a row with repeats it goes whole.
+    expect(pressGame(['texas', 'omaha-4', 'texas'], 'dealers-choice', 'texas')).toEqual(['omaha-4']);
+  });
+
+  it('saved as it stands; the same list is no change; switching to the button and back loses nothing', () => {
+    const row = ['texas', 'texas', 'omaha-4', 'omaha-4', 'omaha-5-double'];
+    const config = view().config;
+    const form = { ...settingsForm(config), games: row };
+    expect(settingsChanges(form, config).schedule).toEqual({ mode: 'sequence', games: row, change: { every: 'hand' } });
+    const saved = { ...config, schedule: { mode: 'sequence' as const, games: row, change: { every: 'hand' as const } } };
+    expect(settingsForm(saved).games).toEqual(row);
+    expect(settingsChanges(settingsForm(saved), saved)).toEqual({});
+    expect(settingsChanges({ ...settingsForm(saved), games: ['texas', 'omaha-4', 'texas', 'omaha-4', 'omaha-5-double'] }, saved).schedule?.games).toEqual(['texas', 'omaha-4', 'texas', 'omaha-4', 'omaha-5-double']);
+    // The button's list has every game once; the row itself is kept in the form until it is changed.
+    const choice = { ...settingsForm(saved), mode: 'dealers-choice' as const };
+    expect(settingsChanges(choice, saved).schedule).toEqual({ mode: 'dealers-choice', games: ['texas', 'omaha-4', 'omaha-5-double'], change: { every: 'hand' } });
+    expect(settingsChanges({ ...choice, mode: 'sequence' }, saved)).toEqual({});
+    // A table whose button chooses, saved with games in any order: opening the sheet changes nothing.
+    const any = { ...config, schedule: { mode: 'dealers-choice' as const, games: ['omaha-4', 'texas'], change: { every: 'hand' as const } } };
+    expect(settingsChanges(settingsForm(any), any)).toEqual({});
+  });
+
+  it('which game comes next is asked with two steps, and whenever the button chooses: else its row could not be reached', () => {
+    expect(settingsParts({ ...FORM, games: ['texas', 'texas'] }).order).toBe(true);
+    expect(settingsParts({ ...FORM, mode: 'dealers-choice' }).order).toBe(true);
+    expect(settingsParts(FORM).order).toBe(false);
   });
 });

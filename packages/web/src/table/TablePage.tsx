@@ -2,6 +2,7 @@ import { createContext, useContext, useEffect, useLayoutEffect, useMemo, useRef,
 import { ApiError, joinTable, tableInfo, type TableInfo } from './api';
 import { atStyle, Card, CardBack, handStyle, ribbonStyle, SuitShapes } from './Card';
 import { DoorFelt } from '../home/DoorFelt';
+import { GamesField } from '../home/GamesField';
 import '../home/door.css';
 import { TableConnection, type ClientState } from './connection';
 import {
@@ -24,7 +25,6 @@ import {
   clampRaise,
   discardPanel,
   errorText,
-  gameNote,
   gameTitle,
   canRabbit,
   compactSeats,
@@ -2233,7 +2233,6 @@ function SeatRequest({ view, seat, onCancel, onSend }: { view: TableView; seat: 
   );
 }
 
-const ALL_GAMES = ['texas', 'super-texas', 'pineapple', 'omaha-4', 'omaha-5', 'omaha-4-double', 'omaha-5-double'];
 
 type MenuPart = null | 'rebuy' | 'options' | 'settings' | 'players' | 'close';
 
@@ -2630,10 +2629,7 @@ function HostSettings({ view, send }: { view: TableView; send: (message: ClientM
     checked: form[key],
     onChange: (event: { target: { checked: boolean } }) => setForm({ ...form, [key]: event.target.checked }),
   });
-  const toggle = (game: string) =>
-    setForm({ ...form, games: ALL_GAMES.filter((one) => (one === game ? !form.games.includes(game) : form.games.includes(one))) });
   const buyInBlinds = form.bigBlind > 0 ? inBigBlinds(form.buyIn, form.bigBlind) : '';
-  const gameNoteLine = settingsGameNote(form.games, nextHandPlayers(view));
   return (
     <form
       className="menu-block settings sheet-form"
@@ -2665,32 +2661,7 @@ function HostSettings({ view, send }: { view: TableView; send: (message: ClientM
         </div>
       </fieldset>
 
-      <fieldset className="door-group">
-        <legend>Игры</legend>
-        <div className="door-chips">
-          {ALL_GAMES.map((game) => (
-            <button key={game} type="button" className="door-chip" aria-pressed={form.games.includes(game)} onClick={() => toggle(game)}>
-              <b>{gameTitle(game)}</b>
-              <small>{gameNote(game)}</small>
-            </button>
-          ))}
-        </div>
-        {parts.order && (
-          <div className="door-field door-order">
-            <span id="set-mode">Какая игра следующая</span>
-            <div className="door-seg" role="group" aria-labelledby="set-mode">
-              <button type="button" aria-pressed={form.mode === 'sequence'} onClick={() => setForm({ ...form, mode: 'sequence' })}>
-                По очереди
-              </button>
-              <button type="button" aria-pressed={form.mode === 'dealers-choice'} onClick={() => setForm({ ...form, mode: 'dealers-choice' })}>
-                Выбирает баттон
-              </button>
-            </div>
-          </div>
-        )}
-        {form.games.length === 0 && <p className="door-hint-line">Выберите хотя бы одну игру.</p>}
-        {gameNoteLine !== null && <p className="door-note-line">{gameNoteLine}</p>}
-      </fieldset>
+      <GamesField id="set" value={form} onChange={({ games, mode }) => setForm({ ...form, games, mode })} note={settingsGameNote(form.games, nextHandPlayers(view))} />
 
       <fieldset className="door-group">
         <legend>Правила</legend>

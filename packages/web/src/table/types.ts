@@ -170,6 +170,8 @@ export interface TableView {
   attempt: AttemptView | null;
   hand: HandView | null;
   handsPlayed: number;
+  /** The place of the last dealt hand in the list of games (stage D9); older servers did not send it. */
+  gameIndex?: number;
   choosing: { chooser: number; options: string[]; fallback: string; deadline: number } | null;
   noGame: boolean;
   votes: Record<string, number>;

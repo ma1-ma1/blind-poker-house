@@ -1,0 +1,84 @@
+/**
+ * The host's own order of games, with repeats (stage D9, 7). Aleksandr, 27.12.2026: two Texas, then two Omaha 4, then
+ * 5-2 as a bomb pot. The engine played such a list already; a player's screen could not tell which of two Texas in a row
+ * was on the table, and so not what comes next.
+ */
+import { afterEach, describe, expect, it } from 'vitest';
+import { headerTitle, settingsChanges, settingsForm } from '../../web/src/table/state.js';
+import type { ProgramClient } from './client.js';
+import { openTable, startServer, type Running } from './helpers.js';
+
+const FAST = { keyWindowMs: 1000, turnMs: 60_000, pauseMs: 40, foldPauseMs: 40, runoutStepMs: 0, choiceMs: 60_000, discardMs: 60_000, runItTwiceMs: 60_000, rebuyMs: 0 };
+const WISH = ['texas', 'texas', 'omaha-4', 'omaha-4', 'omaha-5-double'];
+const NAMES: Record<string, string> = { texas: 'дальше Texas', 'omaha-4': 'дальше Omaha 4', 'omaha-5-double': 'дальше 5-2 · Bomb Pot', pineapple: 'дальше Pineapple' };
+
+let running: Running | undefined;
+afterEach(async () => {
+  await running?.app.close();
+  running = undefined;
+});
+
+/**
+ * Every hand a client saw: the game, whether a bomb pot, and what the header said came next, during it and after it — the
+ * last it said, and how many different things.
+ */
+function seen(client: ProgramClient): Array<{ game: string; bomb: boolean; next: string | null; said: number }> {
+  const hands = new Map<number, { game: string; bomb: boolean; next: Set<string | null> }>();
+  for (const frame of client.frames) {
+    const { view } = JSON.parse(frame) as { view?: NonNullable<ProgramClient['view']> };
+    if (view?.hand == null || view.closed !== null) continue;
+    const entry = hands.get(view.hand.handNo) ?? { game: view.hand.variant, bomb: view.hand.bombPot !== null, next: new Set() };
+    entry.next.add(headerTitle(view).next);
+    hands.set(view.hand.handNo, entry);
+  }
+  return [...hands.values()].map(({ game, bomb, next }) => ({ game, bomb, next: [...next].at(-1) as string | null, said: next.size }));
+}
+
+const open = (games: string[]) =>
+  openTable(running?.base as string, { nick: 'Alice', pin: '1111', seat: 1, buyIn: 5000 }, [
+    { nick: 'Bob', pin: '2222', seat: 2, buyIn: 5000 },
+    { nick: 'Cat', pin: '3333', seat: 3, buyIn: 5000 },
+  ], { buyIn: 5000, games }, false);
+
+describe('a sequence of games with repeats', () => {
+  it('two Texas, two Omaha 4, 5-2 as a bomb pot, and round again; every screen says what comes next, the same game too', async () => {
+    running = await startServer({ timing: FAST });
+    const { clients } = await open(WISH);
+    const [alice, bob] = clients as [ProgramClient, ProgramClient];
+    alice.send({ type: 'start' });
+    await alice.waitFor((view) => view.handsPlayed >= 12, 'twelve hands', 40_000);
+    for (const client of clients) client.behaviour.act = false;
+    for (const client of [alice, bob]) {
+      const hands = seen(client).slice(0, 11);
+      expect(hands.map((hand) => hand.game)).toEqual([...WISH, ...WISH, 'texas']);
+      expect(hands.map((hand) => hand.bomb)).toEqual(hands.map((hand) => hand.game === 'omaha-5-double'));
+      // One and the same all through the hand, the pause after it and the keys of the next.
+      expect(hands.map((hand) => hand.said)).toEqual(hands.map(() => 1));
+      hands.forEach((hand, k) => expect(hand.next, `hand ${k + 1}`).toBe(NAMES[WISH[(k + 1) % WISH.length] as string]));
+    }
+  }, 60_000);
+
+  it('saved in the settings during the game, it goes on from the same place of the new list', async () => {
+    running = await startServer({ timing: { ...FAST, pauseMs: 0, foldPauseMs: 0 } });
+    const { clients } = await open(['texas']);
+    const [alice] = clients as [ProgramClient];
+    alice.send({ type: 'start' });
+    const before = await alice.waitFor((view) => view.hand?.phase === 'betting' && view.handsPlayed === 2, 'the second hand');
+    expect(headerTitle(before).next).toBeNull();
+    // As the host's sheet sends it.
+    const form = { ...settingsForm(before.config), games: ['pineapple', 'texas', 'texas'] };
+    const changes = settingsChanges(form, before.config);
+    expect(changes).toEqual({ schedule: { mode: 'sequence', games: ['pineapple', 'texas', 'texas'], change: { every: 'hand' } } });
+    alice.send({ type: 'set-config', changes });
+    await alice.waitFor((view) => view.handsPlayed >= 9, 'nine hands', 30_000);
+    for (const client of clients) client.behaviour.act = false;
+    const hands = seen(alice).slice(0, 8);
+    // The first place was played: the second and the third follow, then the first.
+    expect(hands.map((hand) => hand.game)).toEqual(['texas', 'texas', 'texas', 'texas', 'pineapple', 'texas', 'texas', 'pineapple']);
+    // Said from the moment it is saved, in the hand it was saved in.
+    expect(hands.slice(1, 7).map((hand) => hand.next)).toEqual(['дальше Texas', 'дальше Texas', 'дальше Pineapple', 'дальше Texas', 'дальше Texas', 'дальше Pineapple']);
+    // Nothing the host did not change is sent, and the saved list reads back as it was.
+    expect(settingsForm(alice.view?.config as never).games).toEqual(['pineapple', 'texas', 'texas']);
+    expect(settingsChanges(settingsForm(alice.view?.config as never), alice.view?.config as never)).toEqual({});
+  }, 60_000);
+});

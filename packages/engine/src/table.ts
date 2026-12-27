@@ -1835,6 +1835,11 @@ export interface TableView {
   hand: HandView | null;
   /** Hands dealt so far. */
   handsPlayed: number;
+  /**
+   * The place of the last dealt hand in the list of games, from 0 (stage D9): a game may be in the list more than once,
+   * and what comes next follows its place. -1 before the first hand and for a game the button chose.
+   */
+  gameIndex: number;
   /** Dealer's choice: the coming button chooses the next game. */
   choosing: { chooser: number; options: VariantId[]; fallback: VariantId; deadline: number } | null;
   /** The table could deal but no allowed game fits it. */
@@ -1909,6 +1914,7 @@ export function viewFor(state: TableState, playerId: string, connected: Readonly
           },
     hand: state.hand === null ? null : handView(state, state.hand, playerId),
     handsPlayed: state.hands.length,
+    gameIndex: state.rotation.index,
     choosing: state.choosing === null ? null : { ...state.choosing, options: [...state.choosing.options] },
     noGame:
       state.running && !state.paused && state.attempt === null && state.choosing === null && !handInPlay(state) &&
