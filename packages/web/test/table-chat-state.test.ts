@@ -54,18 +54,18 @@ describe('the chat', () => {
 });
 
 describe('the reactions', () => {
-  it('a seated player reacts; a reaction stays up two and a half seconds', () => {
+  it('a seated player reacts; a reaction stays up six seconds (stage D11, 5; it was two and a half)', () => {
     expect(canReact(view('ann'))).toBe(true);
     expect(canReact(view('bob'))).toBe(false);
     const list = [
       { seat: 1, emoji: '👍', at: 1000 },
       { seat: 4, emoji: '😂', at: 3000 },
     ];
-    expect(liveReactions(list, 3400)).toEqual([
+    expect(liveReactions(list, 6900)).toEqual([
       { seat: 1, emoji: '👍', at: 1000 },
       { seat: 4, emoji: '😂', at: 3000 },
     ]);
-    expect(liveReactions(list, 3600)).toEqual([{ seat: 4, emoji: '😂', at: 3000 }]);
+    expect(liveReactions(list, 7100)).toEqual([{ seat: 4, emoji: '😂', at: 3000 }]);
     // Two from one seat: the newer one.
     expect(liveReactions([...list, { seat: 1, emoji: '🔥', at: 3100 }], 3200)).toEqual([
       { seat: 4, emoji: '😂', at: 3000 },

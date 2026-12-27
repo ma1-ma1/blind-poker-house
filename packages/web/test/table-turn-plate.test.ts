@@ -51,4 +51,13 @@ describe('the plate of the player to act', () => {
     expect(rule('.timebar-urgent span')).toMatch(/background: var\(--red\);/);
     expect(last('.timebar-urgent span')!.at).toBeGreaterThan(last('.timebar span')!.at);
   });
+
+  it('what was added to the turn is amber, left of the green; in the last ten seconds it is red too (stage D11, 5)', () => {
+    expect(rule('.timebar .time-added')).toMatch(/background: #e39a2d;/);
+    // The two parts stand in a row, the added one first.
+    expect(rule('.timebar')).toMatch(/display: flex;/);
+    const red = last('.timebar-urgent .time-added')!;
+    expect(red.body).toMatch(/background: var\(--red\);/);
+    expect(red.at).toBeGreaterThan(last('.timebar .time-added')!.at);
+  });
 });

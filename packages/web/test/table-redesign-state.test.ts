@@ -191,7 +191,9 @@ describe('my hand during play', () => {
     const mine = withSeat(omaha, 1, { cards: ['As', 'Td', 'Kh', '3c'] });
     // Omaha plays exactly two: no trips of aces with one ace, but two pair on the second board.
     expect(myHandTags(view({ hand: mine }))).toEqual(['1 · THREE OF A KIND (A)', '2 · PAIR (10)']);
-    expect(myHandTags(view({ hand: withSeat(hand({ boards: [['Ad', '7c', '2h']] }), 1, { folded: true }) }))).toEqual([]);
+    // After a fold the names stay, in grey: what the hand would have made (stage D11, 5; before it there were none).
+    const folded = handLines(view({ hand: withSeat(hand({ boards: [['Ad', '7c', '2h']] }), 1, { folded: true }) }), 1, null);
+    expect(folded.map((line) => [lineText(line), line.state])).toEqual([['PAIR (A)', 'out']]);
   });
 
   it('pineapple: nothing until I have thrown a card, then the two I kept', () => {

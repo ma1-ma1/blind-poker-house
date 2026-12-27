@@ -182,8 +182,8 @@ export interface HandLine {
   leader: boolean;
   /** "PAIR (K)"; null while there is no hand to name: before the flop of an all-in, beside a percent. */
   words: string | null;
-  /** In play or nothing decided; won; lost; of a board the steps have not come to. */
-  state: 'now' | 'won' | 'lost' | 'later';
+  /** In play or nothing decided; won; lost; of a board the steps have not come to; of the cards I folded. */
+  state: 'now' | 'won' | 'lost' | 'later' | 'out';
 }
 
 /** The line as it is read: "22% PAIR (A)", "1 · PAIR (A)", "PAIR (A)", "82%". */
@@ -194,7 +194,7 @@ export function lineText({ board, percent, words }: HandLine): string {
 
 /** Its colour: a board won in the board's own, the one board of a hand in gold. */
 export function lineClass(line: HandLine): string {
-  return { now: '', won: line.board === null ? 'tag-gold' : `tag-b${line.board}`, lost: 'tag-lost', later: 'tag-later' }[line.state];
+  return { now: '', won: line.board === null ? 'tag-gold' : `tag-b${line.board}`, lost: 'tag-lost', later: 'tag-later', out: 'tag-out' }[line.state];
 }
 
 /** How wide each letter of the lines is, in ems of the table's font at its heaviest (measured in Chrome, 27.12.2026). */
@@ -212,13 +212,15 @@ export function lineEm(line: HandLine): number {
 
 /**
  * The names of a seat's hand, a line for each board: my own in play; at the end every hand turned up, and mine though the
- * table has not seen it. `step`: the board whose winner is shown now, null for the whole picture.
+ * table has not seen it. `step`: the board whose winner is shown now, null for the whole picture. The cards I folded
+ * keep their names, to me alone: what they would have made (stage D11, 5).
  */
 export function handLines(view: TableView, seat: number, step: number | null): HandLine[] {
   const hand = view.hand;
   if (hand === null) return [];
   const rows = boardRows(hand);
   const entry = hand.result?.hands.find((one) => one.seat === seat);
+  const out = view.you?.seat === seat && hand.seats.find((one) => one.seat === seat)?.folded === true;
   const names: Array<string | null> =
     entry !== undefined
       ? rows.map((_, k) => {
@@ -226,14 +228,14 @@ export function handLines(view: TableView, seat: number, step: number | null): H
           return best === null ? null : best.cards.length === 5 ? handTag(best.cards) : categoryName(best.category).toUpperCase();
         })
       : view.you?.seat === seat
-        ? fiveOn(view, seat, rows).map((five) => (five === null ? null : handTag(five)))
+        ? fiveOn(view, seat, rows, true).map((five) => (five === null ? null : handTag(five)))
         : [];
   const decided = hand.phase === 'complete' && hand.result !== null && !hand.result.wonByFold;
   const shows = decided ? boardShows(view) : [];
   return names.flatMap((words, k): HandLine[] => {
     if (words === null) return [];
     const won = shows[k]?.takers.some((taker) => taker.seat === seat && taker.five.length > 0) === true;
-    return [{ board: rows.length > 1 ? k : null, percent: null, leader: false, words, state: !decided ? 'now' : step !== null && k > step ? 'later' : won ? 'won' : 'lost' }];
+    return [{ board: rows.length > 1 ? k : null, percent: null, leader: false, words, state: out ? 'out' : !decided ? 'now' : step !== null && k > step ? 'later' : won ? 'won' : 'lost' }];
   });
 }
 
@@ -260,6 +262,14 @@ export function runoutLines(view: TableView, step: number, equity: RunoutShares 
       if (five === null && percent === null) return [];
       return [{ board: rows.length > 1 ? k : null, percent, leader: percent !== null && own?.leader === true, words: five === null ? null : handTag(five), state: 'now' }];
     });
+  }
+  // The cards I folded: what they would have made on the cards that are out, with no share — they are not in the pot.
+  const me = view.you?.seat ?? null;
+  if (me !== null && out[me] === undefined && hand.seats.find((one) => one.seat === me)?.folded === true) {
+    const mine = fiveOn(view, me, rows, true).flatMap((five, k): HandLine[] =>
+      five === null ? [] : [{ board: rows.length > 1 ? k : null, percent: null, leader: false, words: handTag(five), state: 'out' }],
+    );
+    if (mine.length > 0) out[me] = mine;
   }
   return out;
 }

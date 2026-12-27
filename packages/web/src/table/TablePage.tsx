@@ -109,6 +109,7 @@ import {
   takenSeats,
   timeBankButton,
   turnSecondsLeft,
+  turnParts,
   turnShare,
   typeSetting,
   voteOptions,
@@ -1073,6 +1074,7 @@ function Felt({
   const show: BoardShow | null = step === null ? null : (boardShows(view)[step] ?? null);
   const marks: Record<number, SeatShowdown | StepMark> = step === null ? showdownMarks(view) : stepMarks(view, step);
   const share = turnShare(view, elapsed);
+  const parts = turnParts(view, elapsed);
   const urgent = isUrgent(turnSecondsLeft(view, elapsed));
   const rows = hand === null ? [] : runout !== null ? runout.step.rows : boardRows(hand);
   // Two rows lie one over the other; the board of the showdown's step comes to the front (stage D11, 1).
@@ -1217,6 +1219,7 @@ function Felt({
           runout={runout?.seats[seat.seat]}
           lines={runout !== null ? (runout.lines[seat.seat] ?? []) : handLines(view, seat.seat, step)}
           share={seat.toAct ? share : null}
+          parts={seat.toAct ? parts : null}
           urgent={seat.toAct && urgent}
           reaction={reactions.find((reaction) => reaction.seat === seat.seat)?.emoji}
           canSit={canSit}
@@ -1249,6 +1252,7 @@ function Seat({
   mark,
   show,
   share,
+  parts,
   urgent,
   runout,
   lines,
@@ -1278,6 +1282,7 @@ function Seat({
   /** The board whose winner is on the table now; null: the whole picture. */
   show: BoardShow | null;
   share: number | null;
+  parts: { added: number; turn: number } | null;
   urgent: boolean;
   runout: RunoutSeat | undefined;
   /** The names of its hand, a line for each board (stage D10). */
@@ -1372,9 +1377,11 @@ function Seat({
         <i title={sum.title(stack)}>
           {model.allIn && (runout !== undefined || !complete) ? 'All-in' : sum.text(stack)}
         </i>
-        {share !== null && (
+        {parts !== null && (
+          // Two colours: what was added to the turn at the left, the turn's own time right of it — it runs out first.
           <span className={`timebar ${urgent ? 'timebar-urgent' : ''}`}>
-            <span style={{ width: `${Math.round(share * 100)}%` }} />
+            <span className="time-added" style={{ width: `${Math.round(parts.added * 1000) / 10}%` }} />
+            <span className="time-turn" style={{ width: `${Math.round(parts.turn * 1000) / 10}%` }} />
           </span>
         )}
         {word !== null && <span className="plate-word">{word}</span>}

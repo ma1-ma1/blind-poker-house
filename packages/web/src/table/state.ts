@@ -1233,7 +1233,8 @@ export interface Reaction {
   at: number;
 }
 
-export const REACTION_MS = 2500;
+/** How long a reaction stays on the plate of who sent it (stage D11, 5; it was 2.5 s over the seat). */
+export const REACTION_MS = 6000;
 
 /** The reactions still up: one per seat, the newest. */
 export function liveReactions(list: readonly Reaction[], now: number): Reaction[] {
@@ -1429,6 +1430,22 @@ export function zoneCards(view: TableView): number {
   return HOLE_CARDS[view.hand?.variant ?? view.config.schedule.games[0] ?? 'texas'] ?? 2;
 }
 
+/** The last seconds of a turn the table adds by itself: they are part of the table's time to act (stage 6). */
+const TURN_ADDED_MS = 5000;
+
+/**
+ * The bar of the turn in two colours (stage D11, 5), in shares of its whole length: the turn's own time runs out first,
+ * at the right; what was added to it — the table's 5 s and the 20 s bought for chips — stands left of it and runs after.
+ */
+export function turnParts(view: TableView, elapsedMs: number): { added: number; turn: number } | null {
+  const hand = view.hand;
+  if (hand === null || hand.turnDeadline === null || hand.phase !== 'betting') return null;
+  const added = Math.min(TURN_ADDED_MS, view.config.turnMs) + (hand.timeBought !== null ? view.config.timeBank.ms : 0);
+  const left = Math.max(0, hand.turnDeadline - view.serverTime - elapsedMs);
+  const whole = Math.max(view.config.turnMs - Math.min(TURN_ADDED_MS, view.config.turnMs) + added, left, 1);
+  return { added: Math.min(left, added) / whole, turn: Math.max(0, left - added) / whole };
+}
+
 /** How much of the turn is left, 0 to 1, for the bar inside the plate. */
 export function turnShare(view: TableView, elapsedMs: number): number | null {
   const hand = view.hand;
@@ -1486,11 +1503,12 @@ export function showdownMarks(view: TableView): Record<number, SeatShowdown> {
 /**
  * The best five of a hand on each board row, as the table sees or will see it: of a hand turned up from the server, of my
  * own from my cards; null on a row with no five to choose from yet. Nothing for a fold, and before the pineapple throw.
+ * `afterFold`: of the cards I folded too — what they would have made (stage D11, 5).
  */
-export function fiveOn(view: TableView, seat: number, rows: ReadonlyArray<{ cards: readonly string[] }>): Array<string[] | null> {
+export function fiveOn(view: TableView, seat: number, rows: ReadonlyArray<{ cards: readonly string[] }>, afterFold = false): Array<string[] | null> {
   const hand = view.hand;
   const entry = hand?.seats.find((one) => one.seat === seat) ?? null;
-  if (hand === null || entry === null || entry.cards === null || entry.folded) return [];
+  if (hand === null || entry === null || entry.cards === null || (entry.folded && !afterFold)) return [];
   const playing = entry.cards.filter((card) => card !== entry.thrown);
   if (hand.variant === 'pineapple' && playing.length > 2) return [];
   return rows.map((row) => bestFive(hand.variant, playing, row.cards)?.five ?? null);
