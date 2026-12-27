@@ -10,7 +10,8 @@ import { Store } from './store.js';
 export interface AppOptions {
   /** Folder with the built web client. When it is missing, only the API is served. */
   webRoot?: string;
-  logger?: boolean;
+  /** The server's log: on, off, or, for the tests, where its lines go. */
+  logger?: boolean | { level: string; stream: { write(line: string): void } };
   /** The SQLite file; ':memory:' keeps nothing. */
   dbPath?: string;
   /** Opens table creation (BPH_OWNER_CODE); closed without it. */

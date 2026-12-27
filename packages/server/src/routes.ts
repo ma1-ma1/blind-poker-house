@@ -29,6 +29,13 @@ function isAction(value: unknown): value is PlayerAction {
   return type === 'raise' && typeof to === 'number';
 }
 
+/** The kinds of message a table takes: a refusal is logged by its kind, and any other word a client sends is not. */
+const COMMANDS: ReadonlySet<unknown> = new Set([
+  'request-seat', 'approve', 'decline', 'start', 'away', 'back', 'resume', 'commit', 'reveal', 'act', 'choose-game', 'set-config', 'buy-time',
+  'leave-seat', 'take-host', 'close-table', 'chat', 'rabbit', 'set-straddle', 'show-cards', 'rebuy', 'approve-rebuy', 'decline-rebuy', 'reset-pin',
+  'transfer-host', 'unseat', 'vote-host', 'react',
+]);
+
 /** A message from a player as a table command, or null if it is not one. */
 export function toCommand(playerId: string, message: Record<string, unknown>): TableCommand | null {
   const int = (value: unknown): number | null => (Number.isSafeInteger(value) ? (value as number) : null);
@@ -155,7 +162,14 @@ export function tableRoutes(app: FastifyInstance, hub: TableHub): void {
       },
     };
     const hello = setTimeout(() => socket.close(4401, 'нет входа'), HELLO_MS);
-    const error = (code: string, message: string): void => peer.send(JSON.stringify({ type: 'error', code, message }));
+    // A refusal goes to the player and, since 27.12.2026, leaves a line in the server's log: the table, the nick, the kind
+    // of command and the code. Nothing of what the command held: a card, a key, a sum, the words of a message.
+    const refuse = (kind: unknown, code: string, message: string): void => {
+      const nick = hub.stateOf(tableId)?.players.find((player) => player.playerId === playerId)?.nick;
+      // Nobody signed in yet: there is no player whose command it is, and no table that is known to be one.
+      if (nick !== undefined) app.log.info({ table: tableId, nick, command: COMMANDS.has(kind) ? kind : 'unknown', code }, 'command refused');
+      peer.send(JSON.stringify({ type: 'error', code, message }));
+    };
 
     socket.on('message', (data: Buffer) => {
       if (gone) return;
@@ -165,7 +179,7 @@ export function tableRoutes(app: FastifyInstance, hub: TableHub): void {
         if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) throw new Error('not an object');
         message = parsed as Record<string, unknown>;
       } catch {
-        error('bad-message', 'сообщение не прочитано');
+        refuse(null, 'bad-message', 'сообщение не прочитано');
         return;
       }
       if (playerId === null) {
@@ -186,16 +200,16 @@ export function tableRoutes(app: FastifyInstance, hub: TableHub): void {
       // A reaction pops up and is gone: it is not a table event.
       if (message.type === 'react') {
         const failed = hub.react(tableId, playerId, message.emoji);
-        if (failed !== null) error(failed.code, failed.message);
+        if (failed !== null) refuse(message.type, failed.code, failed.message);
         return;
       }
       const command = toCommand(playerId, message);
       if (command === null) {
-        error('bad-message', 'неизвестное сообщение');
+        refuse(message.type, 'bad-message', 'неизвестное сообщение');
         return;
       }
       const failed = hub.command(tableId, command);
-      if (failed !== null) error(failed.code, failed.message);
+      if (failed !== null) refuse(message.type, failed.code, failed.message);
     });
     socket.on('close', () => {
       clearTimeout(hello);
