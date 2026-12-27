@@ -1356,7 +1356,7 @@ function Seat({
           ) : (
             // A percent for each board, in the colours of their marks (stage D9).
             runout.boards.map((board, b) => (
-              <span key={b} className={`eq eq-b${b} ${board.leader ? 'eq-lead' : ''}`} aria-label={`Борд ${b + 1}: ${board.percent}%`}>
+              <span key={b} className={`eq eq-b${b} ${board.leader ? 'eq-lead' : ''} ${board.percent === 100 ? 'eq-full' : ''}`} aria-label={`Борд ${b + 1}: ${board.percent}%`}>
                 {board.percent}%
               </span>
             ))

@@ -4081,6 +4081,11 @@ html.table-page body {
     transform: translateY(calc(-50% + 9px));
   }
 
+  /* Two on a plate: "100%" takes the width of the others and leaves the nick its place. */
+  .seat .eq-full {
+    padding: 0 4px;
+  }
+
   .seat-eq .plate i {
     padding-right: 46px;
     overflow: hidden;
@@ -4361,6 +4366,18 @@ html.table-page body {
     font-size: 10px;
   }
 
+  /* My two percents keep under the ribbon, which goes down over a plate no higher than the others. */
+  .seat-me .eqs:has(.eq + .eq) {
+    gap: 1px;
+    transform: translateY(calc(-50% + 1.5px));
+  }
+
+  .seat-me .eq + .eq,
+  .seat-me .eq:has(+ .eq) {
+    height: 19px;
+    line-height: 19px;
+  }
+
   .dealer {
     width: 20px;
     height: 20px;
@@ -4425,6 +4442,37 @@ html.table-page body {
   }
 }
 
+/* A phone both short and narrow (360×640): two lines of names on two boards leave my cards 108 px between the plates
+   beside them, and the hands hanging under those as much beside my plate. */
+@media (max-height: 740px) and (max-width: 380px) and (orientation: portrait) {
+  .table:is([data-seats='8'], [data-seats='9']) {
+    --me-w: 140px;
+  }
+
+  /* My winnings on so narrow a plate: on the nick's line, as everybody's. */
+  .table:is([data-seats='8'], [data-seats='9']) > .seat-me .gain {
+    top: calc(var(--plate-h) / -2 + 4px);
+    height: 18px;
+    padding: 0 7px;
+    border-radius: 9px;
+    font-size: 12px;
+    line-height: 18px;
+  }
+
+  .rows-2:is([data-seats='6'], [data-seats='7'], [data-seats='8'], [data-seats='9']) > .seat-me > .tags .tag:nth-child(n) {
+    padding: 0 3px;
+    font-size: 9px;
+  }
+
+  .rows-2[data-seats='9'] > .seat-me > .tags {
+    --out: 0px;
+  }
+
+  .table:is([data-seats='8'], [data-seats='9']) > :is(.spot-LL, .spot-RL) > .tags .tag-long {
+    font-size: 8.4px;
+  }
+}
+
 /* A phone on its side: a low wide table, my cards in the right column. */
 @media (max-height: 512px) and (orientation: landscape) {
   .table,
@@ -4468,6 +4516,10 @@ html.table-page body {
   .seat-eq .plate i,
   .seat-eq:has(.eq + .eq) .plate b {
     padding-right: 42px;
+  }
+
+  .seat .eq-full {
+    padding: 0 4px;
   }
 
   .seat .eq + .eq,
@@ -4534,6 +4586,16 @@ html.table-page body {
   /* Two boards, two lines of the ribbon: the hand comes up by what they cover. */
   .rows-2 > .seat > .shown {
     bottom: calc(var(--plate-h) / 2 - 0.02em);
+  }
+
+  /* Nine at the table: the upper hand at the right lies at the outer end of its plate, clear of the percents of TR. */
+  .table > .sspot-RH > :is(.backs, .shown) {
+    left: auto;
+    right: calc(var(--plate-w) / -2 + 4px);
+  }
+
+  .table > .sspot-RH > .tags {
+    --end: calc(var(--plate-w) - 6px);
   }
 
   /* The button on the outer corner: the inner one faces the board. An open hand takes its place from it. */

@@ -72,6 +72,7 @@ describe('the laptop', () => {
       '@media (max-width: 380px) and (orientation: portrait)',
       // Upright and lower than 740 px is narrower than 900.
       '@media (max-height: 740px) and (orientation: portrait)',
+      '@media (max-height: 740px) and (max-width: 380px) and (orientation: portrait)',
       '@media (max-height: 512px) and (orientation: landscape)',
     ];
     for (const head of heads) expect(phones).toContain(head);
