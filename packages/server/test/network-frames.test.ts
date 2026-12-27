@@ -115,6 +115,8 @@ describe('every frame the server sends', () => {
       expect(secrets.length).toBeGreaterThan(200);
       const kinds = new Map<string, number>();
       let cards = 0;
+      // What the logs held of the feed's new fields: the test means nothing if they never come.
+      const feeds = { streets: 0, answers: 0, discards: 0, returned: 0 };
 
       for (const client of everyone) {
         /** Cards of a seat this client may be sent once the hand is over. */
@@ -176,6 +178,23 @@ describe('every frame the server sends', () => {
               for (const card of [...entry.boards.flat(), ...(entry.secondRun ?? []), ...(entry.rabbit?.boards.flat() ?? [])]) {
                 if (truth?.table.has(card) !== true) throw new Error(`${client.nick}: ${card} on a board in the log of hand ${entry.handNo}`);
               }
+              // The feed of the log (stage D10, 5): the times, the answers to Run it twice, who threw a card and who
+              // took what hold no card at all; every time lies inside the hand, a show by the button after it.
+              const { hands: _hands, boards: _boards, secondRun: _second, rabbit: _rabbit, ...rest } = entry;
+              expect(cardsIn(rest)).toEqual([]);
+              // This server sends every field of the feed.
+              const { startedAt, streets, discards, runItTwice, shows, returned } = entry;
+              if (startedAt === undefined || streets === undefined || discards === undefined || runItTwice === undefined || shows === undefined || returned === undefined) throw new Error('a hand of the log without the fields of the feed');
+              expect(startedAt).toBeLessThanOrEqual(entry.at);
+              for (const one of [...entry.actions, ...streets, ...discards, ...(runItTwice === null ? [] : [runItTwice])]) {
+                if (one.at === undefined || one.at < startedAt || one.at > entry.at) throw new Error(`${client.nick}: a time outside hand ${entry.handNo}`);
+              }
+              for (const one of shows) expect(one.at).toBeGreaterThanOrEqual(entry.at);
+              for (const pot of entry.pots) expect((pot.shares ?? []).reduce((sum, share) => sum + share.amount, 0)).toBe(pot.amount);
+              feeds.streets += streets.length;
+              feeds.answers += runItTwice?.answers.length ?? 0;
+              feeds.discards += discards.length;
+              feeds.returned += returned === null ? 0 : 1;
             }
           } else if (message.type === 'equity') {
             expect(cardsIn(message)).toEqual([]);
@@ -199,6 +218,7 @@ describe('every frame the server sends', () => {
       expect(errors.has('server-error')).toBe(false);
       for (const code of errors) expect(['wrong-phase', 'not-in-hand', 'not-seated', 'too-fast', 'bad-card', 'already-sent', 'refused', 'not-your-turn', 'in-hand', 'no-request', 'cannot-afford', 'already-bought', 'already-asked']).toContain(code);
       expect(cards).toBeGreaterThan(5000);
+      for (const [name, count] of Object.entries(feeds)) expect(count, name).toBeGreaterThan(0);
       const dealt = running.app.tables.stateOf(tableId)?.hands ?? [];
       for (const game of GAMES) expect(dealt.filter((hand) => hand.variant === game).length, game).toBeGreaterThan(4);
       expect(dealt.filter((hand) => hand.secondRun !== null).length).toBeGreaterThan(0);

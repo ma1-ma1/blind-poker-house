@@ -252,11 +252,22 @@ export type LogEntryView =
       variant: string;
       button: number;
       at: number;
+      /**
+       * The feed of the log (stage D10, 5): when the hand was dealt, when each action was done and each street came out,
+       * the bet given back, the answers to Run it twice, who threw a card and who showed by the button, and when. A
+       * server older than that sent none of these: the feed then has the hand's end for every time.
+       */
+      startedAt?: number;
       players: Array<{ seat: number; nick: string; stack: number }>;
-      actions: Array<{ street: string; seat: number; type: string; amount: number; to: number; allIn: boolean }>;
+      actions: Array<{ street: string; seat: number; type: string; amount: number; to: number; allIn: boolean; at?: number }>;
+      streets?: Array<{ street: 'flop' | 'turn' | 'river'; at: number }>;
       boards: string[][];
       secondRun: string[] | null;
-      pots: Array<{ amount: number; winners: number[]; results: number[][] }>;
+      pots: Array<{ amount: number; winners: number[]; results: number[][]; shares?: Array<{ seat: number; amount: number }> }>;
+      returned?: { seat: number; amount: number } | null;
+      runItTwice?: { answers: Array<{ seat: number; agree: boolean }>; at: number } | null;
+      discards?: Array<{ seat: number; at: number }>;
+      shows?: Array<{ seat: number; at: number }>;
       hands: Array<{ seat: number; cards: string[] | null; discarded: string | null; shown: 'showdown' | 'button' | null }>;
       net: Array<{ seat: number; amount: number }>;
       dead: number;
