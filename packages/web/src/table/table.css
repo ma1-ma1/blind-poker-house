@@ -5347,12 +5347,12 @@ html.table-page body {
 
   /* At a side: in the lower corner of the plate that looks at the table, under the fan. */
   .lside-left .dealer {
-    top: calc(var(--plate-h) / 2 - 32 * var(--u));
+    top: calc(var(--plate-h) / 2 - 26 * var(--u));
     left: calc(var(--plate-w) / 2 - 36 * var(--u));
   }
 
   .lside-right .dealer {
-    top: calc(var(--plate-h) / 2 - 32 * var(--u));
+    top: calc(var(--plate-h) / 2 - 26 * var(--u));
     left: calc(var(--plate-w) / -2 + 2 * var(--u));
   }
 
@@ -5678,4 +5678,3 @@ html.table-page body {
     translate: calc(var(--shift) / -2 - 13px) 0;
   }
 }
-

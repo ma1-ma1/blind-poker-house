@@ -293,7 +293,7 @@ export function seatModels(view: TableView): SeatModel[] {
 }
 
 /**
- * The seats a phone draws (stage D9). A player at the table sees the seats taken and no others, mine first and then
+ * The seats a screen draws (a phone since stage D9, a laptop since D11). A player at the table sees the seats taken and no others, mine first and then
  * clockwise: everyone with a seat, in Away or out of chips too, and the seats of the hand still on the table, though
  * their player has got up since. They are laid out as a table of so many seats; the numbers stay the table's own.
  * Whoever has no seat sees the whole table: the free places are his to choose from.
@@ -1676,6 +1676,17 @@ export function tableSpots(count: number, layout: Layout | boolean): Spot[] {
   // With two or three chairs I have the lower side of the laptop's table to myself, a little nearer its middle.
   const mine = mode === 'laptop' && chairs < 4 ? points.alone : points.me;
   return [{ ...(mine as Spot), name: 'me' }, ...order.map((name) => ({ ...(points[name] as Spot), name }))];
+}
+
+/**
+ * The seats on the screen, each with its place (stages D9 and D11, 6): the seats taken, laid out as a table of so many
+ * chairs — so players on any seat numbers stand as the same players on seats 1…N would, mine in my place and the others
+ * clockwise from it. Whoever has no seat gets every chair of the table.
+ */
+export function seatPlaces(view: TableView, layout: Layout): Array<{ model: SeatModel; spot: Spot }> {
+  const seats = takenSeats(view);
+  const spots = tableSpots(seats.length, layout);
+  return seats.map((model, k) => ({ model, spot: spots[k] as Spot }));
 }
 
 /**

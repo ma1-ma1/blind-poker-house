@@ -4,8 +4,8 @@
  * the next player clockwise left of it. Here are the places as numbers; that nothing lies on anything is held in Chrome.
  */
 import { describe, expect, it } from 'vitest';
-import { handLayout, plateWord, tableSpots, zoneCards, type SeatModel } from '../src/table/state.js';
-import { hand, view } from './fixtures.js';
+import { handLayout, plateWord, seatPlaces, tableSpots, zoneCards, type SeatModel } from '../src/table/state.js';
+import { hand, player, view } from './fixtures.js';
 
 /**
  * The table and its plates in px, where one px of the sheet is one (table.css): the table is an ellipse 770 wide — 59.9 %
@@ -147,6 +147,60 @@ describe('the seats of a laptop', () => {
         expect(box(spot).top, `${count} ${spot.name}`).toBeGreaterThanOrEqual(-86.5);
         expect(plate(spot).bottom, `${count} ${spot.name}`).toBeLessThanOrEqual(TABLE.height + 56.5);
       }
+    }
+  });
+});
+
+describe('a player at the table sees the seats taken alone, on a laptop as on a phone (stage D11, 6)', () => {
+  /** A table of nine chairs with players on these seat numbers, seen by the one on seat `me` (null: by one with no seat). */
+  const table = (numbers: number[], me: number | null) =>
+    view(
+      {
+        config: { ...view().config, seats: 9 },
+        players: numbers.map((seat, k) => player({ playerId: `p${seat}`, nick: `N${k + 1}`, seat, stack: 100 })),
+        hand: null,
+      },
+      me === null ? null : `p${me}`,
+    );
+  const stands = (numbers: number[], me: number) => seatPlaces(table(numbers, me), 'laptop').map(({ model, spot }) => [model.nick, spot.name, spot.x, spot.y]);
+  /** Every way to take `count` of the nine chairs would be 510 tables; these are the ends, the wrap over seat 9 and a spread. */
+  const picks = (count: number): number[][] => {
+    const from = (start: number, step: number) => [...new Set(Array.from({ length: 9 }, (_, k) => ((start - 1 + k * step) % 9) + 1))].slice(0, count).sort((a, b) => a - b);
+    return [from(10 - count, 1), from(9, 1), from(8, 1), from(2, 2), from(3, 4), from(5, 7)];
+  };
+
+  it('2–9 players on any seat numbers stand as the same players on seats 1…N would', () => {
+    for (let count = 2; count <= 9; count += 1) {
+      const plain = Array.from({ length: count }, (_, k) => k + 1);
+      for (const numbers of picks(count)) {
+        expect(numbers, `${count}`).toHaveLength(count);
+        numbers.forEach((mine, rank) => expect(stands(numbers, mine), `${numbers.join(' ')} seen from ${mine}`).toEqual(stands(plain, rank + 1)));
+      }
+    }
+  });
+
+  it('three players on seats 9, 1 and 2: mine at the bottom right of the middle, the two others at the top — no free chair between or beside them', () => {
+    const places = seatPlaces(table([1, 2, 9], 9), 'laptop');
+    expect(places.map(({ model, spot }) => [model.seat, spot.name])).toEqual([[9, 'me'], [1, 'T1'], [2, 'T2']]);
+    expect(places.every(({ model }) => !model.empty)).toBe(true);
+  });
+
+  it('six players on seats 1–6 stand round the whole table, not on its left half: two below, one at each side, two at the top', () => {
+    const sides = seatPlaces(table([1, 2, 3, 4, 5, 6], 1), 'laptop').map(({ spot }) => spot.side);
+    expect(sides).toEqual(['me', 'bottom', 'left', 'top', 'top', 'right']);
+  });
+
+  it('who has no seat sees the whole table: nine places, the free ones his to choose from', () => {
+    const places = seatPlaces(table([1, 2, 9], null), 'laptop');
+    expect(places).toHaveLength(9);
+    expect(places.filter(({ model }) => model.empty)).toHaveLength(6);
+  });
+
+  it('the same seats on every screen, each with the place of its own layout', () => {
+    for (const layout of ['phone', 'side', 'laptop'] as const) {
+      const places = seatPlaces(table([2, 5, 7, 9], 5), layout);
+      expect(places.map(({ model }) => model.seat), layout).toEqual([5, 7, 9, 2]);
+      expect(places.map(({ spot }) => spot), layout).toEqual(tableSpots(4, layout));
     }
   });
 });

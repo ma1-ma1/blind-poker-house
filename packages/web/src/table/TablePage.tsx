@@ -84,6 +84,7 @@ import {
   soundsFor,
   tableSounds,
   seatModels,
+  seatPlaces,
   sessionKey,
   settingsChanges,
   settingsForm,
@@ -105,8 +106,6 @@ import {
   statusLine,
   summaryText,
   tableChart,
-  tableSpots,
-  takenSeats,
   timeBankButton,
   turnSecondsLeft,
   turnParts,
@@ -1059,11 +1058,12 @@ function Felt({
   replay?: boolean;
 }) {
   const layout = useLayout();
-  // A phone has no room for empty places: a player at the table sees the seats taken alone (stage D9).
-  const seats = layout === 'laptop' ? seatModels(view) : takenSeats(view);
-  const phone = tableSpots(seats.length, 'phone');
-  const laptop = tableSpots(seats.length, 'laptop');
-  const side = tableSpots(seats.length, 'side');
+  // A player at the table sees the seats taken alone, on any screen (a phone since stage D9, a laptop since D11): six
+  // on seats 1–6 sit round the whole table, not on its left half with three empty chairs at the right.
+  const seats = seatPlaces(view, 'phone').map((place) => place.model);
+  const phone = seatPlaces(view, 'phone').map((place) => place.spot);
+  const laptop = seatPlaces(view, 'laptop').map((place) => place.spot);
+  const side = seatPlaces(view, 'side').map((place) => place.spot);
   const hand = view.hand;
   // A laptop's seat is one block, the fan in the left part of a wide plate (stage D11); the plate keeps the room of the game.
   const form: HandForm = layout === 'laptop' ? 'tight' : 'wide';
