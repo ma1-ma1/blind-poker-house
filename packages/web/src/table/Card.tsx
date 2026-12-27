@@ -1,5 +1,5 @@
 import type { CSSProperties } from 'react';
-import { cardFace, handLayout, handScale } from './state';
+import { cardFace, handLayout, handScale, type HandForm } from './state';
 
 /**
  * One playing card, cards v2 (stage D6, Cards.dc.html): W wide and 1.22 W high, every size in em of W. "Классика", the
@@ -33,23 +33,24 @@ export function CardBack({ className, style }: { className?: string; style?: CSS
 }
 
 /**
- * A hand on the felt (stage D6): the box its cards fill, in em of their W; W is the board's times handScale, and
- * --rows is the height in W, for what sits above the hand.
+ * A hand at its plate (stages D6 and D11): the box its cards fill, in em of their W, and --rows, its height in W. On a
+ * phone W is the board's times handScale; a laptop sets it in table.css. The form is the fan of the screen: wide on the
+ * edge of a phone's plate, tight in the left part of a laptop's.
  */
-export function handStyle(count: number, mine: boolean): CSSProperties {
-  const box = handLayout(count);
-  return { '--k': handScale(count, mine), '--rows': box.height, width: `${box.width}em`, height: `${box.height}em` } as CSSProperties;
+export function handStyle(count: number, mine: boolean, form: HandForm = 'wide', beside = false): CSSProperties {
+  const box = handLayout(count, form);
+  return { '--k': handScale(count, mine, beside), '--rows': box.height, '--cols': box.width, width: `${box.width}em`, height: `${box.height}em` } as CSSProperties;
 }
 
-/** For the names of a hand, ribbons on the lower edge of its cards on a phone (stage D9): how wide and high it is, in W. */
-export function ribbonStyle(count: number, mine: boolean): CSSProperties {
-  const box = handLayout(count);
-  return { '--k': handScale(count, mine), '--hand-w': box.width, '--hand-h': box.height } as CSSProperties;
+/** For the names of a hand, ribbons on the lower edge of its cards (stage D9): how wide and high it is, in W. */
+export function ribbonStyle(count: number, mine: boolean, form: HandForm = 'wide', beside = false): CSSProperties {
+  const box = handLayout(count, form);
+  return { '--k': handScale(count, mine, beside), '--hand-w': box.width, '--hand-h': box.height } as CSSProperties;
 }
 
 /** Where the k-th card of a hand lies: turned about its centre, so a raised card goes up along its own axis. */
-export function atStyle(count: number, k: number): CSSProperties {
-  const place = handLayout(count).cards[k] ?? { x: 0, y: 0, rotate: 0 };
+export function atStyle(count: number, k: number, form: HandForm = 'wide'): CSSProperties {
+  const place = handLayout(count, form).cards[k] ?? { x: 0, y: 0, rotate: 0 };
   return { left: `${place.x}em`, top: `${place.y}em`, transform: place.rotate === 0 ? undefined : `rotate(${place.rotate}deg)` };
 }
 

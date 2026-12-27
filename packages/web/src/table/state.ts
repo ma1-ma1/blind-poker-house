@@ -1350,6 +1350,24 @@ export function plateLine(model: SeatModel): string {
   return nick;
 }
 
+/**
+ * A laptop (stage D11): the word that stands in the place of the fan when the seat has no cards — no connection, Away,
+ * Fold, waiting for chips; the gravest of them. A seat with cards in the hand has the cards there.
+ */
+export function plateWord(model: SeatModel): string | null {
+  if (model.empty || model.cards !== null || model.backs > 0) return null;
+  if (!model.connected) return 'Нет связи';
+  if (model.away) return 'Away';
+  if (model.folded) return 'Fold';
+  if (model.stack === 0 && !model.allIn) return 'Докуп';
+  return null;
+}
+
+/** How many cards the fan in a plate has room for: as the game on the table deals; between games, as the first of the list. */
+export function zoneCards(view: TableView): number {
+  return HOLE_CARDS[view.hand?.variant ?? view.config.schedule.games[0] ?? 'texas'] ?? 2;
+}
+
 /** How much of the turn is left, 0 to 1, for the bar inside the plate. */
 export function turnShare(view: TableView, elapsedMs: number): number | null {
   const hand = view.hand;
@@ -2403,16 +2421,31 @@ export interface HandLayout {
 }
 
 /**
- * The hands of the design (Cards.dc.html): two cards overlap by 0.3 W, turned −3° and +3°; three lie in a row
- * overlapping by 0.07 W, straight, easy to touch; four and five open as a fan, a step of 0.3 W, turned 16° a card,
- * the outer cards lower. The right card lies on top.
+ * How a hand is laid out (stage D11). On a phone it is a fan sitting on the upper edge of the plate, about as wide as the
+ * plate: "wide". On a laptop the fan stands in the left part of a wide plate, the nick and the stack beside it: "tight".
  */
-const HANDS: Record<number, { step: number; rotate: number[]; drop: number[] }> = {
-  1: { step: 0, rotate: [0], drop: [0] },
-  2: { step: 0.7, rotate: [-3, 3], drop: [0, 0] },
-  3: { step: 0.93, rotate: [0, 0, 0], drop: [0, 0, 0] },
-  4: { step: 0.3, rotate: [-24, -8, 8, 24], drop: [0.085, 0, 0, 0.085] },
-  5: { step: 0.3, rotate: [-32, -16, 0, 16, 32], drop: [0.148, 0.055, 0, 0.055, 0.148] },
+export type HandForm = 'wide' | 'tight';
+
+/**
+ * A fan opens about a point under it: the middle card stands highest, each card further out is turned more and lies
+ * lower. Five cards go from −16° to +16°; fewer cards are turned less. The right card lies on top, and every card keeps
+ * its rank and small suit clear of the one over it (the test of the corner holds both forms).
+ */
+const HANDS: Record<HandForm, Record<number, { step: number; rotate: number[]; drop: number[] }>> = {
+  wide: {
+    1: { step: 0, rotate: [0], drop: [0] },
+    2: { step: 0.66, rotate: [-6, 6], drop: [0, 0] },
+    3: { step: 0.72, rotate: [-10, 0, 10], drop: [0.05, 0, 0.05] },
+    4: { step: 0.6, rotate: [-15, -5, 5, 15], drop: [0.11, 0.01, 0.01, 0.11] },
+    5: { step: 0.5, rotate: [-16, -8, 0, 8, 16], drop: [0.14, 0.04, 0, 0.04, 0.14] },
+  },
+  tight: {
+    1: { step: 0, rotate: [0], drop: [0] },
+    2: { step: 0.5, rotate: [-7, 7], drop: [0, 0] },
+    3: { step: 0.44, rotate: [-12, 0, 12], drop: [0.05, 0, 0.05] },
+    4: { step: 0.4, rotate: [-15, -5, 5, 15], drop: [0.08, 0.01, 0.01, 0.08] },
+    5: { step: 0.36, rotate: [-16, -8, 0, 8, 16], drop: [0.1, 0.03, 0, 0.03, 0.1] },
+  },
 };
 
 const round3 = (value: number): number => Math.round(value * 1000) / 1000 + 0;
@@ -2437,8 +2470,8 @@ export function cardCorners(place: CardPlace): Array<[number, number]> {
 }
 
 /** A hand of n cards (1 to 5): each card's place and the box they fill, from 0. */
-export function handLayout(count: number): HandLayout {
-  const rule = HANDS[Math.min(5, Math.max(1, count))] as (typeof HANDS)[number];
+export function handLayout(count: number, form: HandForm = 'wide'): HandLayout {
+  const rule = HANDS[form][Math.min(5, Math.max(1, count))] as (typeof HANDS)[HandForm][number];
   const raw = rule.rotate.map((rotate, k) => ({ x: rule.step * k, y: rule.drop[k] as number, rotate }));
   const corners = raw.flatMap(cardCorners);
   const left = Math.min(...corners.map(([x]) => x));
@@ -2451,10 +2484,12 @@ export function handLayout(count: number): HandLayout {
 }
 
 /**
- * W of a hand against W of the board (60 on a phone): my Texas cards 64, Pineapple 60, Omaha 56; another player's open
- * hand and backs 0.6 of it (36), Texas 40.
+ * W of a hand against W of the board on a phone (60): my Texas cards 64, Pineapple 60, Omaha 52 — the fan of four or
+ * five is then as wide as my plate; another player's open hand and backs 0.6 of the board (36), Texas 40. With a plate
+ * on either side of my cards (six players and more) my fan of four or five is 46: it stands between them. A laptop sets
+ * the two sizes itself (table.css).
  */
-export function handScale(count: number, mine: boolean): number {
-  if (mine) return count <= 2 ? 1.067 : count === 3 ? 1 : 0.933;
+export function handScale(count: number, mine: boolean, beside = false): number {
+  if (mine) return count <= 2 ? 1.067 : count === 3 ? 1 : beside ? 0.767 : 0.867;
   return count <= 2 ? 0.667 : 0.6;
 }

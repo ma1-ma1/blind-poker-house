@@ -1015,8 +1015,10 @@ html.table-page body {
 }
 
 /*
- * A hand (stage D6): the box of handLayout in em of its W, each card on its place (.at), turned about its centre. W is
- * the board's times --k (handScale). Another player's hand peeks from the top of the plate, its foot under it.
+ * A hand (stages D6 and D11): the box of handLayout in em of its W, each card on its place (.at), turned about its
+ * centre. W is the board's times --k (handScale). Another player's hand is a fan sitting on the upper edge of the plate,
+ * in its middle and about as wide: the middle card stands 1.1 W over the edge, the foot of the fan is behind the plate.
+ * Backs or faces, it is the same fan in the same place.
  */
 .hand {
   --w: calc(var(--wb) * var(--k, 1));
@@ -1041,23 +1043,8 @@ html.table-page body {
 .shown {
   --w: var(--wo, calc(var(--wb) * var(--k, 1)));
   z-index: 1;
-  left: calc(var(--plate-w) / -2 + 4px);
-  bottom: calc(var(--plate-h) / 2 - 0.5em);
-}
-
-/* A fan of five is taller: its outer cards lie lower, so less of it goes under the plate. */
-.backs.hand-5,
-.shown.hand-5 {
-  bottom: calc(var(--plate-h) / 2 - 0.45em);
-}
-
-/*
- * On a plate right of the middle the button, the hand's name and the percent of the all-in show lie on its inner, left
- * end: the hand lies at the outer, right end.
- */
-.ph-r :is(.backs, .shown) {
-  left: auto;
-  right: calc(var(--plate-w) / -2 + 4px);
+  left: calc(var(--cols) * -0.5em);
+  bottom: calc(var(--plate-h) / 2 - (var(--rows) - 1.1) * 1em);
 }
 
 /*
@@ -1149,8 +1136,8 @@ html.table-page body {
 .table > .seat > .tags,
 .side-hand > .tags {
   --w: var(--wo, calc(var(--wb) * var(--k)));
-  /* From the left end of the ribbon's box to the right end of the cards. */
-  --end: calc(2px + var(--w) * var(--hand-w));
+  /* From the left end of the ribbon's box to the right end of the cards, which stand in the middle of the plate. */
+  --end: min(calc(var(--plate-w) - 4px), calc(var(--plate-w) / 2 - 2px + var(--w) * var(--hand-w) / 2));
   bottom: calc(var(--plate-h) / 2 - var(--lap));
   left: calc(var(--plate-w) / -2 + 2px);
   width: calc(var(--plate-w) - 4px);
@@ -2626,17 +2613,6 @@ html.table-page body {
     visibility: visible;
   }
 
-  /* The same by where the seat sits on the laptop. */
-  .ph-r :is(.backs, .shown) {
-    left: calc(var(--plate-w) / -2 + 4px);
-    right: auto;
-  }
-
-  .lp-r :is(.backs, .shown) {
-    left: auto;
-    right: calc(var(--plate-w) / -2 + 4px);
-  }
-
   .only-phone {
     display: none !important;
   }
@@ -2682,10 +2658,6 @@ html.table-page body {
 
   .seat-free .pills {
     display: none !important;
-  }
-
-  .seat:has(.shown) .pills {
-    z-index: 0;
   }
 
   /* The column at the top left: the table menu, Leave seat, Away (stage D3). */
@@ -3222,14 +3194,6 @@ html.table-page body {
 }
 
 /* ---------------------------------------------------- phone on its side */
-
-@media (max-height: 512px) and (orientation: landscape) {
-  /* On the side every hand lies at the left end of its plate: the percent is inside the plate, on the right. */
-  .ph-r :is(.backs, .shown) {
-    left: calc(var(--plate-w) / -2 + 4px);
-    right: auto;
-  }
-}
 
 @media (max-height: 512px) and (orientation: landscape) {
   .room {
@@ -3845,10 +3809,10 @@ html.table-page body {
   .table-replay .mine {
     display: flex;
     /* Zoom scales the hand's own offsets too: divided by it, the hand starts beside the plate, not under it. */
-    left: calc((var(--me-w) / 2 + 6px) / 0.8);
-    bottom: calc(var(--me-h) / -2 / 0.8);
+    left: calc((var(--me-w) / 2 + 6px) / 0.65);
+    bottom: calc(var(--me-h) / -2 / 0.65);
     transform: none;
-    zoom: 0.8;
+    zoom: 0.65;
   }
 }
 
@@ -4053,10 +4017,6 @@ html.table-page body {
     left: calc(var(--plate-w) / 2 - 29px);
   }
 
-  .table > .ph-r > .tags {
-    --end: calc(var(--plate-w) - 6px);
-  }
-
   .table > .seat-me > .tags {
     --w: calc(var(--wb) * var(--k));
     --line: 16px;
@@ -4068,13 +4028,6 @@ html.table-page body {
   .table > .seat-me > .tags {
     --fs: 11px;
     --pad: 6px;
-  }
-
-  /* Two boards, two lines of the ribbon: where the felt above a hand is free, the hand comes up a little and keeps its
-     ranks clear of them. */
-  .rows-2:is([data-seats='3'], [data-seats='4'], [data-seats='6']) > :is(.spot-LH, .spot-RH) > .shown,
-  .rows-2:is([data-seats='6'], [data-seats='7']) > .spot-LL > .shown {
-    bottom: calc(var(--plate-h) / 2 - 0.08em);
   }
 
   .seat.spot-LL .gain {
@@ -4413,7 +4366,7 @@ html.table-page body {
 
   /* The replayer has no column: my cards lie beside my plate there, their names on them. */
   .table-replay > .seat-me > .tags {
-    --w: calc(var(--wb) * var(--k) * 0.8);
+    --w: calc(var(--wb) * var(--k) * 0.65);
     --end: calc(var(--w) * var(--hand-w));
     display: flex;
     left: calc(var(--me-w) / 2 + 6px);
@@ -4786,5 +4739,79 @@ html.table-page body {
   /* The counters stand on the same corner: they wait. */
   .seat:has(> .tags) .pills {
     visibility: hidden;
+  }
+}
+
+/* ---------------------------------------------------------------------------
+   Stage D11: the cards belong to the plate. On a phone a hand is a fan as wide as its plate, sitting on the plate's
+   upper edge (the rules of the hand above); on a laptop a seat is one block — the fan in the left part of a wide plate,
+   the nick and the stack beside it — and the plates stand outside the felt, on the rail, so the cloth is free for the
+   board, the pot and the bets. Everything on the laptop's table is a share of the table's width: --u is one px of a
+   table 820 px wide, which is the table of a window of 1280×800.
+   --------------------------------------------------------------------------- */
+
+/* The word in the place of the fan is the laptop's; a phone says Fold and Away after the nick. */
+.plate-word {
+  display: none;
+}
+
+/* A phone upright, eight and nine players: three plates stand one over another at a side, 40 px between two of them. The
+   fan of the lower one, of two cards as of five, ends under the plate above it. */
+@media (max-width: 899px) and (min-height: 741px) and (orientation: portrait) {
+  .table:is([data-seats='8'], [data-seats='9']) {
+    --wo: calc(var(--wb) * 0.58);
+  }
+
+  /* The fans of the upper seats end under the header. */
+  .room .side-top {
+    top: 11%;
+  }
+}
+
+/* A short phone: the plates at a side stand close one over another, and the upper ones just under the header. The fans
+   are as small as the backs were before and stand a little lower behind their plates; from seven players on a fan of
+   two cards is no bigger than one of five. */
+@media (max-height: 740px) and (orientation: portrait) {
+  .table:is([data-seats='7'], [data-seats='8'], [data-seats='9']) {
+    --wo: 22.5px;
+  }
+
+  .backs,
+  .shown {
+    bottom: calc(var(--plate-h) / 2 - (var(--rows) - 0.9) * 1em);
+  }
+
+  /* The open hands that hang under their plates there (stage D9): at the outer end, clear of the board. */
+  .table:is([data-seats='7'], [data-seats='8'], [data-seats='9']) > .spot-LH > .shown,
+  .table:is([data-seats='8'], [data-seats='9']) > .spot-LL > .shown {
+    left: calc(var(--plate-w) / -2 + 2px);
+  }
+
+  .table:is([data-seats='7'], [data-seats='8'], [data-seats='9']) > .spot-RH > .shown,
+  .table:is([data-seats='8'], [data-seats='9']) > .spot-RL > .shown {
+    left: auto;
+    right: calc(var(--plate-w) / -2 + 2px);
+  }
+
+  .table:is([data-seats='7'], [data-seats='8'], [data-seats='9']) > .spot-LH:has(> .shown) > .tags,
+  .table:is([data-seats='8'], [data-seats='9']) > .spot-LL:has(> .shown) > .tags {
+    --end: calc(var(--w) * var(--hand-w));
+  }
+
+  .table:is([data-seats='7'], [data-seats='8'], [data-seats='9']) > .spot-RH:has(> .shown) > .tags,
+  .table:is([data-seats='8'], [data-seats='9']) > .spot-RL:has(> .shown) > .tags {
+    --end: calc(var(--plate-w) - 4px);
+  }
+}
+
+/* A phone on its side: the chips of the lower seats stand over the right end of the plate, clear of the fan. */
+@media (max-height: 512px) and (orientation: landscape) {
+  .sside-bottom :is(.bet, .say) {
+    left: calc(var(--plate-w) / 2 - 16px);
+  }
+
+  /* The replayer, my small cards beside my plate: the name of the hand is read whole. */
+  .table-replay > .seat-me > .tags .tag {
+    max-width: none;
   }
 }

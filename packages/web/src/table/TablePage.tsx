@@ -139,6 +139,9 @@ import {
   type PaceStep,
   handLayout,
   handScale,
+  plateWord,
+  zoneCards,
+  type HandForm,
 } from './state';
 import type { KeyRing } from './protocol';
 import { seenCheck, seenVerdict, type SeenCheck, type ShownHands } from './seen';
@@ -1053,6 +1056,11 @@ function Felt({
   const laptop = tableSpots(seats.length, 'laptop');
   const side = tableSpots(seats.length, 'side');
   const hand = view.hand;
+  // A laptop's seat is one block, the fan in the left part of a wide plate (stage D11); the plate keeps the room of the game.
+  const form: HandForm = layout === 'laptop' ? 'tight' : 'wide';
+  const fan = zoneCards(view);
+  // A phone upright, six players and more: plates stand on both sides of my cards.
+  const beside = layout === 'phone' && phone.some((spot) => spot.name === 'LL');
   const actions = hand === null ? {} : lastActions(hand);
   const show: BoardShow | null = step === null ? null : (boardShows(view)[step] ?? null);
   const marks: Record<number, SeatShowdown | StepMark> = step === null ? showdownMarks(view) : stepMarks(view, step);
@@ -1174,6 +1182,9 @@ function Felt({
           phone={phone[k] as Spot}
           laptop={laptop[k] as Spot}
           side={side[k] as Spot}
+          form={form}
+          fan={fan}
+          beside={beside}
           action={actions[seat.seat]}
           mark={runout !== null ? undefined : marks[seat.seat]}
           show={show}
@@ -1205,6 +1216,9 @@ function Seat({
   phone,
   laptop,
   side,
+  form,
+  fan,
+  beside,
   action,
   mark,
   show,
@@ -1226,6 +1240,11 @@ function Seat({
   phone: Spot;
   laptop: Spot;
   side: Spot;
+  /** The fan of this screen, and how many cards the plate keeps room for (stage D11). */
+  form: HandForm;
+  fan: number;
+  /** Plates stand on both sides of my cards: my fan is narrower. */
+  beside: boolean;
   pace: PaceKind;
   foldingOut: boolean;
   action: string | undefined;
@@ -1260,7 +1279,9 @@ function Seat({
     '--sxn': side.x,
     '--syn': side.y,
     // The height of my hand, in W of the board, for the hand's name above it (stage D6).
-    ...(model.me && model.cards !== null ? { '--mine-h': handScale(model.cards.length, true) * handLayout(model.cards.length).height } : {}),
+    ...(model.me && model.cards !== null ? { '--mine-h': handScale(model.cards.length, true, beside) * handLayout(model.cards.length, form).height } : {}),
+    // A laptop: how wide the fan in the plate is, in W of its cards.
+    '--fan-w': handLayout(fan, 'tight').width,
   } as CSSProperties;
   const place = `seat side-${phone.side} lside-${laptop.side} sside-${side.side} ${phone.x < 50 ? 'ph-l' : 'ph-r'} ${laptop.x < 50 ? 'lp-l' : 'lp-r'} spot-${phone.name} sspot-${side.name}`;
   if (model.empty) {
@@ -1288,22 +1309,23 @@ function Seat({
   const mine = model.me && model.cards !== null;
   const say = model.bet === 0 && action !== undefined && action !== 'Fold' && !complete ? action : null;
   const pills = platePills(view, model.seat);
+  const word = plateWord(model);
   const bet = action === 'Straddle' ? `Straddle ${sum.text(model.bet)}` : sum.text(model.bet);
   const gain = `+${sum.text(gained)}`;
   // While the boards are shown one by one, the stack has only what the shown ones paid.
   const stack = runout !== undefined ? runout.stack : model.stack - coming;
   return (
     <div className={`${place} ${model.me ? 'seat-me' : ''} ${runout?.percent != null ? 'seat-eq' : ''}`} style={style} data-seat={model.seat}>
-      {mine && <MyCards view={view} model={model} lift={lift} picking={picking} picked={picked} onPick={onPick} />}
-      {!model.me && model.cards !== null && <ShownHand cards={model.cards} lift={lift} />}
+      {mine && <MyCards view={view} model={model} lift={lift} picking={picking} picked={picked} onPick={onPick} form={form} beside={beside} />}
+      {!model.me && model.cards !== null && <ShownHand cards={model.cards} lift={lift} form={form} />}
       {!model.me && model.cards === null && (model.backs > 0 || foldingOut) && (
         <div
           key={hand?.handNo}
           className={`backs hand hand-${Math.max(model.backs, 2)} ${model.backs === 0 ? 'backs-fold' : ''}`}
-          style={handStyle(Math.max(model.backs, 2), false)}
+          style={handStyle(Math.max(model.backs, 2), false, form)}
         >
           {Array.from({ length: model.backs > 0 ? model.backs : 2 }, (_, k) => (
-            <span key={k} className="at" style={atStyle(Math.max(model.backs, 2), k)}>
+            <span key={k} className="at" style={atStyle(Math.max(model.backs, 2), k, form)}>
               <CardBack style={hand === null ? undefined : { animationDelay: `${dealDelay(hand, model.seat, k)}ms` }} />
             </span>
           ))}
@@ -1316,7 +1338,9 @@ function Seat({
       )}
       <div className={plateClass} style={won && complete ? ({ '--gain': gain.length } as CSSProperties) : undefined}>
         <b>
-          {plateLine(model)}
+          {model.nick ?? ''}
+          {/* Fold and Away: after the nick on a phone; a laptop has the word in the place of the fan. */}
+          <span className="plate-state">{plateLine(model).slice((model.nick ?? '').length)}</span>
           {model.host && <span className="plate-host" title="Хост"> ★</span>}
         </b>
         <i title={sum.title(stack)}>
@@ -1327,6 +1351,7 @@ function Seat({
             <span style={{ width: `${Math.round(share * 100)}%` }} />
           </span>
         )}
+        {word !== null && <span className="plate-word">{word}</span>}
       </div>
       {pills !== null && (
         <span className="pills only-laptop">
@@ -1343,7 +1368,7 @@ function Seat({
           </span>
         </span>
       )}
-      <Ribbon lines={lines} style={ribbonStyle(model.cards?.length ?? 2, model.me)} />
+      <Ribbon lines={lines} style={ribbonStyle(model.cards?.length ?? 2, model.me, form, beside)} />
       {model.bet > 0 && (
         // The straddle's 2 BB say what they are until he acts (stage D5).
         <span className={`bet ${action === 'Straddle' ? 'bet-straddle' : ''} ${betSize(bet)}`} title={sum.title(model.bet)}>
@@ -1422,11 +1447,11 @@ function Plaque({ show, sum }: { show: BoardShow; sum: (value: number) => string
 }
 
 /** Another player's open hand: peeking from the top of the plate, as their backs did. */
-function ShownHand({ cards, lift }: { cards: string[]; lift: (card: string) => string }) {
+function ShownHand({ cards, lift, form }: { cards: string[]; lift: (card: string) => string; form: HandForm }) {
   return (
-    <div className={`shown hand hand-${cards.length}`} style={handStyle(cards.length, false)}>
+    <div className={`shown hand hand-${cards.length}`} style={handStyle(cards.length, false, form)}>
       {cards.map((card, k) => (
-        <span key={card} className="at" style={atStyle(cards.length, k)}>
+        <span key={card} className="at" style={atStyle(cards.length, k, form)}>
           <Card card={card} size="hand" className={lift(card)} />
         </span>
       ))}
@@ -1442,6 +1467,8 @@ function MyCards({
   picking,
   picked,
   onPick,
+  form = 'wide',
+  beside = false,
 }: {
   view: TableView;
   model: SeatModel;
@@ -1449,11 +1476,13 @@ function MyCards({
   picking: boolean;
   picked: string | null;
   onPick: (card: string) => void;
+  form?: HandForm;
+  beside?: boolean;
 }) {
   const cards = model.cards ?? [];
   const thrownCard = view.hand?.seats.find((seat) => seat.seat === model.seat)?.thrown ?? null;
   return (
-    <div className={`mine hand hand-${cards.length} mine-${cards.length} ${model.folded ? 'mine-folded' : ''}`} style={handStyle(cards.length, true)} aria-label="Ваши карты">
+    <div className={`mine hand hand-${cards.length} mine-${cards.length} ${model.folded ? 'mine-folded' : ''}`} style={handStyle(cards.length, true, form, beside)} aria-label="Ваши карты">
       {cards.map((card, k) => {
         const chosen = picking && picked === card;
         const face = (
@@ -1465,12 +1494,12 @@ function MyCards({
           />
         );
         return picking ? (
-          <button key={card} type="button" className="pick at" style={atStyle(cards.length, k)} aria-pressed={chosen} onClick={() => onPick(card)}>
+          <button key={card} type="button" className="pick at" style={atStyle(cards.length, k, form)} aria-pressed={chosen} onClick={() => onPick(card)}>
             {chosen && <span className="tag tag-discard">DISCARD</span>}
             {face}
           </button>
         ) : (
-          <span key={card} className="pick at" style={atStyle(cards.length, k)}>
+          <span key={card} className="pick at" style={atStyle(cards.length, k, form)}>
             {face}
           </span>
         );

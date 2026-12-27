@@ -55,69 +55,96 @@ function cornerInk(): Array<[number, number]> {
   return points;
 }
 
-describe('cards v2: the hands', () => {
-  it('two cards: overlapping 0.3 W, turned −3° and +3°', () => {
-    const hand = handLayout(2);
-    expect(hand.cards.map((card) => card.rotate)).toEqual([-3, 3]);
-    expect((hand.cards[1]?.x ?? 0) - (hand.cards[0]?.x ?? 0)).toBeCloseTo(0.7, 6);
-    expect(hand.cards[0]?.y).toBe(hand.cards[1]?.y);
+describe('the hands: a fan on the plate (stage D11)', () => {
+  const steps = (hand: ReturnType<typeof handLayout>) => hand.cards.slice(1).map((card, k) => Math.round((card.x - (hand.cards[k]?.x ?? 0)) * 1000) / 1000);
+  const drops = (hand: ReturnType<typeof handLayout>) => {
+    const top = Math.min(...hand.cards.map((card) => card.y));
+    return hand.cards.map((card) => Math.round((card.y - top) * 1000) / 1000);
+  };
+
+  it('a phone: five cards open from −16° to +16°, the middle one highest, a step of half a card', () => {
+    const five = handLayout(5, 'wide');
+    expect(five.cards.map((card) => card.rotate)).toEqual([-16, -8, 0, 8, 16]);
+    expect(steps(five)).toEqual([0.5, 0.5, 0.5, 0.5]);
+    expect(drops(five)).toEqual([0.14, 0.04, 0, 0.04, 0.14]);
+    expect(handLayout(5)).toEqual(five);
   });
 
-  it('three cards (Pineapple before the throw): a straight row overlapping 0.07 W', () => {
-    const hand = handLayout(3);
-    expect(hand.cards).toEqual([
-      { x: 0, y: 0, rotate: 0 },
-      { x: 0.93, y: 0, rotate: 0 },
-      { x: 1.86, y: 0, rotate: 0 },
-    ]);
-    expect([hand.width, hand.height]).toEqual([2.86, 1.22]);
+  it('a phone: the fan of four or five is about as wide as the plate — 122 px at W = 36, and mine 164 px at W = 52', () => {
+    for (const count of [4, 5]) {
+      const { width } = handLayout(count, 'wide');
+      expect(width * 36, `${count} at 36`).toBeGreaterThan(108);
+      expect(width * 36, `${count} at 36`).toBeLessThanOrEqual(122);
+      expect(width * 52, `${count} at 52`).toBeGreaterThan(156);
+      expect(width * 52, `${count} at 52`).toBeLessThan(178);
+    }
   });
 
-  it('four and five cards: a fan, a step of 0.3 W, turned 16° a card, the outer cards lower', () => {
-    const four = handLayout(4);
-    expect(four.cards.map((card) => card.rotate)).toEqual([-24, -8, 8, 24]);
-    const five = handLayout(5);
-    expect(five.cards.map((card) => card.rotate)).toEqual([-32, -16, 0, 16, 32]);
-    const steps = (hand: ReturnType<typeof handLayout>) => hand.cards.slice(1).map((card, k) => Math.round((card.x - (hand.cards[k]?.x ?? 0)) * 1000) / 1000);
-    expect(steps(four)).toEqual([0.3, 0.3, 0.3]);
-    expect(steps(five)).toEqual([0.3, 0.3, 0.3, 0.3]);
-    const drops = (hand: ReturnType<typeof handLayout>) => {
-      const top = Math.min(...hand.cards.map((card) => card.y));
-      return hand.cards.map((card) => Math.round((card.y - top) * 1000) / 1000);
-    };
-    expect(drops(four)).toEqual([0.085, 0, 0, 0.085]);
-    expect(drops(five)).toEqual([0.148, 0.055, 0, 0.055, 0.148]);
-    // The fan of five fits the width of my plate at W = 56: about 150 px.
-    expect(five.width * 56).toBeGreaterThan(140);
-    expect(five.width * 56).toBeLessThan(164);
+  it('two and three cards are a fan too, turned less', () => {
+    expect(handLayout(2, 'wide').cards.map((card) => card.rotate)).toEqual([-6, 6]);
+    expect(handLayout(3, 'wide').cards.map((card) => card.rotate)).toEqual([-10, 0, 10]);
+    expect(drops(handLayout(3, 'wide'))).toEqual([0.05, 0, 0.05]);
+    // Pineapple: each of my three cards keeps a strip a finger finds, 43 px at W = 60.
+    expect(steps(handLayout(3, 'wide'))).toEqual([0.72, 0.72]);
+    for (const form of ['wide', 'tight'] as const) {
+      const turn = (count: number) => Math.max(...handLayout(count, form).cards.map((card) => Math.abs(card.rotate)));
+      expect(turn(2)).toBeLessThan(turn(3));
+      expect(turn(3)).toBeLessThan(turn(4));
+      expect(turn(4)).toBeLessThanOrEqual(turn(5));
+    }
+  });
+
+  it('a laptop: the fan stands in the left part of the plate — tighter, five cards within 128 px at W = 46', () => {
+    const five = handLayout(5, 'tight');
+    expect(five.cards.map((card) => card.rotate)).toEqual([-16, -8, 0, 8, 16]);
+    expect(five.width * 46).toBeLessThanOrEqual(128);
+    for (const count of [2, 3, 4, 5]) expect(handLayout(count, 'tight').width, `${count}`).toBeLessThan(handLayout(count, 'wide').width);
+    // My own five at 76: the fan and the nick with the stack beside it stay within the lower side of the table.
+    expect(five.width * 76 + 136).toBeLessThan(350);
+  });
+
+  it('the middle of a fan is its highest card, and the fan is the same on both sides of it', () => {
+    for (const form of ['wide', 'tight'] as const) {
+      for (const count of [2, 3, 4, 5]) {
+        const hand = handLayout(count, form);
+        const dropped = drops(hand);
+        expect(dropped, `${form} ${count}`).toEqual([...dropped].reverse());
+        expect(hand.cards.map((card) => card.rotate), `${form} ${count}`).toEqual(hand.cards.map((card) => -card.rotate + 0).reverse());
+        for (let k = 0; k < Math.floor(count / 2); k += 1) expect(dropped[k]!).toBeGreaterThanOrEqual(dropped[k + 1]!);
+      }
+    }
   });
 
   it('the box holds every turned card, from 0', () => {
-    for (const count of [1, 2, 3, 4, 5]) {
-      const hand = handLayout(count);
-      const corners = hand.cards.flatMap(cardCorners);
-      expect(Math.min(...corners.map(([x]) => x))).toBeCloseTo(0, 2);
-      expect(Math.min(...corners.map(([, y]) => y))).toBeCloseTo(0, 2);
-      expect(Math.max(...corners.map(([x]) => x))).toBeCloseTo(hand.width, 2);
-      expect(Math.max(...corners.map(([, y]) => y))).toBeCloseTo(hand.height, 2);
+    for (const form of ['wide', 'tight'] as const) {
+      for (const count of [1, 2, 3, 4, 5]) {
+        const hand = handLayout(count, form);
+        const corners = hand.cards.flatMap(cardCorners);
+        expect(Math.min(...corners.map(([x]) => x))).toBeCloseTo(0, 2);
+        expect(Math.min(...corners.map(([, y]) => y))).toBeCloseTo(0, 2);
+        expect(Math.max(...corners.map(([x]) => x))).toBeCloseTo(hand.width, 2);
+        expect(Math.max(...corners.map(([, y]) => y))).toBeCloseTo(hand.height, 2);
+      }
+      expect(handLayout(1, form)).toEqual({ width: 1, height: 1.22, cards: [{ x: 0, y: 0, rotate: 0 }] });
     }
-    expect(handLayout(1)).toEqual({ width: 1, height: 1.22, cards: [{ x: 0, y: 0, rotate: 0 }] });
   });
 
   it('no card covers the rank and the small suit of the card under it — a "10", raised or not', () => {
     const ink = cornerInk();
-    for (const count of [2, 3, 4, 5]) {
-      const { cards } = handLayout(count);
-      for (const [name, placeOf] of [
-        ['flat', (place: CardPlace) => place],
-        ['raised', lifted],
-      ] as const) {
-        for (let k = 0; k < cards.length - 1; k += 1) {
-          // The card itself flat or raised, each card on top of it flat or raised: every mix of the showdown.
-          for (const self of [cards[k] as CardPlace, placeOf(cards[k] as CardPlace)]) {
-            const above = cards.slice(k + 1).map(placeOf);
-            const covered = ink.filter((point) => above.some((card) => onCard(card, toHand(self, point))));
-            expect({ count, card: k, name, covered: covered.length }).toEqual({ count, card: k, name, covered: 0 });
+    for (const form of ['wide', 'tight'] as const) {
+      for (const count of [2, 3, 4, 5]) {
+        const { cards } = handLayout(count, form);
+        for (const [name, placeOf] of [
+          ['flat', (place: CardPlace) => place],
+          ['raised', lifted],
+        ] as const) {
+          for (let k = 0; k < cards.length - 1; k += 1) {
+            // The card itself flat or raised, each card on top of it flat or raised: every mix of the showdown.
+            for (const self of [cards[k] as CardPlace, placeOf(cards[k] as CardPlace)]) {
+              const above = cards.slice(k + 1).map(placeOf);
+              const covered = ink.filter((point) => above.some((card) => onCard(card, toHand(self, point))));
+              expect({ form, count, card: k, name, covered: covered.length }).toEqual({ form, count, card: k, name, covered: 0 });
+            }
           }
         }
       }
@@ -125,18 +152,29 @@ describe('cards v2: the hands', () => {
   });
 
   it('the corner test can fail: a fan twice as tight covers it', () => {
-    const tight = handLayout(5).cards.map((card, k) => ({ ...card, x: card.x - 0.15 * k }));
+    const tight = handLayout(5, 'tight').cards.map((card, k) => ({ ...card, x: card.x - 0.2 * k }));
     const ink = cornerInk();
     expect(ink.some((point) => onCard(tight[1] as CardPlace, toHand(tight[0] as CardPlace, point)))).toBe(true);
   });
 });
 
-describe('cards v2: the size of a hand, against the board', () => {
-  it('my cards: Texas 64 at a board of 60, Pineapple 60, Omaha 56', () => {
+describe('the size of a hand on a phone, against the board', () => {
+  it('my cards: Texas 64 at a board of 60, Pineapple 60, Omaha 52 — bigger than anybody else\'s', () => {
     expect(Math.round(60 * handScale(2, true))).toBe(64);
     expect(Math.round(60 * handScale(3, true))).toBe(60);
-    expect(Math.round(60 * handScale(4, true))).toBe(56);
-    expect(Math.round(60 * handScale(5, true))).toBe(56);
+    expect(Math.round(60 * handScale(4, true))).toBe(52);
+    expect(Math.round(60 * handScale(5, true))).toBe(52);
+    for (const count of [2, 3, 4, 5]) expect(handScale(count, true)).toBeGreaterThan(handScale(count, false));
+  });
+
+  it('six players and more: a plate stands on either side of my cards, and my fan of four or five is 46 — between them', () => {
+    expect(Math.round(60 * handScale(4, true, true))).toBe(46);
+    expect(Math.round(60 * handScale(5, true, true))).toBe(46);
+    expect(handScale(2, true, true)).toBe(handScale(2, true));
+    expect(handScale(3, true, true)).toBe(handScale(3, true));
+    // 390 px wide: 138 px between the two plates, the fan no more than 8 px over the end of either.
+    expect(handLayout(5, 'wide').width * 46).toBeLessThan(138 + 16);
+    expect(handScale(5, true, true)).toBeGreaterThan(handScale(5, false));
   });
 
   it("another player's open hand and backs: 0.6 of the board (36 at 60), Texas 40", () => {
