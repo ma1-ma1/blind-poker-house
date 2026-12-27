@@ -1550,26 +1550,29 @@ const PHONE_ORDER: Record<number, string[]> = {
 };
 
 /**
- * The laptop (stage D11): the plates stand outside the felt and reach onto the rail alone, so x and y go beyond the box.
- * My seat is right of the middle of the lower side — 60 % of the window, the table being 64 % of it — and the next
- * player clockwise left of it; the others up the left side, along the top, down the right side. Two seats at a side
- * stand low enough to clear the columns of buttons in the corners of the window.
+ * The laptop (stage D11): the table is an ellipse — 770×438 with its rail, the felt 1.8 to 1 — and the plates stand
+ * outside the felt, on the rail, so x and y go beyond the box. My seat is right of the middle of the lower side — 60 %
+ * of the window, the table being 59.9 % of it — and the next player clockwise left of it; the others up the left side,
+ * along the top, down the right side. The ellipse leaves the corners free: the outer seats of three at the top stand
+ * lower there, and two seats of a side stand one over the other beside it. A fan hangs out of its plate at the left (at
+ * a seat of the left side at the right, towards the table), so the plates keep that room between them. A seat of the
+ * left side stands under the column of buttons in the corner of the window.
  */
 const LAPTOP: Record<string, Spot> = {
-  me: { x: 65.6, y: 105, side: 'me' },
-  alone: { x: 62.5, y: 105, side: 'me' },
-  BL: { x: 29, y: 105, side: 'bottom' },
-  LL: { x: -12.4, y: 80, side: 'left' },
-  L: { x: -12.4, y: 52, side: 'left' },
-  LH: { x: -12.4, y: 52, side: 'left' },
-  TL: { x: 20, y: -5, side: 'top' },
-  T1: { x: 30, y: -5, side: 'top' },
-  TC: { x: 50, y: -5, side: 'top' },
-  T2: { x: 70, y: -5, side: 'top' },
-  TR: { x: 80, y: -5, side: 'top' },
-  RH: { x: 112.4, y: 52, side: 'right' },
-  R: { x: 112.4, y: 52, side: 'right' },
-  RL: { x: 112.4, y: 80, side: 'right' },
+  me: { x: 66.7, y: 104.8, side: 'me' },
+  alone: { x: 63.4, y: 104.8, side: 'me' },
+  BL: { x: 22.4, y: 104.8, side: 'bottom' },
+  LL: { x: -13.25, y: 70, side: 'left' },
+  L: { x: -13.25, y: 50, side: 'left' },
+  LH: { x: -13.25, y: 42, side: 'left' },
+  TL: { x: 5.2, y: 5, side: 'top' },
+  T1: { x: 30, y: -4.8, side: 'top' },
+  TC: { x: 50, y: -4.8, side: 'top' },
+  T2: { x: 70, y: -4.8, side: 'top' },
+  TR: { x: 94.8, y: 5, side: 'top' },
+  RH: { x: 113.25, y: 42, side: 'right' },
+  R: { x: 113.25, y: 50, side: 'right' },
+  RL: { x: 113.25, y: 70, side: 'right' },
 };
 
 const LAPTOP_ORDER: Record<number, string[]> = {

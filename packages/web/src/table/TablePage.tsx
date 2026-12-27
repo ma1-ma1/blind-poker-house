@@ -602,7 +602,6 @@ function TableScreen({ tableId, session, onSignedOut }: { tableId: string; sessi
         mark={mark}
         onMenu={() => toggle('menu')}
         onKey={() => toggle('key')}
-        onLog={() => toggle('log')}
         send={send}
         menuOpen={sheet === 'menu'}
         sound={prefs.sound}
@@ -652,6 +651,13 @@ function TableScreen({ tableId, session, onSignedOut }: { tableId: string; sessi
             awayBy={awayBy}
           />
           <aside className="side-chat" aria-label="Чат">
+            {/* A laptop: the reactions wait under one button, as on a phone; the lower right corner is for the turn. */}
+            {/* The log: a button over the chat — no column of buttons stands at the right of a laptop's window. */}
+            <button className="rb log-btn" type="button" aria-expanded={sheet === 'log'} onClick={() => toggle('log')}>
+              <Icon d="M8 7h11M8 12h11M8 17h11M4.5 7h.01M4.5 12h.01M4.5 17h.01" />
+              <span>Лог</span>
+            </button>
+            {canReact(view) && <ReactButton send={send} where="chat" />}
             <ChatPanel view={view} send={send} draft={draft} onDraft={setDraft} />
           </aside>
           {sheet === 'chat' && (
@@ -822,7 +828,6 @@ function Header({
   mark,
   onMenu,
   onKey,
-  onLog,
   send,
   menuOpen,
   sound,
@@ -832,7 +837,6 @@ function Header({
   mark: string | null;
   onMenu: () => void;
   onKey: () => void;
-  onLog: () => void;
   send: Send;
   menuOpen: boolean;
   sound: SoundMode;
@@ -890,15 +894,20 @@ function Header({
       </div>
       <div className="top-right">
         {view !== null && (
-          <button className={`rb shield shield-${mark ?? 'none'}`} type="button" aria-label={`Проверка раздачи: ${keyNotice(mark as never) ?? 'ключа в этой раздаче нет'}`} onClick={onKey}>
+          <button
+            className={`rb shield shield-${mark ?? 'none'}`}
+            type="button"
+            // The words of the key: under the pointer here, and in the window the button opens.
+            title={mark !== null ? KEY_WORDS[mark] : 'Проверка раздачи'}
+            aria-label={`Проверка раздачи: ${keyNotice(mark as never) ?? 'ключа в этой раздаче нет'}`}
+            onClick={onKey}
+          >
             <Icon d="M12 3l7 3v5c0 4.5-3 8-7 10-4-2-7-5.5-7-10V6l7-3zM9 12l2 2 4-4" />
-            <span className="only-laptop">{mark !== null ? KEY_WORDS[mark] : 'Проверка'}</span>
           </button>
         )}
         <div className="sound-box">
-          <button className="rb rb-icon" type="button" aria-label={`Звук: ${SOUND_WORDS[sound].toLowerCase()}`} aria-expanded={soundOpen} onClick={() => setSoundOpen(!soundOpen)}>
+          <button className="rb rb-icon" type="button" title={`Звук: ${SOUND_WORDS[sound].toLowerCase()}`} aria-label={`Звук: ${SOUND_WORDS[sound].toLowerCase()}`} aria-expanded={soundOpen} onClick={() => setSoundOpen(!soundOpen)}>
             <Icon d={SOUND_ICONS[sound]} />
-            <span className="only-laptop">Звук</span>
           </button>
           {soundOpen && (
             <div className="sound-menu" role="menu">
@@ -921,10 +930,6 @@ function Header({
             </div>
           )}
         </div>
-        <button className="rb only-laptop" type="button" onClick={onLog}>
-          <Icon d="M8 7h11M8 12h11M8 17h11M4.5 7h.01M4.5 12h.01M4.5 17h.01" />
-          <span>Лог</span>
-        </button>
       </div>
     </header>
   );
@@ -1293,7 +1298,7 @@ function Seat({
     // A laptop: how wide the fan in the plate is, in W of its cards.
     '--fan-w': handLayout(fan, 'tight').width,
   } as CSSProperties;
-  const place = `seat side-${phone.side} lside-${laptop.side} sside-${side.side} ${phone.x < 50 ? 'ph-l' : 'ph-r'} ${laptop.x < 50 ? 'lp-l' : 'lp-r'} spot-${phone.name} sspot-${side.name}`;
+  const place = `seat side-${phone.side} lside-${laptop.side} sside-${side.side} ${phone.x < 50 ? 'ph-l' : 'ph-r'} ${laptop.x < 50 ? 'lp-l' : 'lp-r'} spot-${phone.name} sspot-${side.name} lspot-${laptop.name}`;
   if (model.empty) {
     return (
       <div className={`${place} seat-free`} style={style} data-seat={model.seat}>
@@ -1899,8 +1904,11 @@ function Reactions({ send, className = '', onSent }: { send: Send; className?: s
   );
 }
 
-/** The phone's button for the quick reactions: they open over the bottom zone and close once one is sent. */
-function ReactButton({ send }: { send: Send }) {
+/**
+ * The button for the quick reactions: on a phone they open over the bottom zone, on a laptop in the chat's upper line;
+ * they close once one is sent.
+ */
+function ReactButton({ send, where = 'phone' }: { send: Send; where?: 'phone' | 'chat' }) {
   const [open, setOpen] = useState(false);
   useEffect(() => {
     if (!open) return;
@@ -1908,7 +1916,7 @@ function ReactButton({ send }: { send: Send }) {
     return () => window.clearTimeout(timer);
   }, [open]);
   return (
-    <div className="react-box only-phone">
+    <div className={where === 'chat' ? 'react-box react-side' : 'react-box only-phone'}>
       <button className={`rb rb-icon react-toggle ${open ? 'react-toggle-on' : ''}`} type="button" aria-label="Реакции" aria-expanded={open} onClick={() => setOpen(!open)}>
         😊
       </button>

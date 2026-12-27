@@ -52,7 +52,13 @@ describe('a sequence of games with repeats', () => {
       const hands = seen(client).slice(0, 11);
       expect(hands.map((hand) => hand.game)).toEqual([...WISH, ...WISH, 'texas']);
       expect(hands.map((hand) => hand.bomb)).toEqual(hands.map((hand) => hand.game === 'omaha-5-double'));
-      hands.forEach((hand, k) => expect(hand.next, `hand ${k + 1}`).toEqual([NAMES[WISH[(k + 1) % WISH.length] as string]]));
+      // A game with one more hand to go says so and what follows it (stage D10, 9); while that hand's keys are
+      // gathered the line says the game being dealt.
+      const after = (k: number): string => NAMES[WISH[(k + 1) % WISH.length] as string] as string;
+      hands.forEach((hand, k) => {
+        const again = WISH[(k + 1) % WISH.length] === WISH[k % WISH.length];
+        expect(hand.next, `hand ${k + 1}`).toEqual(again ? [`ещё 1 раздача · ${after(k + 1)}`, after(k)] : [after(k)]);
+      });
     }
   }, 60_000);
 
@@ -75,7 +81,9 @@ describe('a sequence of games with repeats', () => {
     expect(hands.map((hand) => hand.game)).toEqual(['texas', 'texas', 'texas', 'texas', 'pineapple', 'texas', 'texas', 'pineapple']);
     // Said from the moment it is saved, in the hand it was saved in.
     expect(hands[1]?.next).toEqual([null, 'дальше Texas']);
-    expect(hands.slice(2, 7).map((hand) => hand.next)).toEqual([['дальше Texas'], ['дальше Pineapple'], ['дальше Texas'], ['дальше Texas'], ['дальше Pineapple']]);
+    // The first of two Texas says it has one more hand, and then that Texas is dealt.
+    const twice = ['ещё 1 раздача · дальше Pineapple', 'дальше Texas'];
+    expect(hands.slice(2, 7).map((hand) => hand.next)).toEqual([twice, ['дальше Pineapple'], ['дальше Texas'], twice, ['дальше Pineapple']]);
     // Nothing the host did not change is sent, and the saved list reads back as it was.
     expect(settingsForm(alice.view?.config as never).games).toEqual(['pineapple', 'texas', 'texas']);
     expect(settingsChanges(settingsForm(alice.view?.config as never), alice.view?.config as never)).toEqual({});
@@ -94,6 +102,6 @@ describe('a sequence of games with repeats', () => {
     for (const client of clients) client.behaviour.act = false;
     const hands = seen(alice).slice(0, 5);
     expect(hands.slice(2).map((hand) => hand.game)).toEqual(games);
-    expect(hands.slice(1).map((hand) => hand.next)).toEqual([['дальше выбор баттона', 'дальше Omaha 4'], ['дальше Texas'], ['дальше Texas'], ['дальше Omaha 4']]);
+    expect(hands.slice(1).map((hand) => hand.next)).toEqual([['дальше выбор баттона', 'дальше Omaha 4'], ['дальше Texas'], ['ещё 1 раздача · дальше Omaha 4', 'дальше Texas'], ['дальше Omaha 4']]);
   }, 60_000);
 });

@@ -7,24 +7,57 @@ import { describe, expect, it } from 'vitest';
 import { handLayout, plateWord, tableSpots, zoneCards, type SeatModel } from '../src/table/state.js';
 import { hand, view } from './fixtures.js';
 
-/** The table at a window of 1280×800 and its plates, in px (table.css: 820 by 419, 232×70, mine up to 344 wide). */
-const TABLE = { width: 820, height: 419 };
+/**
+ * The table and its plates in px, where one px of the sheet is one (table.css): the table is an ellipse 770 wide — 59.9 %
+ * of a window of 1288 — and 438 high, its rail 12 px, so the felt is 746×414, 1.8 to 1; a plate is 232×70, mine up to
+ * 356 wide.
+ */
+const TABLE = { width: 770, height: 438, rail: 12 };
 const PLATE = { width: 232, height: 70 };
-const MINE = handLayout(5, 'tight').width * 76 + 136;
-/** A fan stands this much over the upper edge of its plate. */
+const MINE = handLayout(5, 'tight').width * 76 + 148;
+/** A fan stands this much over the upper edge of its plate, and hangs out of it at the side: 60 px, mine 40. */
 const FAN_UP = 30;
+const FAN_OUT = 60;
+const MY_FAN_OUT = 40;
+/** A window of 1288×714: the table's left edge and its top edge in it. */
+const WINDOW = { left: (1288 - 770) / 2, top: 90 };
 
-const box = (spot: { x: number; y: number; name?: string }) => {
+type Place = { x: number; y: number; name?: string; side?: string };
+type Box = { left: number; right: number; top: number; bottom: number };
+
+const plate = (spot: Place): Box => {
   const width = spot.name === 'me' ? MINE : PLATE.width;
   const x = (spot.x / 100) * TABLE.width;
   const y = (spot.y / 100) * TABLE.height;
-  return { left: x - width / 2, right: x + width / 2, top: y - PLATE.height / 2 - FAN_UP, bottom: y + PLATE.height / 2 };
+  return { left: x - width / 2, right: x + width / 2, top: y - PLATE.height / 2, bottom: y + PLATE.height / 2 };
+};
+
+/** The plate with its fan: over the upper edge, and out at the left — at a seat of the left side out at the right, towards the table. */
+const box = (spot: Place): Box => {
+  const at = plate(spot);
+  const out = spot.name === 'me' ? MY_FAN_OUT : FAN_OUT;
+  return { left: at.left - (spot.side === 'left' ? 0 : out), right: at.right + (spot.side === 'left' ? out : 0), top: at.top - FAN_UP, bottom: at.bottom };
+};
+
+/**
+ * How deep a box goes into the table's ellipse drawn `inset` px inside its edge: the least of (x/a)² + (y/b)² over the
+ * box, so 1 is the edge itself, less is inside.
+ */
+const depth = (at: Box, inset: number): number => {
+  const [cx, cy] = [TABLE.width / 2, TABLE.height / 2];
+  const x = Math.min(Math.max(cx, at.left), at.right) - cx;
+  const y = Math.min(Math.max(cy, at.top), at.bottom) - cy;
+  return (x / (cx - inset)) ** 2 + (y / (cy - inset)) ** 2;
 };
 
 describe('the seats of a laptop', () => {
+  it('the felt is an ellipse of 1.8 to 1', () => {
+    expect((TABLE.width - 2 * TABLE.rail) / (TABLE.height - 2 * TABLE.rail)).toBeCloseTo(1.8, 2);
+  });
+
   it('mine is right of the middle of the lower side: about 60 % of the window at four chairs and more, 58 % at two and three', () => {
-    // The table is 64 % of the window wide, in its middle.
-    const ofWindow = (x: number) => 18 + (x / 100) * 64;
+    // The table is 59.9 % of the window wide, in its middle.
+    const ofWindow = (x: number) => 20.05 + (x / 100) * 59.9;
     for (let count = 2; count <= 9; count += 1) {
       const me = tableSpots(count, 'laptop')[0]!;
       expect(me.y).toBeGreaterThan(100);
@@ -55,14 +88,11 @@ describe('the seats of a laptop', () => {
     }
   });
 
-  it('the plates stand outside the felt and reach onto the rail alone: no more than 16 px of a plate over the table', () => {
+  it('the plates stand outside the felt, on the rail: a plate reaches the ellipse of the table and goes no more than 2 px onto the cloth', () => {
     for (let count = 2; count <= 9; count += 1) {
       for (const spot of tableSpots(count, 'laptop')) {
-        const at = box(spot);
-        const inside =
-          spot.side === 'left' ? at.right : spot.side === 'right' ? TABLE.width - at.left : spot.side === 'top' ? at.bottom : TABLE.height - (at.top + FAN_UP);
-        expect(inside, `${count} ${spot.name}`).toBeGreaterThan(0);
-        expect(inside, `${count} ${spot.name}`).toBeLessThanOrEqual(16);
+        expect(depth(plate(spot), 0), `${count} ${spot.name} reaches the rail`).toBeLessThanOrEqual(1);
+        expect(depth(plate(spot), TABLE.rail), `${count} ${spot.name} keeps off the felt`).toBeGreaterThanOrEqual(0.98);
       }
     }
   });
@@ -80,12 +110,42 @@ describe('the seats of a laptop', () => {
     }
   });
 
-  it('a seat at the side keeps clear of the columns of buttons in the corners of the window (to 260 px down at 1280×800)', () => {
-    // The table's top edge is 122 px down the window.
+  it('a plate at the side with its fan stays inside the window, and may reach its edge: nothing stands beside the table', () => {
     for (let count = 2; count <= 9; count += 1) {
       for (const spot of tableSpots(count, 'laptop')) {
-        if (spot.side !== 'left' && spot.side !== 'right') continue;
-        expect(122 + box(spot).top + FAN_UP, `${count} ${spot.name}`).toBeGreaterThanOrEqual(264);
+        expect(box(spot).left, `${count} ${spot.name}`).toBeGreaterThan(-WINDOW.left + 4);
+        expect(box(spot).right, `${count} ${spot.name}`).toBeLessThan(TABLE.width + WINDOW.left - 4);
+      }
+    }
+  });
+
+  it('the column of buttons at the top left (96 px wide, 200 px down) has no seat under or beside it', () => {
+    for (let count = 2; count <= 9; count += 1) {
+      for (const spot of tableSpots(count, 'laptop')) {
+        const at = box(spot);
+        const beside = WINDOW.left + at.left >= 96 + 8;
+        const under = WINDOW.top + at.top >= 200 + 6;
+        expect(beside || under, `${count} ${spot.name}`).toBe(true);
+      }
+    }
+  });
+
+  it('the name of the game at the top right (from 934 px, 64 px down) has no plate under it', () => {
+    for (let count = 2; count <= 9; count += 1) {
+      for (const spot of tableSpots(count, 'laptop')) {
+        const at = plate(spot);
+        const beside = WINDOW.left + at.right <= 934 - 8;
+        const under = WINDOW.top + at.top >= 64;
+        expect(beside || under, `${count} ${spot.name}`).toBe(true);
+      }
+    }
+  });
+
+  it('the upper plates with their fans fit over the table and the lower plates under it: 86 px over, 56 px under (table.css)', () => {
+    for (let count = 2; count <= 9; count += 1) {
+      for (const spot of tableSpots(count, 'laptop')) {
+        expect(box(spot).top, `${count} ${spot.name}`).toBeGreaterThanOrEqual(-86.5);
+        expect(plate(spot).bottom, `${count} ${spot.name}`).toBeLessThanOrEqual(TABLE.height + 56.5);
       }
     }
   });
