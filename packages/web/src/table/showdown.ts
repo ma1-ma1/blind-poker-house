@@ -4,8 +4,8 @@
  * (4-2, 5-2) or run (Run it twice), over the pause the table keeps after the hand. Pure functions of the server's view.
  */
 
-import { handWords } from './hands.js';
-import { boardRows, categoryName, contenders, handPauseMs, nickAt, showdownMarks, type SeatShowdown } from './state.js';
+import { handTag, handWords } from './hands.js';
+import { PACE, boardRows, categoryName, contenders, fiveOn, handPauseMs, nickAt, runoutPlan, runoutSeats, showdownMarks, type RunoutShares, type SeatShowdown } from './state.js';
 import type { TableView } from './types.js';
 
 export interface BoardTaker {
@@ -94,6 +94,14 @@ export function boardStep(view: TableView, since: number, late = 0): number | nu
   return at < count ? at : null;
 }
 
+/**
+ * How long the screen shows an all-in before it says who won: every street its time, and of the last one, once all the
+ * cards are out, only a look at the card. The rest of that street's time goes to the winners.
+ */
+export function runoutMs(steps: number, stepMs: number): number {
+  return (steps - 1) * stepMs + Math.min(stepMs, PACE.lastCard);
+}
+
 /** A seat at a step: its winnings so far, its cards that won this board, whether it takes chips from it. */
 export interface StepMark extends SeatShowdown {
   taking: boolean;
@@ -101,10 +109,7 @@ export interface StepMark extends SeatShowdown {
   coming: number;
 }
 
-/**
- * What each seat shows at a step: the winnings of the boards already shown added up, the cards of this one lit. The names
- * of the hands stay as they are, a line for each board (stage D10, 8): `lineState` says which of them are known by now.
- */
+/** What each seat shows at a step: the winnings of the boards already shown added up, the cards of this one lit. */
 export function stepMarks(view: TableView, step: number): Record<number, StepMark> {
   const shows = boardShows(view);
   const show = shows[step];
@@ -116,7 +121,6 @@ export function stepMarks(view: TableView, step: number): Record<number, StepMar
     out[Number(seat)] = {
       gain,
       coming: mark.gain - gain,
-      tags: mark.tags,
       lit: mark.lit.filter((card) => taker?.five.includes(card) === true),
       taking: taker !== undefined,
     };
@@ -161,4 +165,101 @@ export function stepWord(view: TableView, step: number | null): string {
   const count = step === null ? 0 : boardShows(view).length;
   if (step === null || count < 2) return '';
   return `${view.hand?.secondRun != null ? 'Прогон' : 'Борд'} ${step + 1} из ${count} · `;
+}
+
+/** Whether the winnings fit in the plate beside the stack; a longer sum stands above it, on the line of the nick. */
+export const gainBeside = (stack: string, gain: string): boolean => stack.length + gain.length <= 11;
+
+// ---------------------------------------------------------------------------
+// The names of the hands, on the cards (stage D10, 8)
+// ---------------------------------------------------------------------------
+
+export interface HandLine {
+  /** The board or the run, from 0; null where there is one. */
+  board: number | null;
+  /** In the show of an all-in: the share on this board, in the place of its number. */
+  percent: number | null;
+  leader: boolean;
+  /** "PAIR (K)"; null while there is no hand to name: before the flop of an all-in, beside a percent. */
+  words: string | null;
+  /** In play or nothing decided; won; lost; of a board the steps have not come to. */
+  state: 'now' | 'won' | 'lost' | 'later';
+}
+
+/** The line as it is read: "22% PAIR (A)", "1 · PAIR (A)", "PAIR (A)", "82%". */
+export function lineText({ board, percent, words }: HandLine): string {
+  if (percent !== null) return [`${percent}%`, words].filter((part) => part !== null).join(' ');
+  return board === null ? (words ?? '') : `${board + 1} · ${words ?? ''}`;
+}
+
+/** Its colour: a board won in the board's own, the one board of a hand in gold. */
+export function lineClass(line: HandLine): string {
+  return { now: '', won: line.board === null ? 'tag-gold' : `tag-b${line.board}`, lost: 'tag-lost', later: 'tag-later' }[line.state];
+}
+
+/** How wide each letter of the lines is, in ems of the table's font at its heaviest (measured in Chrome, 27.12.2026). */
+const EMS: Record<string, number> = {
+  '0': 0.66, '1': 0.44, '2': 0.59, '3': 0.58, '4': 0.59, '5': 0.58, '6': 0.61, '7': 0.53, '8': 0.61, '9': 0.61,
+  A: 0.7, C: 0.74, D: 0.7, E: 0.58, F: 0.52, G: 0.73, H: 0.72, I: 0.29, J: 0.5, K: 0.66, L: 0.53, N: 0.72, O: 0.75, P: 0.64, Q: 0.75,
+  R: 0.66, S: 0.68, T: 0.66, U: 0.72, W: 0.98, ' ': 0.19, '(': 0.45, ')': 0.45, '·': 0.27, '%': 0.89, ',': 0.31,
+};
+
+/** The width of a line in ems: its letters are set as big as its place on the cards takes, and no bigger than the rest. */
+export function lineEm(line: HandLine): number {
+  // Two hundredths over: a line a hair too wide would lose its last bracket.
+  return Math.round([...lineText(line)].reduce((sum, letter) => sum + (EMS[letter] ?? 0.8), 0) * 102) / 100;
+}
+
+/**
+ * The names of a seat's hand, a line for each board: my own in play; at the end every hand turned up, and mine though the
+ * table has not seen it. `step`: the board whose winner is shown now, null for the whole picture.
+ */
+export function handLines(view: TableView, seat: number, step: number | null): HandLine[] {
+  const hand = view.hand;
+  if (hand === null) return [];
+  const rows = boardRows(hand);
+  const entry = hand.result?.hands.find((one) => one.seat === seat);
+  const names: Array<string | null> =
+    entry !== undefined
+      ? rows.map((_, k) => {
+          const best = entry.results[k] ?? (k === 0 ? entry : null);
+          return best === null ? null : best.cards.length === 5 ? handTag(best.cards) : categoryName(best.category).toUpperCase();
+        })
+      : view.you?.seat === seat
+        ? fiveOn(view, seat, rows).map((five) => (five === null ? null : handTag(five)))
+        : [];
+  const decided = hand.phase === 'complete' && hand.result !== null && !hand.result.wonByFold;
+  const shows = decided ? boardShows(view) : [];
+  return names.flatMap((words, k): HandLine[] => {
+    if (words === null) return [];
+    const won = shows[k]?.takers.some((taker) => taker.seat === seat && taker.five.length > 0) === true;
+    return [{ board: rows.length > 1 ? k : null, percent: null, leader: false, words, state: !decided ? 'now' : step !== null && k > step ? 'later' : won ? 'won' : 'lost' }];
+  });
+}
+
+/**
+ * The same during the show of an all-in: the names on the cards that are out, and in each line the share on its board
+ * while more of its cards are to come. Run it twice: in the line of the run that is being dealt.
+ */
+export function runoutLines(view: TableView, step: number, equity: RunoutShares | null): Record<number, HandLine[]> {
+  const hand = view.hand;
+  const plan = runoutPlan(hand);
+  const at = plan?.[step];
+  if (hand === null || at === undefined) return {};
+  const { rows } = at;
+  const open = (k: number): boolean => (rows[k]?.cards.length ?? 5) < 5;
+  // The run being dealt; between the two, with the first just out and nothing of the second dealt, none.
+  const run = open(0) ? 0 : hand.secondRun !== null && (plan?.[step - 1]?.rows[0]?.cards.length ?? 5) < 5 ? null : 1;
+  const out: Record<number, HandLine[]> = {};
+  for (const [seat, share] of Object.entries(runoutSeats(view, step, equity))) {
+    const fives = fiveOn(view, Number(seat), rows);
+    out[Number(seat)] = rows.flatMap((_, k): HandLine[] => {
+      const five = fives[k] ?? null;
+      const own = share.boards?.[k] ?? ((hand.secondRun === null ? k === 0 : k === run) ? share : null);
+      const percent = own !== null && open(k) ? own.percent : null;
+      if (five === null && percent === null) return [];
+      return [{ board: rows.length > 1 ? k : null, percent, leader: percent !== null && own?.leader === true, words: five === null ? null : handTag(five), state: 'now' }];
+    });
+  }
+  return out;
 }

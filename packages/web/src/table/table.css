@@ -1128,42 +1128,50 @@ html.table-page body {
   color: #17181b;
 }
 
+.table,
+.side-mine {
+  /* A line of the ribbon, and how far it goes down over the plate: to the nick, not on it. */
+  --line: 13px;
+  --lap: 3px;
+  --fs: 10px;
+  --pad: 4px;
+}
+
 .tags {
   position: absolute;
   z-index: 4;
-  top: calc(var(--plate-h) / -2 + 2px);
-  left: calc(var(--plate-w) / 2 + 6px);
   display: flex;
   flex-direction: column;
+}
+
+/* The ribbon: a line for each board, on the lower edge of the cards, its right end at theirs; a name longer than the
+   hand is wide starts at the left end of the plate. Never outside the hand and its plate (stage D9; the laptop, D10). */
+.table > .seat > .tags,
+.side-hand > .tags {
+  --w: var(--wo, calc(var(--wb) * var(--k)));
+  /* From the left end of the ribbon's box to the right end of the cards. */
+  --end: calc(2px + var(--w) * var(--hand-w));
+  bottom: calc(var(--plate-h) / 2 - var(--lap));
+  left: calc(var(--plate-w) / -2 + 2px);
+  width: calc(var(--plate-w) - 4px);
   align-items: flex-start;
-  gap: 3px;
+  pointer-events: none;
 }
 
-.side-right .tags,
-.side-top.ph-r .tags {
-  left: auto;
-  right: calc(var(--plate-w) / 2 + 6px);
-  align-items: flex-end;
-}
-
-/* My hand's name: above my cards, in the middle, where the sides leave room. */
-/* The upper side seats keep their hand names above the band of the pot and the board. */
-.spot-LH .tags,
-.spot-RH .tags {
-  top: calc(var(--plate-h) / -2 - 20px);
-}
-
-/* During the all-in show their percent is above the plate: the name goes beside it, as on the mock-up (stage D2). */
-.seat-eq:where(.spot-LH, .spot-RH) .tags {
-  top: calc(var(--plate-h) / -2 + 13px);
-}
-
-.seat-me .tags {
-  top: auto;
-  bottom: calc(var(--plate-h) / 2 + var(--wb) * var(--mine-h, 1.3) + 16px);
-  left: 0;
-  transform: translateX(-50%);
-  align-items: center;
+.table > .seat > .tags .tag,
+.side-hand > .tags .tag {
+  position: relative;
+  left: var(--end);
+  max-width: 100%;
+  height: var(--line);
+  padding: 0 var(--pad);
+  border-radius: 3px;
+  overflow: hidden;
+  /* As big as the rest, or as its place is wide: --em is how wide the line is in ems. */
+  font-size: min(var(--fs), calc((var(--room, calc(var(--plate-w) - 4px)) - 2 * var(--pad) - var(--extra, 0px)) / var(--em)));
+  line-height: var(--line);
+  letter-spacing: -0.01em;
+  transform: translateX(max(-100%, calc(-1 * var(--end))));
 }
 
 .bet,
@@ -2966,20 +2974,6 @@ html.table-page body {
     transform: none;
   }
 
-  .lside-left .tags,
-  .lside-bottom .tags,
-  .lside-top .tags {
-    left: calc(var(--plate-w) / 2 + 8px);
-    right: auto;
-    align-items: flex-start;
-  }
-
-  .lside-right .tags {
-    left: auto;
-    right: calc(var(--plate-w) / 2 + 8px);
-    align-items: flex-end;
-  }
-
   .lside-left .dealer,
   .lside-top .dealer,
   .lside-bottom .dealer {
@@ -2988,14 +2982,6 @@ html.table-page body {
 
   .lside-right .dealer {
     left: calc(var(--plate-w) / -2 - 22px);
-  }
-
-  .seat-me .tags {
-    top: auto;
-    bottom: calc(var(--plate-h) / 2 + 6px);
-    left: calc(var(--plate-w) / 2 - 1px);
-    transform: none;
-    align-items: flex-start;
   }
 
   .free {
@@ -3496,66 +3482,6 @@ html.table-page body {
   }
 }
 
-/* ------------------------------------------------ stage D2: the run-out */
-
-/* The place of a seat's percent, and the percent in it (stage D9: apart, for two boards have one each). */
-.eqs {
-  position: absolute;
-  z-index: 5;
-  display: flex;
-  gap: 4px;
-  top: calc(var(--plate-h) / -2 - 32px);
-  /* Over the end of the plate, clear of an open hand of three on it (stage D6). */
-  left: calc(var(--plate-w) / 2 - 12px);
-}
-
-.eq {
-  height: 26px;
-  padding: 0 10px;
-  border-radius: 13px;
-  background: #0e0f12;
-  color: #fff;
-  font-size: 15px;
-  line-height: 26px;
-  font-weight: 800;
-  white-space: nowrap;
-}
-
-.ph-r .eqs {
-  left: auto;
-  right: calc(var(--plate-w) / 2 - 12px);
-}
-
-.seat-me .eqs {
-  top: auto;
-  right: auto;
-  bottom: calc(var(--plate-h) / 2 + 30px);
-  left: calc(var(--plate-w) / 2 - 13px);
-}
-
-.eq-lead {
-  color: var(--green);
-}
-
-/* Two boards: a percent for each in the colour of its mark, the leader's filled with it (stage D9). */
-.eq-b0 {
-  color: var(--board1);
-}
-
-.eq-b1 {
-  color: var(--board2);
-}
-
-.eq-lead.eq-b0 {
-  background: var(--board1);
-  color: #17181b;
-}
-
-.eq-lead.eq-b1 {
-  background: var(--board2);
-  color: #17181b;
-}
-
 .slot-next {
   box-sizing: border-box;
   border: 2px dashed rgba(255, 255, 255, 0.35);
@@ -3573,39 +3499,7 @@ html.table-page body {
 }
 
 @media (min-width: 900px) and (min-height: 560px) {
-  .lside-right .eqs {
-    left: auto;
-    right: calc(var(--plate-w) / 2 - 12px);
-  }
 
-  .lside-left .eqs,
-  .lside-top .eqs,
-  .lside-bottom .eqs {
-    left: calc(var(--plate-w) / 2 - 12px);
-    right: auto;
-  }
-
-  /* On the laptop my hand's name is beside my cards: my percent goes inside my plate, on the right. */
-  .seat-me .eqs {
-    top: -13px;
-    bottom: auto;
-    left: auto;
-    right: calc(var(--plate-w) / -2 + 10px);
-  }
-
-  .seat-me .eqs:has(.eq + .eq) {
-    flex-direction: column;
-    align-items: flex-end;
-    gap: 2px;
-    top: 0;
-    transform: translateY(-50%);
-  }
-
-  /* Two percents on a plate right of the middle, where the hand lies at the right end: toward the middle, clear of it. */
-  .lp-r:is(.lside-top, .lside-bottom) .eqs:has(.eq + .eq) {
-    left: auto;
-    right: calc(var(--plate-w) / 2 - 12px);
-  }
 }
 
 .hands-done {
@@ -4007,94 +3901,8 @@ html.table-page body {
 @media not all and (min-width: 900px) and (min-height: 560px) {
   .table,
   .side-mine {
-    /* A line of the ribbon, and how far it goes down over the plate: to the nick, not on it. */
-    --line: 13px;
-    --lap: 3px;
     /* The chips: how high, and half of it. */
     --chip: 22px;
-  }
-
-  /* The ribbon: a line for each board, on the lower edge of the cards, its right end at theirs; a name longer than the
-     hand is wide starts at the left end of the plate. Never outside the hand and its plate. */
-  .table > .seat > .tags,
-  .side-hand > .tags {
-    --w: var(--wo, calc(var(--wb) * var(--k)));
-    /* From the left end of the ribbon's box to the right end of the cards. */
-    --end: calc(2px + var(--w) * var(--hand-w));
-    z-index: 4;
-    top: auto;
-    bottom: calc(var(--plate-h) / 2 - var(--lap));
-    left: calc(var(--plate-w) / -2 + 2px);
-    right: auto;
-    width: calc(var(--plate-w) - 4px);
-    align-items: flex-start;
-    gap: 0;
-    transform: none;
-    pointer-events: none;
-  }
-
-  .table > .seat > .tags .tag,
-  .side-hand > .tags .tag {
-    position: relative;
-    left: var(--end);
-    max-width: 100%;
-    height: var(--line);
-    padding: 0 4px;
-    border-radius: 3px;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    font-size: 10px;
-    line-height: var(--line);
-    letter-spacing: -0.01em;
-    transform: translateX(max(-100%, calc(-1 * var(--end))));
-  }
-
-  /* The longest names ("1 · THREE OF A KIND (10)") are a touch smaller: whole within the plate's width. */
-  .table > .seat > .tags .tag-long {
-    padding: 0 3px;
-    font-size: 9.5px;
-  }
-
-  /* The percent of an all-in show: inside the plate, at its right end. */
-  .seat .eqs,
-  .seat-me .eqs {
-    flex-direction: column;
-    align-items: flex-end;
-    gap: 2px;
-    top: 0;
-    bottom: auto;
-    left: auto;
-    right: calc(var(--plate-w) / -2 + 6px);
-    transform: translateY(-50%);
-  }
-
-  .seat .eq {
-    height: 20px;
-    padding: 0 7px;
-    border-radius: 10px;
-    font-size: 13px;
-    line-height: 20px;
-  }
-
-  /* One percent stands on the line of the stack: the nick keeps the whole of its own. */
-  .seat .eqs:not(:has(.eq + .eq)) {
-    transform: translateY(calc(-50% + 9px));
-  }
-
-  /* Two on a plate: "100%" takes the width of the others and leaves the nick its place. */
-  .seat .eq-full {
-    padding: 0 4px;
-  }
-
-  .seat-eq .plate i {
-    padding-right: 46px;
-    overflow: hidden;
-    text-overflow: ellipsis;
-  }
-
-  /* Two, a line for each board, take the height of the plate. */
-  .seat-eq:has(.eq + .eq) .plate b {
-    padding-right: 46px;
   }
 
   .plate i {
@@ -4257,10 +4065,9 @@ html.table-page body {
     --end: min(calc(var(--plate-w) - 4px), calc(var(--plate-w) / 2 - 2px + var(--w) * var(--hand-w) / 2 + var(--out)));
   }
 
-  .table > .seat-me > .tags .tag:nth-child(n) {
-    padding: 0 6px;
-    border-radius: 4px;
-    font-size: 11px;
+  .table > .seat-me > .tags {
+    --fs: 11px;
+    --pad: 6px;
   }
 
   /* Two boards, two lines of the ribbon: where the felt above a hand is free, the hand comes up a little and keeps its
@@ -4268,18 +4075,6 @@ html.table-page body {
   .rows-2:is([data-seats='3'], [data-seats='4'], [data-seats='6']) > :is(.spot-LH, .spot-RH) > .shown,
   .rows-2:is([data-seats='6'], [data-seats='7']) > .spot-LL > .shown {
     bottom: calc(var(--plate-h) / 2 - 0.08em);
-  }
-
-  /* My cards cover the inner end of the plate at my left: its percent and winnings go to the outer end. */
-  .spot-LL .eqs {
-    left: calc(var(--plate-w) / -2 + 6px);
-    right: auto;
-  }
-
-  .seat-eq.spot-LL .plate i,
-  .seat-eq.spot-LL:has(.eq + .eq) .plate b {
-    padding-right: 0;
-    padding-left: 46px;
   }
 
   .seat.spot-LL .gain {
@@ -4351,31 +4146,25 @@ html.table-page body {
     top: calc(var(--plate-h) / 2 + 2px);
   }
 
-  .table > .seat > .tags .tag:nth-child(n) {
-    font-size: 9px;
+  .table > .seat > .tags {
+    --fs: 9px;
   }
 
   .table > .seat-me > .tags {
+    --fs: 10px;
     --line: 14px;
     /* Clear of the plates beside my cards, which come down close to mine. */
     --out: 12px;
     --lap: 5px;
   }
 
-  .table > .seat-me > .tags .tag:nth-child(n) {
-    font-size: 10px;
+  /* The first line of two stands between the plates beside my cards; the hands that hang under those stand beside mine. */
+  .rows-2:is([data-seats='6'], [data-seats='7'], [data-seats='8'], [data-seats='9']) > .seat-me > .tags {
+    --room: calc(100vw - 256px);
   }
 
-  /* My two percents keep under the ribbon, which goes down over a plate no higher than the others. */
-  .seat-me .eqs:has(.eq + .eq) {
-    gap: 1px;
-    transform: translateY(calc(-50% + 1.5px));
-  }
-
-  .seat-me .eq + .eq,
-  .seat-me .eq:has(+ .eq) {
-    height: 19px;
-    line-height: 19px;
+  .table:is([data-seats='8'], [data-seats='9']) > :is(.spot-LL, .spot-RL) > .tags {
+    --room: calc((100vw - var(--me-w)) / 2 - 8px);
   }
 
   .dealer {
@@ -4418,7 +4207,7 @@ html.table-page body {
   }
 
   .rows-2:is([data-seats='7'], [data-seats='8'], [data-seats='9']) > :is(.spot-LH, .spot-RH):has(> .shown) > .tags {
-    top: calc(var(--plate-h) / 2 - 1px);
+    top: calc(var(--plate-h) / 2 - 2px);
     bottom: auto;
   }
 
@@ -4459,17 +4248,18 @@ html.table-page body {
     line-height: 18px;
   }
 
-  .rows-2:is([data-seats='6'], [data-seats='7'], [data-seats='8'], [data-seats='9']) > .seat-me > .tags .tag:nth-child(n) {
-    padding: 0 3px;
-    font-size: 9px;
+  .rows-2:is([data-seats='6'], [data-seats='7'], [data-seats='8'], [data-seats='9']) > .seat-me > .tags {
+    --fs: 9px;
+    --pad: 3px;
   }
 
   .rows-2[data-seats='9'] > .seat-me > .tags {
     --out: 0px;
   }
 
-  .table:is([data-seats='8'], [data-seats='9']) > :is(.spot-LL, .spot-RL) > .tags .tag-long {
-    font-size: 8.4px;
+  /* A plate in the middle of the top comes close to the names of the upper side seats. */
+  .table:is([data-seats='4'], [data-seats='6']) > :is(.spot-LH, .spot-RH) > .tags {
+    --room: 106px;
   }
 }
 
@@ -4482,12 +4272,8 @@ html.table-page body {
     --chip: 17px;
   }
 
-  .table > .seat > .tags .tag {
-    font-size: 9px;
-  }
-
-  .table > .seat > .tags .tag-long {
-    font-size: 8.4px;
+  .table > .seat > .tags {
+    --fs: 9px;
   }
 
   .seat .bet,
@@ -4499,33 +4285,6 @@ html.table-page body {
   .seat .bet-l,
   .seat .bet-xl {
     font-size: 10px;
-  }
-
-  .seat .eq {
-    height: 18px;
-    padding: 0 6px;
-    border-radius: 9px;
-    font-size: 12px;
-    line-height: 18px;
-  }
-
-  .seat .eqs:not(:has(.eq + .eq)) {
-    transform: translateY(calc(-50% + 7px));
-  }
-
-  .seat-eq .plate i,
-  .seat-eq:has(.eq + .eq) .plate b {
-    padding-right: 42px;
-  }
-
-  .seat .eq-full {
-    padding: 0 4px;
-  }
-
-  .seat .eq + .eq,
-  .seat .eq:has(+ .eq) {
-    height: 17px;
-    line-height: 17px;
   }
 
   .seat .gain {
@@ -4704,7 +4463,9 @@ html.table-page body {
   border-radius: 14px;
   background: var(--win);
   color: #111317;
-  font-size: 15px;
+  /* Two who share a pot on a phone: the line is set a little smaller before a nick loses its end. */
+  --fs: 15px;
+  font-size: max(11px, min(var(--fs), calc((100vw - 48px) / (var(--len, 20) * 0.57))));
   line-height: 28px;
   font-weight: 800;
   white-space: nowrap;
@@ -4713,7 +4474,7 @@ html.table-page body {
 }
 
 .rows-2 .plaque {
-  font-size: 13px;
+  --fs: 13px;
   line-height: 22px;
 }
 
@@ -4762,13 +4523,89 @@ html.table-page body {
   box-shadow: 0 0 0 2px var(--win);
 }
 
-.won .plate-win {
-  outline-color: var(--win);
+/* Whoever has won shines whole, from the step that paid him to the next hand (stage D10, 8): a light plate, dark words,
+   gold round it, the winnings green inside. */
+.plate-win {
+  background: #fdf3cf;
+  outline-color: var(--brass);
+  box-shadow: 0 0 18px 3px rgba(244, 197, 66, 0.55);
+  animation: none;
 }
 
+.seat .plate-win :is(b, i, .plate-host) {
+  color: #111317;
+}
+
+.gain {
+  background: #2f7d4f;
+  color: #fff;
+}
+
+/* Beside the stack, where both fit; the place at my left keeps it at its outer end, clear of my cards. */
+@media not all and (min-width: 900px) and (min-height: 560px) {
+  .table > .seat:not(.seat-me):not(.spot-LL) > .gain-low {
+    top: calc(var(--plate-h) / 2 - 23px);
+  }
+
+  .table > .seat:not(.seat-me):not(.spot-LL):has(> .gain-low) .plate b {
+    padding-right: 0;
+  }
+}
+
+/* The lines of a hand: a board won in its colour, one board in gold, lost in grey, not shown yet half there. */
 .tag-gold {
   background: var(--brass);
   color: #111317;
+}
+
+.tag-lost {
+  color: #8b929e;
+}
+
+.tag-later {
+  opacity: 0.5;
+}
+
+/* The show of an all-in: the percent in the place of the board's number, the leader's filled with its colour. */
+.pct {
+  margin-right: 4px;
+}
+
+.pct-b0 {
+  color: var(--board1);
+}
+
+.pct-b1 {
+  color: var(--board2);
+}
+
+.pct-lead {
+  color: var(--green);
+}
+
+.pct-lead:is(.pct-b0, .pct-b1) {
+  display: inline-block;
+  height: 100%;
+  margin-left: calc(-1 * var(--pad));
+  padding: 0 4px 0 var(--pad);
+  color: #111317;
+}
+
+.tag:has(.pct) {
+  --extra: 8px;
+}
+
+.pct-lead.pct-b0 {
+  background: var(--board1);
+}
+
+.pct-lead.pct-b1 {
+  background: var(--board2);
+}
+
+/* The percent alone, before the flop of an all-in. */
+.pct-only {
+  margin-right: 0;
 }
 
 /* More than two who won: the lines of the result stand closer, and the box scrolls before it hides one. */
@@ -4791,11 +4628,16 @@ html.table-page body {
   .won.rows-2 .center {
     translate: 0 5px;
   }
+
+  /* The boards come down to the hands of L2 and R2: these give way by as much. */
+  .won.rows-2 > :is(.spot-L2, .spot-R2) > .shown {
+    translate: 0 3px;
+  }
 }
 
 @media (max-height: 740px) and (orientation: portrait) {
   .rows-2 .plaque {
-    font-size: 12px;
+    --fs: 12px;
     line-height: 20px;
   }
 
@@ -4820,7 +4662,24 @@ html.table-page body {
   }
 
   .won.rows-2:is([data-seats='7'], [data-seats='8'], [data-seats='9']) .center {
-    translate: none;
+    translate: 0 2px;
+  }
+
+  .won:not(.rows-2):is([data-seats='7'], [data-seats='8'], [data-seats='9']) .center {
+    translate: 0 4px;
+  }
+
+  /* The names of LH and RH end where the first board begins: its cards keep down, their frame thinner. */
+  .table:is([data-seats='7'], [data-seats='8'], [data-seats='9']) .board .card-up {
+    transform: none;
+  }
+
+  .table:is([data-seats='7'], [data-seats='8'], [data-seats='9']) .board .card-won {
+    box-shadow: 0 0 0 2px var(--win);
+  }
+
+  .rows-2:is([data-seats='7'], [data-seats='8'], [data-seats='9']) > .spot-RH > .shown {
+    translate: 4px 0;
   }
 
   /* Several who took different sums: every one on his line. */
@@ -4870,5 +4729,62 @@ html.table-page body {
 
   .won:is([data-seats='8'], [data-seats='9']) .plaque-who + span::before {
     content: none;
+  }
+}
+
+/* The laptop: the ribbon as on a phone, bigger; the winnings inside the plate, on the nick's line. */
+@media (min-width: 900px) and (min-height: 560px) {
+  .table {
+    --line: 19px;
+    --lap: 4px;
+  }
+
+  .table > .seat > .tags {
+    --fs: 12.5px;
+    --pad: 7px;
+    --room: 400px;
+  }
+
+  .table > .seat > .tags .tag {
+    max-width: none;
+    border-radius: 5px;
+  }
+
+  .table > .lp-r > .tags {
+    --end: calc(var(--plate-w) - 6px);
+  }
+
+  .table > .seat-me > .tags {
+    --w: calc(var(--wb) * var(--k));
+    --end: calc(var(--plate-w) / 2 - 2px + var(--w) * var(--hand-w) / 2);
+  }
+
+  .gain {
+    top: calc(var(--plate-h) / -2 + 5px);
+    left: auto;
+    right: calc(var(--plate-w) / -2 + 6px);
+    height: 22px;
+    padding: 0 8px;
+    border-radius: 11px;
+    font-size: 13px;
+    line-height: 22px;
+    transform: none;
+  }
+
+  .seat:has(.gain) .plate b {
+    padding-right: calc(var(--gain, 4) * 8px + 14px);
+  }
+
+  .table > .seat:not(.seat-me) > .gain-low {
+    top: calc(var(--plate-h) / 2 - 28px);
+  }
+
+  .table > .seat:not(.seat-me):has(> .gain-low) .plate b {
+    padding-right: 0;
+  }
+
+  /* The counters stand on the same corner: they wait. */
+  .seat:has(> .tags) .pills {
+    visibility: hidden;
   }
 }

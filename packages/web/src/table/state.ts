@@ -4,7 +4,7 @@
  * what to say is made here, where it is tested.
  */
 
-import { bestFive, categoryWord, handTag, handWords } from './hands.js';
+import { bestFive, categoryWord } from './hands.js';
 import type { KeyMark } from './protocol.js';
 import type { KeyRing } from './protocol.js';
 import type { BombChanceGames, HandResultView, HandView, HistoryEntry, LegalActions, LogEntryView, TableConfigView, TableSettingsView, TableView } from './types.js';
@@ -1362,7 +1362,6 @@ export function turnShare(view: TableView, elapsedMs: number): number | null {
 export interface SeatShowdown {
   /** Chips the seat took from the pots. */
   gain: number;
-  tags: Array<{ text: string; board: number | null; won: boolean }>;
   /** The seat's own cards that played in a hand that won: raised; the rest dimmed. */
   lit: string[];
 }
@@ -1374,14 +1373,14 @@ export function contenders(hand: HandView): number[] {
   return [...new Set(paid.filter((sum) => sum > 0))].sort((a, b) => a - b).map((level) => paid.filter((sum) => sum >= level).length);
 }
 
-/** After the hand: what each seat won, its hands by board, its winning cards. */
+/** After the hand: what each seat won and its winning cards. */
 export function showdownMarks(view: TableView): Record<number, SeatShowdown> {
   const hand = view.hand;
   const result = hand?.result ?? null;
   if (hand === null || result === null) return {};
   const runs = Math.max(1, ...result.pots.map((pot) => pot.results.length));
   const out: Record<number, SeatShowdown> = {};
-  const seatOf = (seat: number): SeatShowdown => (out[seat] ??= { gain: 0, tags: [], lit: [] });
+  const seatOf = (seat: number): SeatShowdown => (out[seat] ??= { gain: 0, lit: [] });
   const wonOn = new Map<number, Set<number>>();
   const players = contenders(hand);
   for (const [p, pot] of result.pots.entries()) {
@@ -1399,8 +1398,6 @@ export function showdownMarks(view: TableView): Record<number, SeatShowdown> {
     for (let k = 0; k < runs; k += 1) {
       const best = entry.results[k] ?? (k === 0 ? { category: entry.category, cards: entry.cards } : null);
       if (best === null) continue;
-      const words = best.cards.length === 5 ? handTag(best.cards) : categoryName(best.category).toUpperCase();
-      mark.tags.push({ text: runs > 1 ? `${k + 1} · ${words}` : words, board: runs > 1 ? k : null, won: won.has(k) });
       if (won.has(k)) for (const card of best.cards) if (hole.includes(card) && !mark.lit.includes(card)) mark.lit.push(card);
     }
   }
@@ -1408,31 +1405,16 @@ export function showdownMarks(view: TableView): Record<number, SeatShowdown> {
 }
 
 /**
- * How the name of a hand is drawn (stage D9): on a board it won in that board's colour, any other dark. The longest
- * names are set smaller on a phone, where the name is a ribbon no wider than the plate.
+ * The best five of a hand on each board row, as the table sees or will see it: of a hand turned up from the server, of my
+ * own from my cards; null on a row with no five to choose from yet. Nothing for a fold, and before the pineapple throw.
  */
-export function ribbonClass(tag: SeatShowdown['tags'][number] | undefined, text: string): string {
-  const won = tag?.won === true && tag.board !== null ? `tag-b${tag.board}` : '';
-  return [won, text.length > 22 ? 'tag-long' : ''].filter(Boolean).join(' ');
-}
-
-/** My hand during play, by board: "PAIR (K)"; nothing before the flop or before the pineapple throw. */
-export function myHandTags(view: TableView): string[] {
+export function fiveOn(view: TableView, seat: number, rows: ReadonlyArray<{ cards: readonly string[] }>): Array<string[] | null> {
   const hand = view.hand;
-  const seat = view.you?.seat ?? null;
-  const mine = hand?.seats.find((entry) => entry.seat === seat) ?? null;
-  if (hand === null || mine === null || mine.cards === null || mine.folded) return [];
-  const shown = showdownMarks(view)[mine.seat];
-  if (shown !== undefined && shown.tags.length > 0) return shown.tags.map((tag) => tag.text);
-  const playing = mine.cards.filter((card) => card !== mine.thrown);
+  const entry = hand?.seats.find((one) => one.seat === seat) ?? null;
+  if (hand === null || entry === null || entry.cards === null || entry.folded) return [];
+  const playing = entry.cards.filter((card) => card !== entry.thrown);
   if (hand.variant === 'pineapple' && playing.length > 2) return [];
-  const rows = boardRows(hand);
-  return rows.flatMap((row, k) => {
-    // Before the flop there are not five cards to choose from: no name.
-    const best = bestFive(hand.variant, playing, row.cards);
-    if (best === null) return [];
-    return [rows.length > 1 ? `${k + 1} · ${handTag(best.five)}` : handTag(best.five)];
-  });
+  return rows.map((row) => bestFive(hand.variant, playing, row.cards)?.five ?? null);
 }
 
 /**
@@ -1778,47 +1760,6 @@ export function soundsFor(names: readonly SoundName[], mode: SoundMode): Array<{
 }
 
 // ---------------------------------------------------------------------------
-// Hand names on a crowded table
-// ---------------------------------------------------------------------------
-
-export interface Box {
-  left: number;
-  top: number;
-  right: number;
-  bottom: number;
-}
-
-export interface NameBox extends Box {
-  key: string;
-  /** 0 — my own hand, 1 — a board the seat won, 2 — the rest. */
-  rank: number;
-}
-
-/** Covering: more than 3 px into each other both ways — a name on the white edge of a raised card still reads. */
-const covering = (a: Box, b: Box): boolean =>
-  Math.min(a.right, b.right) - Math.max(a.left, b.left) > 3 && Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top) > 3;
-
-const within = (a: Box, b: Box): boolean => a.left >= b.left - 1 && a.right <= b.right + 1 && a.top >= b.top - 1 && a.bottom <= b.bottom + 1;
-
-/**
- * Where nine seats share a phone, two hand names can meet in the middle, lie on someone's cards or leave the table.
- * Names are taken one by one — mine first, then the boards won, then the rest, in screen order — and a name that would
- * cover cards, a plate, the board or a name already kept, or stick out of the table, gives way. Every name that stays
- * is in its own place, next to its seat; mine always stays. Returns the keys of the names that give way.
- */
-export function crowdedNames(names: readonly NameBox[], fixed: readonly Box[], table: Box): Set<string> {
-  const hidden = new Set<string>();
-  const kept: Box[] = [];
-  const order = names.map((name, k) => ({ name, k })).sort((a, b) => a.name.rank - b.name.rank || a.k - b.k);
-  for (const { name } of order) {
-    const free = name.rank === 0 || (within(name, table) && !fixed.some((other) => covering(name, other)) && !kept.some((other) => covering(name, other)));
-    if (free) kept.push(name);
-    else hidden.add(name.key);
-  }
-  return hidden;
-}
-
-// ---------------------------------------------------------------------------
 // Stage D2: the all-in run-out, shown street by street with the shares
 // ---------------------------------------------------------------------------
 
@@ -1880,15 +1821,6 @@ export function runoutPlan(hand: HandView | null): RunoutStep[] | null {
   return steps;
 }
 
-/** The names of a hand on the rows shown: "PAIR (K)", by board when there are two. */
-export function handTagsOn(variant: string, cards: readonly string[], rows: RunoutStep['rows']): string[] {
-  return rows.flatMap((row, k) => {
-    const best = bestFive(variant, cards, row.cards);
-    if (best === null) return [];
-    return [rows.length > 1 ? `${k + 1} · ${handTag(best.five)}` : handTag(best.five)];
-  });
-}
-
 export interface RunoutSeat {
   /** Whole percent of the pot at this step, when the server has sent it. */
   percent: number | null;
@@ -1896,7 +1828,6 @@ export interface RunoutSeat {
   leader: boolean;
   /** On two boards: the same on the first and on the second, shown instead of the one of the pot (stage D9). */
   boards?: Array<{ percent: number; leader: boolean }>;
-  tags: string[];
   /** The stack before the pot was paid. */
   stack: number;
 }
@@ -1927,7 +1858,6 @@ export function runoutSeats(view: TableView, step: number, equity: RunoutShares 
   const out: Record<number, RunoutSeat> = {};
   for (const seat of hand.seats) {
     if (seat.folded || seat.cards === null) continue;
-    const cards = seat.cards.filter((card) => card !== seat.thrown);
     const share = shareOf(shares, seat.seat);
     const boards = byBoard.flatMap((one) => shareOf(one, seat.seat) ?? []);
     const player = view.players.find((p) => p.seat === seat.seat);
@@ -1935,7 +1865,6 @@ export function runoutSeats(view: TableView, step: number, equity: RunoutShares 
       percent: share?.percent ?? null,
       leader: share?.leader ?? false,
       ...(boards.length < 2 ? {} : { boards }),
-      tags: handTagsOn(hand.variant, cards, at.rows),
       stack: (player?.stack ?? seat.stack) - (gains[seat.seat]?.gain ?? 0),
     };
   }
@@ -1994,6 +1923,8 @@ export const PACE = {
   myTurn: 800,
   /** A new hand in another game: its name in brass. */
   gameFlash: 1500,
+  /** The last card of an all-in is looked at this long before the screen says who won (stage D10). */
+  lastCard: 1200,
   /** Somebody sat down or got up: on a phone the seats move to their new places (stage D9). */
   seats: 300,
 } as const;

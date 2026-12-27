@@ -8,7 +8,6 @@ import {
   chips,
   crossedWarning,
   headerTitle,
-  myHandTags,
   nextHandSeconds,
   parsePrefs,
   prefsText,
@@ -20,11 +19,13 @@ import {
   tableSpots,
   turnShare,
 } from '../src/table/state.js';
-import { resultRows } from '../src/table/showdown.js';
+import { handLines, lineText, resultRows } from '../src/table/showdown.js';
 import type { HandView, TableView } from '../src/table/types.js';
 import { PLAYERS, done, hand, player, view } from './fixtures.js';
 
 const seatOf = (h: HandView, seat: number) => h.seats.find((s) => s.seat === seat) as HandView['seats'][number];
+/** My hand's names, as I read them on my cards. */
+const myHandTags = (v: TableView): string[] => handLines(v, v.you?.seat ?? 0, null).map(lineText);
 const withSeat = (h: HandView, seat: number, over: Partial<HandView['seats'][number]>): HandView => ({
   ...h,
   seats: h.seats.map((s) => (s.seat === seat ? { ...s, ...over } : s)),
@@ -99,8 +100,8 @@ describe('the words and numbers of the felt', () => {
 describe('the showdown', () => {
   it('the winner: his gain, his hand, his cards that played raised', () => {
     const marks = showdownMarks(view({ hand: done() }));
-    expect(marks[4]).toEqual({ gain: 402, tags: [{ text: 'FULL HOUSE (7, K)', board: null, won: true }], lit: ['7d', '7h'] });
-    expect(marks[1]).toEqual({ gain: 0, tags: [{ text: 'PAIR (K)', board: null, won: false }], lit: [] });
+    expect(marks[4]).toEqual({ gain: 402, lit: ['7d', '7h'] });
+    expect(marks[1]).toEqual({ gain: 0, lit: [] });
     expect(marks[6]).toBeUndefined();
     expect(showdownMarks(view())).toEqual({});
   });
@@ -146,11 +147,8 @@ describe('the showdown', () => {
       },
     });
     const marks = showdownMarks(view({ hand: two }));
-    expect(marks[4]?.tags).toEqual([
-      { text: '1 · FULL HOUSE (7, K)', board: 0, won: true },
-      { text: '2 · HIGH CARD (Q)', board: 1, won: false },
-    ]);
-    expect(marks[1]?.tags.map((t) => t.won)).toEqual([false, true]);
+    expect(handLines(view({ hand: two }), 4, null).map((line) => [lineText(line), line.state])).toEqual([['1 · FULL HOUSE (7, K)', 'won'], ['2 · HIGH CARD (Q)', 'lost']]);
+    expect(handLines(view({ hand: two }), 1, null).map((line) => line.state)).toEqual(['lost', 'won']);
     expect(marks[1]?.lit).toEqual(['As', 'Kc']);
     expect(resultRows(view({ hand: two }))).toEqual([
       { board: '1', nick: 'Боб', words: 'Full House (7, K)', amount: 201 },

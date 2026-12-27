@@ -1,6 +1,7 @@
 /** Stage D4: a hand from the log as a chain of tables (replaySteps). */
 import { describe, expect, it } from 'vitest';
 import { PACE, REPLAY_READ, compactSeats, replayHands, replayHoldMs, replaySteps, seatModels, showdownMarks, type LogHandView } from '../src/table/state.js';
+import { handLines } from '../src/table/showdown.js';
 import type { LogEntryView } from '../src/table/types.js';
 import { view } from './fixtures.js';
 
@@ -156,7 +157,7 @@ describe('the replayer: a hand from the log, step by step', () => {
     expect(end?.hand?.result?.hands.map((one) => one.seat)).toEqual([1, 4]);
     const marks = showdownMarks(end as never);
     expect(marks[4]?.gain).toBe(100);
-    expect(marks[4]?.tags[0]?.won).toBe(true);
+    expect(handLines(end as never, 4, null)[0]?.state).toBe('won');
   });
 
   it('two boards turn over together; a second run is its own step', () => {

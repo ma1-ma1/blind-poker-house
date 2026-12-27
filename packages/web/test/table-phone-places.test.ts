@@ -4,8 +4,7 @@
  */
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { betSize, handTagsOn, ribbonClass, showdownMarks, tableSpots } from '../src/table/state.js';
-import { done, view } from './fixtures.js';
+import { betSize, tableSpots } from '../src/table/state.js';
 
 const css = readFileSync(new URL('../src/table/table.css', import.meta.url), 'utf8');
 
@@ -24,29 +23,6 @@ describe('the seats of a phone on its side', () => {
         }
       }
     }
-  });
-});
-
-describe('the ribbon with the name of a hand', () => {
-  const won = { text: '1 · PAIR (K)', board: 0, won: true };
-
-  it('a board won is in its colour, the rest dark: also the one board of an ordinary hand', () => {
-    expect(ribbonClass(won, won.text)).toBe('tag-b0');
-    expect(ribbonClass({ ...won, board: 1 }, won.text)).toBe('tag-b1');
-    expect(ribbonClass({ ...won, won: false }, won.text)).toBe('');
-    expect(ribbonClass({ ...won, board: null }, 'PAIR (K)')).toBe('');
-    expect(ribbonClass(undefined, 'PAIR (K)')).toBe('');
-    // As the marks of a finished hand give it.
-    const marks = showdownMarks(view({ hand: done() }));
-    expect(marks[4]?.tags.map((tag) => ribbonClass(tag, tag.text))).toEqual(['']);
-  });
-
-  it('only the longest names are set smaller: they are as wide as the plate', () => {
-    for (const text of ['1 · THREE OF A KIND (10)', '2 · STRAIGHT FLUSH (10)']) expect(ribbonClass(undefined, text)).toBe('tag-long');
-    expect(ribbonClass({ ...won, won: true }, '1 · THREE OF A KIND (10)')).toBe('tag-b0 tag-long');
-    for (const text of ['1 · FULL HOUSE (10, K)', '2 · FOUR OF A KIND (9)', 'THREE OF A KIND (10)', '1 · PAIR (K)']) expect(ribbonClass(undefined, text)).toBe('');
-    // Names are made of these words: none is longer.
-    expect(handTagsOn('omaha-5-double', ['Th', 'Tc', '2c', '3d', '4h'], [{ label: '1', cards: ['Ts', '7d', '9c'] }, { label: '2', cards: ['Kd', 'Kh', 'Qs'] }])).toEqual(['1 · THREE OF A KIND (10)', '2 · TWO PAIR (K)']);
   });
 });
 

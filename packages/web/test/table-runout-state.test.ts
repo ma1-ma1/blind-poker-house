@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { handTagsOn, runoutPlan, runoutSeats, runoutStatus } from '../src/table/state.js';
+import { runoutPlan, runoutSeats, runoutStatus } from '../src/table/state.js';
 import type { HandView } from '../src/table/types.js';
 import { PLAYERS, done, hand, view as base } from './fixtures.js';
 
@@ -59,24 +59,11 @@ describe('the steps of an all-in run-out', () => {
 describe('the players during the show', () => {
   const equity = { handNo: 3, steps: [{ 1: 18, 4: 82 }, { 1: 9, 4: 91 }, { 1: 0, 4: 100 }, { 1: 0, 4: 100 }] };
 
-  it('the share of each player still in at the step, the leader marked, the hand on the board so far, the stack before the pot', () => {
+  it('the share of each player still in at the step, the leader marked, the stack before the pot', () => {
     const seats = runoutSeats(view({ hand: done() }), 1, equity);
     expect(Object.keys(seats).sort()).toEqual(['1', '4']); // Кэт folded
-    // The flop K K 7 gives Боб his full house at once; Аня has the pair of kings.
-    expect(seats[4]).toEqual({ percent: 91, leader: true, tags: ['FULL HOUSE (7, K)'], stack: 0 });
-    expect(seats[1]).toEqual({ percent: 9, leader: false, tags: ['PAIR (K)'], stack: 0 });
-    // Before the flop: no hand names yet.
-    expect(runoutSeats(view({ hand: done() }), 0, equity)[4]?.tags).toEqual([]);
-  });
-
-  it('my own thrown pineapple card plays no part in my hand\'s name', () => {
-    const pine = done({
-      variant: 'pineapple',
-      seats: done().seats.map((seat) => (seat.seat === 1 ? { ...seat, cards: ['As', 'Td', '7s'], thrown: '7s' } : seat)),
-      history: [...done().history, entry('flop', 1, 'discard'), entry('flop', 4, 'discard')],
-    });
-    // With the thrown seven Аня would have two pair, kings and sevens, on K K 7.
-    expect(runoutSeats(view({ hand: pine }), 0, equity)[1]?.tags).toEqual(['PAIR (K)']);
+    expect(seats[4]).toEqual({ percent: 91, leader: true, stack: 0 });
+    expect(seats[1]).toEqual({ percent: 9, leader: false, stack: 0 });
   });
 
   it('no shares yet, or the shares of another hand: no percent', () => {
@@ -92,17 +79,6 @@ describe('the players during the show', () => {
     expect(seats[1]?.leader && seats[4]?.leader).toBe(true);
     const zero = runoutSeats(view({ hand: done() }), 0, { handNo: 3, steps: [{ 1: 0, 4: 0 }] });
     expect(zero[1]?.leader).toBe(false);
-  });
-
-  it('hand names on the rows shown, by board when there are two', () => {
-    expect(handTagsOn('texas', ['As', 'Td'], [{ label: null, cards: ['Ad', '7c', '2h'] }])).toEqual(['PAIR (A)']);
-    expect(handTagsOn('texas', ['As', 'Td'], [{ label: null, cards: [] }])).toEqual([]);
-    expect(
-      handTagsOn('omaha-4-double', ['As', 'Ad', 'Kh', '3c'], [
-        { label: '1', cards: ['Ac', '7c', '2h'] },
-        { label: '2', cards: ['Ts', '9s', '8s'] },
-      ]),
-    ).toEqual(['1 · THREE OF A KIND (A)', '2 · PAIR (A)']);
   });
 });
 

@@ -2,7 +2,24 @@ import { createContext, useContext, useEffect, useLayoutEffect, useMemo, useRef,
 import { ApiError, joinTable, tableInfo, type TableInfo } from './api';
 import { atStyle, Card, CardBack, handStyle, ribbonStyle, SuitShapes } from './Card';
 import { DoorFelt } from '../home/DoorFelt';
-import { boardShows, boardStep, plaqueWords, resultRows, stepMarks, stepWord, type BoardShow, type StepMark } from './showdown';
+import {
+  boardShows,
+  boardStep,
+  gainBeside,
+  handLines,
+  lineClass,
+  lineEm,
+  lineText,
+  plaqueWords,
+  resultRows,
+  runoutLines,
+  runoutMs,
+  stepMarks,
+  stepWord,
+  type BoardShow,
+  type HandLine,
+  type StepMark,
+} from './showdown';
 import { GamesField } from '../home/GamesField';
 import '../home/door.css';
 import { TableConnection, type ClientState } from './connection';
@@ -43,7 +60,6 @@ import {
   logPageAfterUpdate,
   logPages,
   logText,
-  myHandTags,
   nextHandPlayers,
   nextHandSeconds,
   checkOutcome,
@@ -56,7 +72,6 @@ import {
   prefsKey,
   rebuyPanel,
   rebuyRequests,
-  ribbonClass,
   RUNOUT_STEP_MS,
   runoutPlan,
   runoutSeats,
@@ -109,8 +124,6 @@ import {
   type SettingsTexts,
   type Spot,
   type ZoneKind,
-  crowdedNames,
-  type Box,
   raiseLabel,
   inBigBlinds,
   prefsText,
@@ -387,12 +400,14 @@ function TableScreen({ tableId, session, onSignedOut }: { tableId: string; sessi
   const sinceRabbit = rabbitSeen.current !== null && rabbitSeen.current.handNo === view?.hand?.handNo && view?.hand?.rabbit != null ? now - rabbitSeen.current.at : null;
   const plan = view === null ? null : runoutPlan(view.hand);
   const stepMs = view?.config.runoutStepMs ?? RUNOUT_STEP_MS;
-  const showStep = plan !== null ? Math.floor(sinceEnd / Math.max(1, stepMs)) : -1;
-  const showing = plan !== null && stepMs > 0 && showStep >= 0 && showStep < plan.length;
+  // The table waits a whole step after the last card; the screen begins to say who won a look later (stage D10).
   const showMs = plan === null ? 0 : plan.length * stepMs;
+  const lookMs = plan === null || stepMs <= 0 ? 0 : runoutMs(plan.length, stepMs);
+  const showStep = plan !== null ? Math.min(plan.length - 1, Math.floor(sinceEnd / Math.max(1, stepMs))) : -1;
+  const showing = plan !== null && sinceEnd < lookMs;
   const zone: ZoneKind = view === null ? 'wait' : showing ? 'runout' : bottomZone(view);
   // Who won, a board at a time, over the pause after the hand and after the show of an all-in (stage D10).
-  const boardAt = view === null || showing ? null : boardStep(view, sinceEnd - showMs, late);
+  const boardAt = view === null || showing ? null : boardStep(view, sinceEnd - lookMs, Math.max(0, late - (showMs - lookMs)));
   const chatOpen = sheet === 'chat';
   const newest = view?.chat.at(-1)?.seq ?? 0;
 
@@ -486,7 +501,7 @@ function TableScreen({ tableId, session, onSignedOut }: { tableId: string; sessi
 
   // The show of a run-out: a card sound each street, the pot at its end.
   const lastStep = useRef(-1);
-  const shownStep = plan === null ? -1 : Math.min(showStep, plan.length);
+  const shownStep = plan === null ? -1 : showing ? showStep : plan.length;
   useEffect(() => {
     if (shownStep > lastStep.current && lastStep.current >= 0 && plan !== null) {
       const name = shownStep >= plan.length ? 'win' : 'street';
@@ -566,7 +581,7 @@ function TableScreen({ tableId, session, onSignedOut }: { tableId: string; sessi
   const elapsed = state === null ? 0 : now - state.receivedAt;
   const unread = view === null || chatOpen || laptop ? 0 : chatUnread(view, seen);
   const mark = view?.hand != null && state !== null ? (state.marks[view.hand.handNo] ?? null) : null;
-  const runout = showing && plan !== null && view !== null && state !== null ? { step: plan[showStep] as RunoutStep, seats: runoutSeats(view, showStep, state.equity) } : null;
+  const runout = showing && plan !== null && view !== null && state !== null ? { step: plan[showStep] as RunoutStep, seats: runoutSeats(view, showStep, state.equity), lines: runoutLines(view, showStep, state.equity) } : null;
   const toggle = (next: Sheet) => setSheet((open) => (open === next ? 'none' : next));
 
   return (
@@ -621,7 +636,7 @@ function TableScreen({ tableId, session, onSignedOut }: { tableId: string; sessi
             step={boardAt}
             sinceRabbit={sinceRabbit}
             runoutStep={showStep}
-            runout={runout?.seats ?? null}
+            lines={runout?.lines ?? null}
             send={send}
             raising={raising}
             onRaise={setRaising}
@@ -1024,7 +1039,7 @@ function Felt({
   picking: boolean;
   picked: string | null;
   onPick: (card: string) => void;
-  runout: { step: RunoutStep; seats: Record<number, RunoutSeat> } | null;
+  runout: { step: RunoutStep; seats: Record<number, RunoutSeat>; lines: Record<number, HandLine[]> } | null;
   /** The end of the hand a board at a time: which one now (stage D10). The replayer shows the whole picture. */
   step?: number | null;
   pace: PaceKind;
@@ -1083,17 +1098,6 @@ function Felt({
       if (from === undefined || (from[0] === x && from[1] === y)) continue;
       seat.animate([{ transform: `translate(${from[0] - x}px, ${from[1] - y}px)` }, { transform: 'none' }], { duration: PACE.seats, easing: 'ease' });
     }
-  });
-  // Hand names on a crowded table give way, measured after every render and on every resize. On a phone each is a ribbon
-  // on its own cards (stage D9): it covers nobody else's and has no need to.
-  useLayoutEffect(() => {
-    const table = ref.current;
-    if (table === null) return;
-    const fit = () => (layout === 'laptop' ? fitNames(table) : showNames(table));
-    fit();
-    const observer = new ResizeObserver(fit);
-    observer.observe(table);
-    return () => observer.disconnect();
   });
   return (
     <section
@@ -1174,6 +1178,7 @@ function Felt({
           mark={runout !== null ? undefined : marks[seat.seat]}
           show={show}
           runout={runout?.seats[seat.seat]}
+          lines={runout !== null ? (runout.lines[seat.seat] ?? []) : handLines(view, seat.seat, step)}
           share={seat.toAct ? share : null}
           urgent={seat.me && seat.toAct && urgent}
           reaction={reactions.find((reaction) => reaction.seat === seat.seat)?.emoji}
@@ -1194,37 +1199,6 @@ function Felt({
   );
 }
 
-/** What hand names must not cover; my cards after my Fold do not count, the names of the hands still in matter more. */
-const NAME_OBSTACLES =
-  '.plate, .free, .board .card, .board .slot, .pot:not(.pot-none), .plaque, .mine:not(.mine-folded) .card, .shown .card, .backs .back, .bet, .say, .gain, .dealer, .eq';
-
-/** Every name on the table in sight, whatever gave way before (a window made smaller). */
-function showNames(table: HTMLElement): HTMLElement[] {
-  const tags = [...table.querySelectorAll<HTMLElement>('.tags .tag')];
-  for (const tag of tags) tag.style.visibility = '';
-  return tags;
-}
-
-function fitNames(table: HTMLElement) {
-  const tags = showNames(table);
-  const box = (element: Element): Box => {
-    const rect = element.getBoundingClientRect();
-    return { left: rect.left, top: rect.top, right: rect.right, bottom: rect.bottom };
-  };
-  const shown = (element: Element) => {
-    const rect = element.getBoundingClientRect();
-    return rect.width > 0 && rect.height > 0;
-  };
-  const fixed = [...table.querySelectorAll(NAME_OBSTACLES)].filter(shown).map(box);
-  const names = tags.filter(shown).map((tag, k) => ({ tag, name: { key: String(k), rank: Number(tag.dataset.rank ?? 2), ...box(tag) } }));
-  const hidden = crowdedNames(
-    names.map((entry) => entry.name),
-    fixed,
-    box(table),
-  );
-  for (const { tag, name } of names) if (hidden.has(name.key)) tag.style.visibility = 'hidden';
-}
-
 function Seat({
   view,
   model,
@@ -1237,6 +1211,7 @@ function Seat({
   share,
   urgent,
   runout,
+  lines,
   reaction,
   canSit,
   onSit,
@@ -1260,6 +1235,8 @@ function Seat({
   share: number | null;
   urgent: boolean;
   runout: RunoutSeat | undefined;
+  /** The names of its hand, a line for each board (stage D10). */
+  lines: HandLine[];
   reaction: string | undefined;
   canSit: boolean;
   onSit: (seat: number) => void;
@@ -1304,11 +1281,11 @@ function Seat({
   }
   const hand = view.hand;
   const complete = hand?.phase === 'complete';
-  const { gained, won, coming, tags: named, info: tagInfo, lift } = seatEnd(view, model, mark, show);
+  const { gained, coming, lift } = seatEnd(view, model, mark, show);
+  const won = gained > 0;
   const off = model.folded || model.away || (!model.inHand && hand !== null && !complete);
   const plateClass = ['plate', off && 'plate-off', share !== null && 'plate-turn', won && 'plate-win', !model.connected && 'plate-gone'].filter(Boolean).join(' ');
   const mine = model.me && model.cards !== null;
-  const tags = runout !== undefined ? runout.tags : named;
   const say = model.bet === 0 && action !== undefined && action !== 'Fold' && !complete ? action : null;
   const pills = platePills(view, model.seat);
   const bet = action === 'Straddle' ? `Straddle ${sum.text(model.bet)}` : sum.text(model.bet);
@@ -1337,7 +1314,7 @@ function Seat({
           {sum.text(hand.bombPot)}
         </span>
       )}
-      <div className={plateClass} style={gained > 0 && complete ? ({ '--gain': gain.length } as CSSProperties) : undefined}>
+      <div className={plateClass} style={won && complete ? ({ '--gain': gain.length } as CSSProperties) : undefined}>
         <b>
           {plateLine(model)}
           {model.host && <span className="plate-host" title="Хост"> ★</span>}
@@ -1366,32 +1343,7 @@ function Seat({
           </span>
         </span>
       )}
-      {tags.length > 0 && (
-        <div className="tags" style={ribbonStyle(model.cards?.length ?? 2, model.me)}>
-          {tags.map((text, k) => {
-            const info = tagInfo[k];
-            return (
-              <span key={text} className={`tag ${ribbonClass(info, text)} ${show !== null && info?.won === true && info.board === null ? 'tag-gold' : ''}`} data-rank={model.me ? 0 : info?.won === true ? 1 : 2}>
-                {text}
-              </span>
-            );
-          })}
-        </div>
-      )}
-      {runout?.percent != null && (
-        <span className="eqs">
-          {runout.boards === undefined ? (
-            <span className={`eq ${runout.leader ? 'eq-lead' : ''}`}>{runout.percent}%</span>
-          ) : (
-            // A percent for each board, in the colours of their marks (stage D9).
-            runout.boards.map((board, b) => (
-              <span key={b} className={`eq eq-b${b} ${board.leader ? 'eq-lead' : ''} ${board.percent === 100 ? 'eq-full' : ''}`} aria-label={`Борд ${b + 1}: ${board.percent}%`}>
-                {board.percent}%
-              </span>
-            ))
-          )}
-        </span>
-      )}
+      <Ribbon lines={lines} style={ribbonStyle(model.cards?.length ?? 2, model.me)} />
       {model.bet > 0 && (
         // The straddle's 2 BB say what they are until he acts (stage D5).
         <span className={`bet ${action === 'Straddle' ? 'bet-straddle' : ''} ${betSize(bet)}`} title={sum.title(model.bet)}>
@@ -1399,7 +1351,7 @@ function Seat({
         </span>
       )}
       {say !== null && <span className="say">{say}</span>}
-      {gained > 0 && complete && <span className="gain" title={sum.title(gained)}>{gain}</span>}
+      {won && complete && <span className={`gain ${gainBeside(sum.text(stack), gain) ? 'gain-low' : ''}`} title={sum.title(gained)}>{gain}</span>}
       {model.button && (
         <span className="dealer" aria-label="Баттон">
           D
@@ -1416,37 +1368,48 @@ function Seat({
 
 /**
  * What a seat shows at the end of a hand: the whole picture, or one board of it (stage D10). At a step the winner's cards
- * of that board stand out and every other open card is dim; the names of the hands are those on that board alone.
+ * of that board stand out and every other open card is dim.
  */
 function seatEnd(view: TableView, model: SeatModel, mark: SeatShowdown | StepMark | undefined, show: BoardShow | null) {
   const complete = view.hand?.phase === 'complete';
-  const step = show === null || mark === undefined || !('taking' in mark) ? null : mark;
   const gained = mark?.gain ?? 0;
-  const won = step === null ? gained > 0 : step.taking;
   const lit = mark?.lit ?? [];
-  const all = model.me ? myHandTags(view) : (mark?.tags.map((tag) => tag.text) ?? []);
   const lift = (card: string): string => {
     if (!complete || model.folded) return '';
     if (show !== null) return show.fold ? '' : lit.includes(card) ? 'card-up card-won' : 'card-dim';
-    return !won ? '' : lit.includes(card) ? 'card-up' : 'card-dim';
+    return gained === 0 ? '' : lit.includes(card) ? 'card-up' : 'card-dim';
   };
-  return {
-    gained,
-    won,
-    coming: step?.coming ?? 0,
-    // My own list has every board, whether the table saw my cards or not.
-    tags: all,
-    info: mark?.tags ?? [],
-    lift,
-  };
+  return { gained, coming: mark !== undefined && 'coming' in mark ? mark.coming : 0, lift };
+}
+
+/** The names of a hand on the lower edge of its cards, a line for each board; in the show of an all-in with the percents. */
+function Ribbon({ lines, style, className = '' }: { lines: HandLine[]; style: CSSProperties; className?: string }) {
+  if (lines.length === 0) return null;
+  return (
+    <div className={`tags ${className}`} style={style}>
+      {lines.map((line, k) => (
+        <span key={k} className={`tag ${lineClass(line)}`} style={{ '--em': lineEm(line) } as CSSProperties} aria-label={lineText(line)}>
+          {line.percent !== null ? (
+            <>
+              <span className={`pct ${line.board === null ? '' : `pct-b${line.board}`} ${line.leader ? 'pct-lead' : ''} ${line.words === null ? 'pct-only' : ''}`}>{line.percent}%</span>
+              {line.words}
+            </>
+          ) : (
+            lineText(line)
+          )}
+        </span>
+      ))}
+    </div>
+  );
 }
 
 /** Who won the board shown now, with what and how much: over the boards, in the place of the pot (stage D10). */
 function Plaque({ show, sum }: { show: BoardShow; sum: (value: number) => string }) {
   const words = plaqueWords(show, sum);
+  const length = [words.label, words.who, words.words, words.sum].reduce((all, part) => all + (part === null ? 0 : part.length + 3), 0);
   return (
     <div className="plaque-slot" role="status">
-      <div className={`plaque ${words.sum === null ? 'plaque-sums' : ''}`}>
+      <div className={`plaque ${words.sum === null ? 'plaque-sums' : ''}`} style={{ '--len': length } as CSSProperties}>
         <span className="plaque-who">
           {words.label !== null && `${words.label} · `}
           {words.who}
@@ -1523,7 +1486,7 @@ function SideCards({
   picked,
   onPick,
   cards,
-  runout,
+  lines,
   step,
 }: {
   view: TableView;
@@ -1533,24 +1496,15 @@ function SideCards({
   cards: boolean;
   /** The board whose winner is shown now (stage D10). */
   step: number | null;
-  /** During the show of an all-in run-out: my hand as it stands at this step, not as it ends. */
-  runout: Record<number, RunoutSeat> | null;
+  /** During the show of an all-in run-out: the names of the hands as they stand at this step, not as they end. */
+  lines: Record<number, HandLine[]> | null;
 }) {
   const me = seatModels(view).find((seat) => seat.me && seat.cards !== null);
   if (me === undefined) return <div className="side-mine side-empty" />;
-  const show = runout !== null || step === null ? null : (boardShows(view)[step] ?? null);
-  const mark = runout !== null ? undefined : (step === null ? showdownMarks(view) : stepMarks(view, step))[me.seat];
-  const { tags: named, info, lift } = seatEnd(view, me, mark, show);
-  const tags = runout !== null ? (runout[me.seat]?.tags ?? []) : named;
-  const names = tags.length > 0 && (
-    <div className="tags side-tags" style={ribbonStyle(me.cards?.length ?? 2, true)}>
-      {tags.map((text, k) => (
-        <span key={text} className={`tag ${ribbonClass(info[k], text)} ${show !== null && info[k]?.won === true && info[k]?.board === null ? 'tag-gold' : ''}`}>
-          {text}
-        </span>
-      ))}
-    </div>
-  );
+  const show = lines !== null || step === null ? null : (boardShows(view)[step] ?? null);
+  const mark = lines !== null ? undefined : (step === null ? showdownMarks(view) : stepMarks(view, step))[me.seat];
+  const { lift } = seatEnd(view, me, mark, show);
+  const names = <Ribbon lines={lines !== null ? (lines[me.seat] ?? []) : handLines(view, me.seat, step)} style={ribbonStyle(me.cards?.length ?? 2, true)} className="side-tags" />;
   return (
     <div className="side-mine">
       {cards ? (
@@ -1586,7 +1540,7 @@ function Zone({
   onClosed,
   awayBy,
   runoutStep,
-  runout,
+  lines,
   step,
 }: {
   view: TableView;
@@ -1595,7 +1549,7 @@ function Zone({
   sinceEnd: number;
   sinceRabbit: number | null;
   runoutStep: number;
-  runout: Record<number, RunoutSeat> | null;
+  lines: Record<number, HandLine[]> | null;
   step: number | null;
   send: Send;
   awayBy: 'turns' | 'key' | null;
@@ -1611,7 +1565,7 @@ function Zone({
   const you = view.you;
   const preview = chatPreview(view);
   // The panel for showing cards holds my cards itself: on the side the column keeps only the hand's name.
-  const sideCards = <SideCards view={view} picking={zone === 'discard'} picked={picked} onPick={onPick} cards={zone !== 'show'} runout={runout} step={step} />;
+  const sideCards = <SideCards view={view} picking={zone === 'discard'} picked={picked} onPick={onPick} cards={zone !== 'show'} lines={lines} step={step} />;
   const bottom = (
     <div className="zone-foot">
       <button className="rb chat-line" type="button" aria-label={unread > 0 ? `Чат: новых сообщений ${unread}` : 'Чат'} onClick={onChat}>

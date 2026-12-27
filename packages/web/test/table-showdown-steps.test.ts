@@ -4,7 +4,7 @@
 import { describe, expect, it } from 'vitest';
 import { CONFIG, Harness } from '../../engine/test/table-harness.js';
 import { VARIANTS, type VariantId } from '../../engine/src/index.js';
-import { boardShows, boardStep, plaqueWords, resultRows, stepMarks, stepWord } from '../src/table/showdown.js';
+import { boardShows, boardStep, plaqueWords, resultRows, runoutMs, stepMarks, stepWord } from '../src/table/showdown.js';
 import { boardRows, chips, handPauseMs, showdownMarks } from '../src/table/state.js';
 import type { HandView, TableView } from '../src/table/types.js';
 import { done, hand, view } from './fixtures.js';
@@ -48,8 +48,8 @@ describe('the steps of a showdown', () => {
     expect(show(h).map((one) => one.lit)).toEqual([['Kd', 'Kh', '7c'], ['Qs', 'Js', 'Tc']]);
     const v = view({ hand: h });
     const first = stepMarks(v, 0);
-    expect(first[4]).toEqual({ gain: 201, coming: 0, taking: true, lit: ['7d', '7h'], tags: [{ text: '1 · FULL HOUSE (7, K)', board: 0, won: true }, { text: '2 · HIGH CARD (Q)', board: 1, won: false }] });
-    expect(first[1]).toEqual({ gain: 0, coming: 200, taking: false, lit: [], tags: [{ text: '1 · THREE OF A KIND (K)', board: 0, won: false }, { text: '2 · STRAIGHT (A)', board: 1, won: true }] });
+    expect(first[4]).toEqual({ gain: 201, coming: 0, taking: true, lit: ['7d', '7h'] });
+    expect(first[1]).toEqual({ gain: 0, coming: 200, taking: false, lit: [] });
     const second = stepMarks(v, 1);
     // What he won on the first stays; his cards and frame are no longer lit.
     expect(second[4]).toEqual({ ...first[4], taking: false, lit: [] });
@@ -123,7 +123,7 @@ describe('the steps of a showdown', () => {
     expect(says(h)).toEqual(['1 · Аня +200, Боб +150', '2 · Боб · High Card (Q) · +150']);
     expect(show(h)[0]?.lit).toEqual(['Kd', 'Kh', '7c']);
     expect(show(h)[0]?.takers.map((taker) => taker.five.length)).toEqual([0, 5]);
-    expect(stepMarks(view({ hand: h }), 0)[1]).toMatchObject({ gain: 200, taking: true, lit: [], tags: [{ won: false }, { won: false }] });
+    expect(stepMarks(view({ hand: h }), 0)[1]).toMatchObject({ gain: 200, taking: true, lit: [] });
   });
 
   it('run it twice: a step for each run; the first ends on the first board', () => {
@@ -165,6 +165,12 @@ describe('which step it is', () => {
     expect(handPauseMs(at(both))).toBe(10_000);
     expect([-1, 0, 4999, 5000, 9999, 10_000].map((ms) => boardStep(at(both), ms))).toEqual([null, 0, 0, 1, 1, null]);
     expect([0, 7999, 8000].map((ms) => boardStep(at(done()), ms))).toEqual([0, 0, null]);
+  });
+
+  it('an all-in: every street its time, the last card a look; the winners have the rest of its time too', () => {
+    expect(runoutMs(4, 4000)).toBe(13_200);
+    expect(runoutMs(1, 4000)).toBe(1200);
+    expect(runoutMs(3, 500)).toBe(1500);
   });
 
   it('a screen behind the table has less of the pause, and divides what is left', () => {
