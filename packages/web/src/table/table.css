@@ -4662,3 +4662,213 @@ html.table-page body {
     width: calc(var(--w) * var(--hand-w));
   }
 }
+
+/* ---------------------------------------------------------------------------
+   Stage D10: who won, a board at a time. The colour of the step is the board's own; gold where there is one.
+   --------------------------------------------------------------------------- */
+
+.won {
+  --win: var(--brass);
+}
+
+.won-0 {
+  --win: var(--board1);
+}
+
+.won-1 {
+  --win: var(--board2);
+}
+
+/* The plaque in the place of the pot: the board, who, with what, how much. Its slot is as high as the pot, so the boards
+   stay where they are. A long nick gives way, the sum never. */
+.plaque-slot {
+  position: relative;
+  align-self: stretch;
+  height: 28px;
+}
+
+.rows-2 .plaque-slot {
+  height: 24px;
+}
+
+.plaque {
+  position: absolute;
+  bottom: 0;
+  left: 50%;
+  display: flex;
+  justify-content: center;
+  box-sizing: border-box;
+  width: max-content;
+  max-width: calc(100% - 16px);
+  padding: 0 12px;
+  border-radius: 14px;
+  background: var(--win);
+  color: #111317;
+  font-size: 15px;
+  line-height: 28px;
+  font-weight: 800;
+  white-space: nowrap;
+  transform: translateX(-50%);
+  animation: plaque-in 0.25s ease-out;
+}
+
+.rows-2 .plaque {
+  font-size: 13px;
+  line-height: 22px;
+}
+
+.plaque > span {
+  flex: none;
+}
+
+.plaque > span + span::before {
+  content: '\00a0· ';
+}
+
+.plaque > .plaque-who {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+@keyframes plaque-in {
+  from {
+    opacity: 0;
+  }
+}
+
+/* The other board waits, or has had its turn. */
+.board {
+  transition: opacity 0.3s;
+}
+
+.board-off {
+  opacity: 0.3;
+}
+
+/* Two boards lie close: a card goes up 3 px, and its frame stays clear of the plaque and of the board above. */
+.rows-2 .board .card-up {
+  transform: translateY(-3px);
+}
+
+/* The cards of the winning five: a frame in the colour of the step, on the board and in the hand. */
+.card-won {
+  box-shadow: 0 0 0 3px var(--win);
+}
+
+.shown .card-won,
+.mine .card-won {
+  box-shadow: 0 0 0 2px var(--win);
+}
+
+.won .plate-win {
+  outline-color: var(--win);
+}
+
+.tag-gold {
+  background: var(--brass);
+  color: #111317;
+}
+
+/* More than two who won: the lines of the result stand closer, and the box scrolls before it hides one. */
+.results-many {
+  justify-content: flex-start;
+  overflow-y: auto;
+}
+
+.results-many .result {
+  min-height: 24px;
+  font-size: 13px;
+}
+
+/* A phone upright: on two boards the plaque goes under the plates of the upper side seats, the boards 5 px with it. */
+@media (max-width: 899px) and (orientation: portrait) {
+  .rows-2 .center {
+    transition: translate 0.3s;
+  }
+
+  .won.rows-2 .center {
+    translate: 0 5px;
+  }
+}
+
+@media (max-height: 740px) and (orientation: portrait) {
+  .rows-2 .plaque {
+    font-size: 12px;
+    line-height: 20px;
+  }
+
+  /* From seven players on, the hands of the upper side seats hang beside it: narrow and high, between their plates. */
+  .won:is([data-seats='7'], [data-seats='8'], [data-seats='9']) .plaque {
+    flex-direction: column;
+    align-items: center;
+    max-width: calc(100vw - 258px);
+    padding: 3px 8px;
+    border-radius: 10px;
+    font-size: 11px;
+    line-height: 13px;
+    text-align: center;
+  }
+
+  .won:is([data-seats='7'], [data-seats='8'], [data-seats='9']) .plaque > span {
+    max-width: 100%;
+  }
+
+  .won:is([data-seats='7'], [data-seats='8'], [data-seats='9']) .plaque > span + span::before {
+    content: none;
+  }
+
+  .won.rows-2:is([data-seats='7'], [data-seats='8'], [data-seats='9']) .center {
+    translate: none;
+  }
+
+  /* Several who took different sums: every one on his line. */
+  .won:is([data-seats='7'], [data-seats='8'], [data-seats='9']) .plaque-sums > .plaque-who {
+    white-space: normal;
+  }
+}
+
+/* 360 px: between the plates there is room for the nick and the sum; the name of the hand is on its cards. */
+@media (max-height: 740px) and (max-width: 380px) and (orientation: portrait) {
+  .won:is([data-seats='7'], [data-seats='8'], [data-seats='9']) .plaque-words {
+    display: none;
+  }
+}
+
+@media (max-height: 512px) and (orientation: landscape) {
+  .table {
+    /* Five cards and a frame round them between the plates at the sides. */
+    --wb2: clamp(28px, min(12.3cqh, 8.2cqw), 41px);
+  }
+
+  .plaque-slot,
+  .rows-2 .plaque-slot {
+    height: 24px;
+  }
+
+  .plaque,
+  .rows-2 .plaque {
+    bottom: 2px;
+    font-size: 12px;
+    line-height: 20px;
+  }
+
+  .won:is([data-seats='8'], [data-seats='9']) .plaque {
+    flex-wrap: wrap;
+    max-width: 212px;
+    padding: 2px 10px;
+    border-radius: 10px;
+    font-size: 11px;
+    line-height: 13px;
+  }
+
+  .won:is([data-seats='8'], [data-seats='9']) .plaque > .plaque-who {
+    flex: 1 0 100%;
+    text-align: center;
+  }
+
+  .won:is([data-seats='8'], [data-seats='9']) .plaque-who + span::before {
+    content: none;
+  }
+}

@@ -17,6 +17,11 @@ export interface ClientState {
   view: TableView | null;
   /** performance.now() when the view came, for the turn clock. */
   receivedAt: number;
+  /**
+   * When the hand on the table ended, in performance.now() (stage D10): who opens the table or reloads the page in the
+   * middle of the pause sees the step of it that goes on. `found`: the screen did not see the end, the log told it.
+   */
+  ended: { handNo: number; at: number; found: boolean } | null;
   /** D10: per hand number, whether my key went into its deck. */
   marks: Record<number, KeyMark>;
   /** Per hand number, what on the screen was not as announced, or not as in the file (stage D8). */
@@ -50,7 +55,7 @@ function save(key: string, value: object): void {
 }
 
 export class TableConnection {
-  state: ClientState = { link: 'connecting', view: null, receivedAt: 0, marks: {}, wrong: {}, error: null, notices: [], log: null, reactions: [], equity: null };
+  state: ClientState = { link: 'connecting', view: null, receivedAt: 0, ended: null, marks: {}, wrong: {}, error: null, notices: [], log: null, reactions: [], equity: null };
   private socket: WebSocket | null = null;
   private keys: KeyRing;
   private shown: ShownHands;
@@ -59,6 +64,8 @@ export class TableConnection {
   private retry = 0;
   private retryTimer: number | undefined;
   private stopped = false;
+  /** The hand on the table was over before this screen saw it: the log is asked when. */
+  private missed = false;
   /** Hands the published file does not bear out, with the line for each. */
   private failed = new Map<number, string>();
 
@@ -156,7 +163,7 @@ export class TableConnection {
     }
     if (message.type === 'error') return this.update({ error: { code: message.code, message: message.message } });
     if (message.type === 'notice') return this.update({ notices: [...this.state.notices, message.text].slice(-3) });
-    if (message.type === 'log') return this.update({ log: message.entries });
+    if (message.type === 'log') return this.update({ log: message.entries, ...this.endFromLog(message.entries) });
     if (message.type === 'equity') {
       return this.update({ equity: { handNo: message.handNo, steps: message.steps, ...(message.boards === undefined ? {} : { boards: message.boards }) } });
     }
@@ -175,8 +182,27 @@ export class TableConnection {
       this.shown = { ...this.shown, [keyless.id]: keyless.hand };
       save(shownKey(this.tableId), this.shown);
     }
-    this.update({ link: 'online', view, receivedAt: performance.now(), ...this.handState(view) });
+    const now = performance.now();
+    // The first view since the socket opened may find the hand long over: the table's log knows when it ended.
+    const late = this.state.link !== 'online';
+    const { hand } = view;
+    const over = hand !== null && hand.phase === 'complete' && this.state.ended?.handNo !== hand.handNo;
+    this.update({ link: 'online', view, receivedAt: now, ...(over ? { ended: { handNo: hand.handNo, at: now, found: false } } : {}), ...this.handState(view) });
+    if (over && late && view.attempt === null && view.choosing === null && view.closed === null) {
+      this.missed = true;
+      this.send({ type: 'get-log' });
+    } else if (over) this.missed = false;
     void this.protocol(view);
+  }
+
+  /** The end of the hand by the table's clock, for a screen that did not see it. */
+  private endFromLog(entries: LogEntryView[]): Partial<ClientState> {
+    const { ended, view, receivedAt } = this.state;
+    if (ended === null || ended.found || view === null || !this.missed) return {};
+    const entry = entries.find((one) => one.kind === 'hand' && one.handNo === ended.handNo);
+    if (entry === undefined) return {};
+    this.missed = false;
+    return { ended: { handNo: ended.handNo, at: Math.min(ended.at, receivedAt - (view.serverTime - entry.at)), found: true } };
   }
 
   private async protocol(view: TableView): Promise<void> {

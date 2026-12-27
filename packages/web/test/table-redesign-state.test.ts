@@ -13,7 +13,6 @@ import {
   parsePrefs,
   prefsText,
   plateLine,
-  resultRows,
   seatModels,
   showdownMarks,
   soundsFor,
@@ -21,6 +20,7 @@ import {
   tableSpots,
   turnShare,
 } from '../src/table/state.js';
+import { resultRows } from '../src/table/showdown.js';
 import type { HandView, TableView } from '../src/table/types.js';
 import { PLAYERS, done, hand, player, view } from './fixtures.js';
 
@@ -153,20 +153,20 @@ describe('the showdown', () => {
     expect(marks[1]?.tags.map((t) => t.won)).toEqual([false, true]);
     expect(marks[1]?.lit).toEqual(['As', 'Kc']);
     expect(resultRows(view({ hand: two }))).toEqual([
-      { boards: '1', nick: 'Боб', words: 'Full House (7, K)', amount: 201 },
-      { boards: '2', nick: 'Аня', words: 'Straight (A)', amount: 201 },
+      { board: '1', nick: 'Боб', words: 'Full House (7, K)', amount: 201 },
+      { board: '2', nick: 'Аня', words: 'Straight (A)', amount: 201 },
     ]);
   });
 
   it('the result in the zone: who, with what, how much; a pot won by folds says so', () => {
-    expect(resultRows(view({ hand: done() }))).toEqual([{ boards: null, nick: 'Боб', words: 'Full House (7, K)', amount: 402 }]);
+    expect(resultRows(view({ hand: done() }))).toEqual([{ board: null, nick: 'Боб', words: 'Full House (7, K)', amount: 402 }]);
     const fold = hand({
       phase: 'complete',
       toAct: null,
       legal: null,
       result: { wonByFold: true, returned: null, pots: [{ amount: 5, winners: [6], shares: [{ seat: 6, amount: 5 }], results: [[6]] }], shown: [], hands: [], net: [] },
     });
-    expect(resultRows(view({ hand: fold }))).toEqual([{ boards: null, nick: 'Кэт', words: 'остальные спасовали', amount: 5 }]);
+    expect(resultRows(view({ hand: fold }))).toEqual([{ board: null, nick: 'Кэт', words: 'остальные спасовали', amount: 5 }]);
     expect(resultRows(view())).toEqual([]);
   });
 

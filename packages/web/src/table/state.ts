@@ -416,7 +416,7 @@ export function clampRaise(value: number, legal: LegalActions): number {
 // Words
 // ---------------------------------------------------------------------------
 
-const nickAt = (view: TableView, seat: number): string =>
+export const nickAt = (view: TableView, seat: number): string =>
   view.hand?.seats.find((s) => s.seat === seat)?.nick ?? view.players.find((p) => p.seat === seat)?.nick ?? `место ${seat}`;
 
 function joinNames(names: string[]): string {
@@ -1367,6 +1367,13 @@ export interface SeatShowdown {
   lit: string[];
 }
 
+/** How many players could win each pot: the engine cuts them by what those still in have put (Specification 3). */
+export function contenders(hand: HandView): number[] {
+  const returned = hand.result?.returned ?? null;
+  const paid = hand.seats.filter((seat) => !seat.folded).map((seat) => seat.committed - (returned?.seat === seat.seat ? returned.amount : 0));
+  return [...new Set(paid.filter((sum) => sum > 0))].sort((a, b) => a - b).map((level) => paid.filter((sum) => sum >= level).length);
+}
+
 /** After the hand: what each seat won, its hands by board, its winning cards. */
 export function showdownMarks(view: TableView): Record<number, SeatShowdown> {
   const hand = view.hand;
@@ -1376,8 +1383,11 @@ export function showdownMarks(view: TableView): Record<number, SeatShowdown> {
   const out: Record<number, SeatShowdown> = {};
   const seatOf = (seat: number): SeatShowdown => (out[seat] ??= { gain: 0, tags: [], lit: [] });
   const wonOn = new Map<number, Set<number>>();
-  for (const pot of result.pots) {
+  const players = contenders(hand);
+  for (const [p, pot] of result.pots.entries()) {
     for (const share of pot.shares) seatOf(share.seat).gain += share.amount;
+    // A pot he alone was left in was won by no hand.
+    if (players[p] === 1) continue;
     pot.results.forEach((winners, k) => {
       for (const seat of winners) (wonOn.get(seat) ?? wonOn.set(seat, new Set()).get(seat))?.add(k);
     });
@@ -1423,33 +1433,6 @@ export function myHandTags(view: TableView): string[] {
     if (best === null) return [];
     return [rows.length > 1 ? `${k + 1} · ${handTag(best.five)}` : handTag(best.five)];
   });
-}
-
-/** The lines of the hand's result for the bottom zone: marks of the boards won, who, with what, how much. */
-export function resultRows(view: TableView): Array<{ boards: string | null; nick: string; words: string; amount: number }> {
-  const hand = view.hand;
-  const result = hand?.result ?? null;
-  if (hand === null || result === null) return [];
-  const marks = showdownMarks(view);
-  const runs = Math.max(1, ...result.pots.map((pot) => pot.results.length));
-  const order = hand.seats.map((seat) => seat.seat);
-  return Object.entries(marks)
-    .map(([seat, mark]) => ({ seat: Number(seat), mark }))
-    .filter(({ mark }) => mark.gain > 0)
-    .sort((a, b) => order.indexOf(a.seat) - order.indexOf(b.seat))
-    .map(({ seat, mark }) => {
-      const won = mark.tags.filter((tag) => tag.won);
-      const entry = result.hands.find((one) => one.seat === seat);
-      const first = won[0]?.board ?? 0;
-      const best = entry === undefined ? null : (entry.results[first] ?? { category: entry.category, cards: entry.cards });
-      const words = result.wonByFold ? 'остальные спасовали' : best === null ? '' : best.cards.length === 5 ? handWords(best.cards) : categoryName(best.category);
-      return {
-        boards: runs > 1 && won.length > 0 ? won.map((tag) => String((tag.board ?? 0) + 1)).join(', ') : null,
-        nick: nickAt(view, seat),
-        words,
-        amount: mark.gain,
-      };
-    });
 }
 
 /**

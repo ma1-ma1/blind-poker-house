@@ -62,7 +62,7 @@ describe('the bets', () => {
 describe('the laptop', () => {
   it('none of the rules of this stage is for it: each stands in a query a wide window does not match', () => {
     const from = css.indexOf('Stage D9: on a phone nothing lies under my cards');
-    const block = css.slice(css.indexOf('*/', from) + 2).replace(/\/\*[\s\S]*?\*\//g, '');
+    const block = css.slice(css.indexOf('*/', from) + 2, css.lastIndexOf('/*', css.indexOf('Stage D10: who won, a board at a time'))).replace(/\/\*[\s\S]*?\*\//g, '');
     // Everything that starts at the left margin: the queries themselves, and any rule left outside of one.
     const heads = [...block.matchAll(/^([^\s}/][^{}]*)\{/gm)].map((match) => (match[1] ?? '').trim());
     expect(heads.length).toBeGreaterThanOrEqual(5);

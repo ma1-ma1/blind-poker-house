@@ -246,3 +246,52 @@ describe('the page plays its side of the fairness protocol', () => {
     second.stop();
   });
 });
+
+describe('when the hand on the table ended (stage D10)', () => {
+  const states: ClientState[] = [];
+  const connect = () => {
+    states.length = 0;
+    const link = new TableConnection('t1', { token: 'x', playerId: 'me', nick: 'me' }, (state) => states.push(state));
+    link.start();
+    const socket = FakeSocket.last as FakeSocket;
+    socket.emit('open', {});
+    return { link, socket };
+  };
+  const over = (serverTime: number): TableView => ({ ...view(null, { phase: 'complete', boards: [], history: [], result: null } as Partial<HandView>), serverTime });
+  const asked = (socket: FakeSocket) => socket.sent.filter((message) => message.type === 'get-log').length;
+  const log = (socket: FakeSocket, handNo: number, at: number) => socket.emit('message', { data: JSON.stringify({ type: 'log', entries: [{ kind: 'note', at: 5 }, { kind: 'hand', handNo, at }] }) });
+
+  it('seen as it happens: now; the log is not asked', () => {
+    const { socket } = connect();
+    socket.view(view(null, { phase: 'betting', boards: [], history: [], result: null } as Partial<HandView>));
+    socket.view(over(50_000));
+    const { ended, receivedAt } = states.at(-1) as ClientState;
+    expect(ended).toEqual({ handNo: 7, at: receivedAt, found: false });
+    expect(asked(socket)).toBe(0);
+    // A log asked for later, by the player, moves nothing.
+    log(socket, 7, 40_000);
+    expect(states.at(-1)?.ended).toEqual(ended);
+    // Nor does another view of the same hand.
+    socket.view(over(53_000));
+    expect(states.at(-1)?.ended).toEqual(ended);
+  });
+
+  it('a page opened in the middle of the pause: the log is asked, and the end is where the table had it', () => {
+    const { socket } = connect();
+    socket.view(over(50_000));
+    expect(asked(socket)).toBe(1);
+    const { receivedAt } = states.at(-1) as ClientState;
+    log(socket, 6, 20_000);
+    expect(states.at(-1)?.ended?.found).toBe(false);
+    log(socket, 7, 46_500);
+    expect(states.at(-1)?.ended).toEqual({ handNo: 7, at: receivedAt - 3500, found: true });
+  });
+
+  it('a clock that goes back does not put the end after the view', () => {
+    const { socket } = connect();
+    socket.view(over(50_000));
+    const { receivedAt } = states.at(-1) as ClientState;
+    log(socket, 7, 51_000);
+    expect(states.at(-1)?.ended?.at).toBe(receivedAt);
+  });
+});
