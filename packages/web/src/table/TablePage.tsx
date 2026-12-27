@@ -86,6 +86,7 @@ import {
   summaryText,
   tableChart,
   tableSpots,
+  takenSeats,
   timeBankButton,
   turnSecondsLeft,
   turnShare,
@@ -1005,11 +1006,12 @@ function Felt({
   /** The replayer's table (stage D4): the same drawing, its own name. */
   replay?: boolean;
 }) {
-  const seats = seatModels(view);
+  const layout = useLayout();
+  // A phone has no room for empty places: a player at the table sees the seats taken alone (stage D9).
+  const seats = layout === 'laptop' ? seatModels(view) : takenSeats(view);
   const phone = tableSpots(seats.length, 'phone');
   const laptop = tableSpots(seats.length, 'laptop');
   const side = tableSpots(seats.length, 'side');
-  const layout = useLayout();
   const hand = view.hand;
   const actions = hand === null ? {} : lastActions(hand);
   const marks = showdownMarks(view);
@@ -1035,6 +1037,27 @@ function Felt({
     folds.current = { handNo: hand?.handNo ?? 0, at: new Map((hand?.seats ?? []).filter((seat) => seat.folded).map((seat) => [seat.seat, -Infinity])) };
   }
   for (const seat of hand?.seats ?? []) if (seat.folded && !folds.current.at.has(seat.seat)) folds.current.at.set(seat.seat, clockNow);
+  // On a phone the seats stand as at a table of those who sit there: when somebody comes or goes, they slide over (stage D9).
+  // Not by a transition: the seats are painted lowest first, and a seat put elsewhere in the page would jump.
+  const stood = useRef<{ who: string; width: number; height: number; at: Map<string, [number, number]> } | null>(null);
+  useLayoutEffect(() => {
+    const table = ref.current;
+    if (table === null || replay) return;
+    const before = stood.current;
+    const plates = [...table.querySelectorAll<HTMLElement>(':scope > .seat')];
+    const at = new Map(plates.map((seat) => [seat.dataset.seat ?? '', [seat.offsetLeft, seat.offsetTop] as [number, number]]));
+    const who = seats.map((seat) => seat.seat).join(' ');
+    stood.current = { who, width: table.offsetWidth, height: table.offsetHeight, at };
+    // A turned phone is another table, not somebody sitting down.
+    if (layout === 'laptop' || before === null || before.who === who || before.width !== table.offsetWidth || before.height !== table.offsetHeight) return;
+    if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+    for (const seat of plates) {
+      const from = before.at.get(seat.dataset.seat ?? '');
+      const [x, y] = at.get(seat.dataset.seat ?? '') as [number, number];
+      if (from === undefined || (from[0] === x && from[1] === y)) continue;
+      seat.animate([{ transform: `translate(${from[0] - x}px, ${from[1] - y}px)` }, { transform: 'none' }], { duration: PACE.seats, easing: 'ease' });
+    }
+  });
   // Hand names on a crowded table give way, measured after every render and on every resize.
   useLayoutEffect(() => {
     const table = ref.current;
@@ -1105,7 +1128,7 @@ function Felt({
         </div>
       </div>
       {/* Lowest first: a higher plate covers the cards that peep up into it from the seat below. */}
-      {paintOrder(layout === 'laptop' ? laptop : layout === 'side' ? side : phone).map((k) => {
+      {paintOrder(layout === 'laptop' ? laptop : layout === 'side' ? side : phone, seats.length).map((k) => {
         const seat = seats[k] as SeatModel;
         return (
         <Seat

@@ -261,6 +261,22 @@ export function seatModels(view: TableView): SeatModel[] {
 }
 
 /**
+ * The seats a phone draws (stage D9). A player at the table sees the seats taken and no others, mine first and then
+ * clockwise: everyone with a seat, in Away or out of chips too, and the seats of the hand still on the table, though
+ * their player has got up since. They are laid out as a table of so many seats; the numbers stay the table's own.
+ * Whoever has no seat sees the whole table: the free places are his to choose from.
+ */
+export function takenSeats(view: TableView): SeatModel[] {
+  const all = seatModels(view);
+  if (view.you?.seat == null) return all;
+  return all.flatMap((model) => {
+    if (!model.empty) return [model];
+    const dealt = view.hand?.seats.find((seat) => seat.seat === model.seat);
+    return dealt === undefined ? [] : [{ ...model, empty: false, nick: dealt.nick, stack: dealt.stack, connected: true }];
+  });
+}
+
+/**
  * Where seat k of `count` sits on the oval, in percent of its box: k = 0 at the
  * bottom middle, then clockwise on the screen.
  */
@@ -1539,8 +1555,9 @@ export function tableSpots(count: number, layout: Layout | boolean): Spot[] {
  * phone, eight or nine players): painted later, that plate covers them. Clockwise, as before, the lower seat on the
  * right came last and its backs lay over its neighbour's plate. An open hand still goes over the plate above (CSS).
  */
-export function paintOrder(spots: readonly Spot[]): number[] {
-  return spots.map((spot, k) => ({ y: spot.y, k })).sort((a, b) => b.y - a.y || a.k - b.k).map(({ k }) => k);
+export function paintOrder(spots: readonly Spot[], seats = spots.length): number[] {
+  // A table has two places at least: a player alone at it takes the first.
+  return spots.slice(0, seats).map((spot, k) => ({ y: spot.y, k })).sort((a, b) => b.y - a.y || a.k - b.k).map(({ k }) => k);
 }
 
 // ---------------------------------------------------------------------------
@@ -1923,6 +1940,8 @@ export const PACE = {
   myTurn: 800,
   /** A new hand in another game: its name in brass. */
   gameFlash: 1500,
+  /** Somebody sat down or got up: on a phone the seats move to their new places (stage D9). */
+  seats: 300,
 } as const;
 
 export type PaceKind = 'now' | 'action' | 'collect' | 'board' | 'reveal' | 'deal' | 'bomb';
