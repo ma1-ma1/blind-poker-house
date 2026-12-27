@@ -1,7 +1,8 @@
 /**
  * The table's sounds, made by Web Audio on the spot: no files. A short burst
- * of noise for cards and chips, a soft tone for the signals. Browsers let a
- * page sound only after the first touch, so the context starts on it.
+ * of noise for cards and chips, a knock on wood for the check, a soft tone
+ * for the signals. Browsers let a page sound only after the first touch, so
+ * the context starts on it.
  * Which sound plays and how loud is decided in state.ts (soundsFor).
  */
 import type { SoundName } from './state';
@@ -44,6 +45,22 @@ function noise(ctx: AudioContext, at: number, length: number, volume: number, fr
   source.start(at);
 }
 
+/** A knock: a sine that starts at once, falls a little in pitch and dies within its length. */
+function knock(ctx: AudioContext, at: number, from: number, to: number, length: number, volume: number): void {
+  if (volume <= 0) return;
+  const osc = ctx.createOscillator();
+  osc.type = 'sine';
+  osc.frequency.setValueAtTime(from, at);
+  osc.frequency.exponentialRampToValueAtTime(to, at + length * 0.8);
+  const gain = ctx.createGain();
+  gain.gain.setValueAtTime(0.0001, at);
+  gain.gain.linearRampToValueAtTime(volume, at + 0.003);
+  gain.gain.exponentialRampToValueAtTime(0.0001, at + length);
+  osc.connect(gain).connect(ctx.destination);
+  osc.start(at);
+  osc.stop(at + length + 0.02);
+}
+
 function tone(ctx: AudioContext, at: number, frequency: number, length: number, volume: number): void {
   const osc = ctx.createOscillator();
   osc.type = 'sine';
@@ -71,8 +88,14 @@ export function playSound(name: SoundName, volume: number): void {
       noise(ctx, t, 0.06, 0.45 * v, 2200);
       break;
     case 'check':
-      noise(ctx, t, 0.03, 0.7 * v, 600);
-      noise(ctx, t + 0.12, 0.03, 0.7 * v, 600);
+      // Two knocks on the table, the second softer (Aleksandr chose it by ear, 27.12.2026: two bursts of noise hissed).
+      // The weight is in the tone at 380 Hz and the one above it: a phone's speaker has little below 200 Hz. The three
+      // add up to 0.98 at the loudest, under the ceiling.
+      for (const [after, k] of [[0, 1], [0.13, 0.8]] as const) {
+        knock(ctx, t + after, 380, 300, 0.055, 0.62 * k * v);
+        knock(ctx, t + after, 950, 900, 0.018, 0.22 * k * v);
+        knock(ctx, t + after, 170, 110, 0.07, 0.14 * k * v);
+      }
       break;
     case 'chips':
       for (let k = 0; k < 3; k += 1) noise(ctx, t + k * 0.05, 0.035, 0.45 * v, 4200);
