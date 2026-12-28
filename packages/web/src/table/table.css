@@ -6094,6 +6094,12 @@ html.table-page body {
     width: min(44px, calc((50vw - 461 * var(--u) - 36px - 8px) / 2));
     height: 44px;
   }
+
+  /* A sheet at the right begins under the two lines of the header's words and covers the two buttons whole: it began
+     at 64 px, where the buttons now stand, and their upper edge showed over it. */
+  .sheet {
+    top: 52px;
+  }
 }
 
 /* ---------------------------------------------------------------------------
