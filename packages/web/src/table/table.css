@@ -2443,99 +2443,6 @@ html.table-page body {
   font-size: 16px;
 }
 
-/* The log, one hand at a time: arrows either side of the hand's title, as PokerNow pages its hand history. */
-.log-nav {
-  display: grid;
-  grid-template-columns: 48px minmax(0, 1fr) 48px;
-  align-items: center;
-  gap: 8px;
-}
-
-.log-arrow {
-  width: 48px;
-  height: 48px;
-  border: 0;
-  border-radius: 14px;
-  background: var(--btn);
-  color: var(--white);
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-}
-
-.log-arrow svg {
-  width: 22px;
-  height: 22px;
-  fill: none;
-  stroke: currentColor;
-  stroke-width: 2.4;
-  stroke-linecap: round;
-  stroke-linejoin: round;
-}
-
-.room .log-arrow:disabled {
-  opacity: 0.3;
-}
-
-.log-where {
-  display: grid;
-  justify-items: center;
-  gap: 2px;
-  min-width: 0;
-  text-align: center;
-}
-
-.log-where b {
-  max-width: 100%;
-  font-size: 15px;
-  line-height: 20px;
-  font-weight: 800;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.log-where small {
-  color: var(--muted);
-  font-size: 12px;
-  font-weight: 700;
-}
-
-.log-page {
-  display: grid;
-  gap: 10px;
-  margin-top: 12px;
-  touch-action: pan-y;
-}
-
-.log-page p {
-  margin: 0;
-  font-size: 13px;
-  line-height: 19px;
-  color: var(--nick);
-  overflow-wrap: anywhere;
-}
-
-.log-notes {
-  display: grid;
-  gap: 2px;
-  padding: 0 4px;
-}
-
-.log-page .log-note {
-  color: var(--muted);
-  font-size: 12px;
-  line-height: 17px;
-}
-
-.log-hand {
-  display: grid;
-  gap: 2px;
-  padding: 12px 14px;
-  border-radius: 14px;
-  background: #15171b;
-}
-
 .summary {
   width: 100%;
   padding: 10px;
@@ -3747,12 +3654,6 @@ html.table-page body {
 .replay-speed {
   font-size: 15px;
   font-weight: 800;
-}
-
-.log-replay {
-  justify-self: start;
-  min-height: 44px;
-  margin-top: 8px;
 }
 
 @media (min-width: 900px) and (min-height: 560px) {
@@ -6192,5 +6093,446 @@ html.table-page body {
     /* Two of them and the gap fit the column right of the plate in a narrow window. */
     width: min(44px, calc((50vw - 461 * var(--u) - 36px - 8px) / 2));
     height: 44px;
+  }
+}
+
+/* ---------------------------------------------------------------------------
+   Stage D10, point 5: the log is one feed for all the hands, the newest at the top — the arrangement of PokerNow's
+   session log, our own look. A line has its time, a mark in a square whose colour says what happened, and its words:
+   the nick and the sum in bold, a fold grey whole. A street is a strip with the board in small cards, the new card
+   in a gold frame. A hand begins with a dark strip — its number, the game, the replay — and ends with a card of who
+   took what. The ways to the hands beside and the file to download stay at the foot of the sheet.
+   --------------------------------------------------------------------------- */
+
+/* The sheet's body gives its scroll to the feed, so the foot stays in sight. */
+.sheet-body:has(.feed-block) {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+.feed-block {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+}
+
+.feed-block .hands-done {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex: none;
+}
+
+.feed-refresh {
+  padding: 4px 10px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--brass);
+  font: inherit;
+}
+
+.feed {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  margin: 0 -4px;
+  padding: 0 4px 8px;
+}
+
+.feed-hand,
+.feed-notes {
+  position: relative;
+  margin-bottom: 10px;
+  border-radius: 12px;
+  background: #1a1c21;
+  overflow: hidden;
+}
+
+.feed-notes {
+  background: transparent;
+}
+
+.feed-line,
+.feed-street,
+.feed-start {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 5px 10px;
+  color: var(--btn-text);
+  font-size: 14px;
+  line-height: 24px;
+}
+
+.feed time {
+  flex: none;
+  width: 36px;
+  color: #7d8491;
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+  line-height: 24px;
+}
+
+.feed-mark {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  width: 24px;
+  height: 24px;
+  border-radius: 6px;
+  background: #2a2d34;
+  color: #aab1bd;
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 0.02em;
+}
+
+.feed-mark svg {
+  width: 16px;
+  height: 16px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2.2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.feed-red {
+  background: rgba(255, 107, 107, 0.16);
+  color: var(--red);
+}
+
+.feed-green {
+  background: rgba(95, 211, 141, 0.16);
+  color: var(--green);
+}
+
+.feed-blue {
+  background: rgba(77, 171, 247, 0.16);
+  color: var(--board1);
+}
+
+.feed-gold {
+  background: rgba(244, 197, 66, 0.16);
+  color: #f4c542;
+}
+
+.feed-blind {
+  background: #343841;
+  color: #e6e9ee;
+}
+
+/* The words wrap; a nick, a sum and a card never break inside. */
+.feed-words {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.feed-words b,
+.feed-win b {
+  font-weight: 800;
+  white-space: nowrap;
+}
+
+.feed-off,
+.feed-off b {
+  color: #7d8491;
+}
+
+.feed-tag {
+  display: inline-block;
+  margin-left: 6px;
+  padding: 0 6px;
+  border-radius: 5px;
+  background: #343841;
+  color: #e6e9ee;
+  font-size: 10px;
+  line-height: 18px;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  vertical-align: 2px;
+  white-space: nowrap;
+}
+
+.feed-words .feed-tag:first-child {
+  margin-left: 0;
+}
+
+.feed-tag-red {
+  background: var(--red);
+  color: #17181b;
+}
+
+.feed-tag-gold {
+  background: #f4c542;
+  color: #111317;
+}
+
+.feed-tag-b0 {
+  background: var(--board1);
+  color: #111317;
+}
+
+.feed-tag-b1 {
+  background: var(--board2);
+  color: #111317;
+}
+
+.feed-deck {
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: #7d8491;
+  font: inherit;
+  font-size: 12px;
+  text-align: left;
+  overflow-wrap: anywhere;
+}
+
+/* A small card: the rank and the suit in one line, 24 px high, in the colours of the deck. */
+.mini {
+  display: inline-flex;
+  align-items: center;
+  gap: 1px;
+  height: 24px;
+  padding: 0 4px;
+  border-radius: 5px;
+  background: #f4f5f7;
+  color: #17181b;
+  font-size: 14px;
+  line-height: 24px;
+  font-weight: 800;
+  white-space: nowrap;
+}
+
+.mini.suit-hearts,
+.mini.suit-diamonds {
+  color: #e03131;
+}
+
+.deck-four .mini.suit-diamonds {
+  color: #2563eb;
+}
+
+.deck-four .mini.suit-clubs {
+  color: #16a34a;
+}
+
+.mini svg {
+  width: 12px;
+  height: 12px;
+  fill: currentColor;
+}
+
+.mini-dim {
+  opacity: 0.4;
+}
+
+.mini-fresh {
+  outline: 2px solid #f4c542;
+  outline-offset: 1px;
+  margin-left: 5px;
+}
+
+/* The cards of a line: together; five cards after a long nick go to a line of their own. */
+.feed-cards {
+  display: inline-flex;
+  gap: 3px;
+  margin-left: 6px;
+  vertical-align: top;
+  white-space: nowrap;
+}
+
+/* A street: a strip lighter than the sheet. */
+.feed-street {
+  background: #262930;
+}
+
+.feed-street > b {
+  flex: none;
+  width: 48px;
+  color: #aab1bd;
+  font-size: 11px;
+  letter-spacing: 0.06em;
+}
+
+.feed-boards {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+
+.feed-board {
+  display: flex;
+  align-items: center;
+  gap: 3px;
+}
+
+.feed-board .ix {
+  position: static;
+  width: 18px;
+  height: 18px;
+  margin: 0 3px 0 0;
+  border-radius: 5px;
+  font-size: 11px;
+  line-height: 18px;
+}
+
+/* The beginning of a hand: a dark strip across the sheet. In the feed it is the last line of the hand, at its foot. */
+.feed-start {
+  align-items: center;
+  background: #0e0f12;
+  color: #fff;
+}
+
+.feed-start > b {
+  flex: none;
+  font-size: 13px;
+  letter-spacing: 0.06em;
+}
+
+.feed-game {
+  flex: 1;
+  min-width: 0;
+  color: #aab1bd;
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.feed-replay {
+  flex: none;
+  height: 28px;
+  padding: 0 12px;
+  border: 1px solid var(--brass);
+  border-radius: 8px;
+  background: transparent;
+  color: var(--brass);
+  font: inherit;
+  font-size: 12px;
+  font-weight: 800;
+}
+
+/* The end of a hand, over the card of its result. */
+.feed-end {
+  padding: 8px 10px 4px;
+  color: #7d8491;
+  font-size: 10px;
+  line-height: 14px;
+  font-weight: 800;
+  letter-spacing: 0.1em;
+  text-align: center;
+}
+
+.feed-result {
+  margin: 4px 8px 8px;
+  padding: 8px 10px;
+  border: 1px solid rgba(244, 197, 66, 0.45);
+  border-radius: 10px;
+  background: #2b2513;
+}
+
+.feed-result-title {
+  color: #d9c27a;
+  font-size: 11px;
+  line-height: 16px;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.feed-win {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+  padding-top: 6px;
+  color: #fff;
+  font-size: 14px;
+  line-height: 20px;
+}
+
+.feed-win + .feed-win {
+  margin-top: 6px;
+  border-top: 1px solid rgba(244, 197, 66, 0.2);
+}
+
+.feed-win-who {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+}
+
+.feed-win-who small {
+  color: #d9c27a;
+  font-size: 12px;
+  line-height: 16px;
+  font-weight: 700;
+}
+
+.feed-win .feed-cards {
+  margin-left: 0;
+}
+
+.feed-win-sum {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  align-items: flex-end;
+}
+
+.feed-win-sum b {
+  color: #f4c542;
+  font-size: 20px;
+  line-height: 24px;
+}
+
+.feed-win-sum small {
+  color: #aab1bd;
+  font-size: 11px;
+  line-height: 14px;
+}
+
+/* The foot of the sheet stays: the hands beside, and the file. */
+.feed-foot {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px;
+  flex: none;
+  padding-top: 8px;
+}
+
+.feed-foot .btn {
+  min-width: 0;
+  height: 40px;
+  padding: 0 8px;
+  font-size: 13px;
+  white-space: nowrap;
+}
+
+.feed-foot .feed-save {
+  grid-column: 1 / -1;
+}
+
+@media (min-width: 900px) and (min-height: 560px) {
+  /* A laptop: the feed is long — its sheet comes down to the band of my buttons (a sheet stops 200 px over the lower
+     edge; this one closes when my turn comes, and the band is 132 px). */
+  .sheet.sheet-log {
+    bottom: 132px;
+  }
+
+  .feed-foot {
+    grid-template-columns: 1fr 1fr 1.4fr;
+  }
+
+  .feed-foot .feed-save {
+    grid-column: auto;
   }
 }

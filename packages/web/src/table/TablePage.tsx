@@ -37,6 +37,7 @@ import {
   boardRows,
   boardShape,
   canChat,
+  cardFace,
   canReact,
   chatLines,
   chatPreview,
@@ -61,8 +62,6 @@ import {
   keyNotice,
   lastActions,
   liveReactions,
-  logPageAfterUpdate,
-  logPages,
   logText,
   nextHandPlayers,
   nextHandSeconds,
@@ -151,6 +150,7 @@ import {
 import type { KeyRing } from './protocol';
 import { seenCheck, seenVerdict, type SeenCheck, type ShownHands } from './seen';
 import { playSound, unlockSound } from './sound';
+import { feedText, logFeed, type FeedIcon, type FeedRow, type Part } from './logfeed';
 import { REACTIONS, type BombChanceGames, type ClientMessage, type LogEntryView, type TableView } from './types';
 import '@fontsource/manrope/latin-500.css';
 import '@fontsource/manrope/cyrillic-500.css';
@@ -687,7 +687,7 @@ function TableScreen({ tableId, session, onSignedOut }: { tableId: string; sessi
             </SheetBox>
           )}
           {sheet === 'log' && (
-            <SheetBox title="Лог раздач" kind="full" onClose={() => setSheet('none')}>
+            <SheetBox title="Лог раздач" kind="full" className="sheet-log" onClose={() => setSheet('none')}>
               <LogBlock view={view} send={send} log={state.log} onReplay={openReplay} />
             </SheetBox>
           )}
@@ -3059,6 +3059,169 @@ function ReplayHand({
   );
 }
 
+/** A small card of the log: the rank and the suit in one line, in the colours of the player's deck. */
+function Mini({ card, dim = false, fresh = false }: { card: string; dim?: boolean; fresh?: boolean }) {
+  const face = cardFace(card);
+  return (
+    <span className={`mini suit-${face.suitName} ${dim ? 'mini-dim' : ''} ${fresh ? 'mini-fresh' : ''}`} role="img" aria-label={face.label}>
+      {face.rank}
+      <svg viewBox="0 0 24 24" aria-hidden="true">
+        <use href={`#suit-${face.suitName}`} />
+      </svg>
+    </span>
+  );
+}
+
+/** The mark of a line of the log: letters for the blinds, a drawing for the rest; its colour says what kind of thing happened. */
+const FEED_MARKS: Record<FeedIcon, { tone: string; text?: string; d?: string }> = {
+  sb: { tone: 'blind', text: 'SB' },
+  bb: { tone: 'blind', text: 'BB' },
+  st: { tone: 'blind', text: 'ST' },
+  ante: { tone: 'gold', text: 'A' },
+  fold: { tone: 'red', d: 'M6 6l12 12M18 6L6 18' },
+  check: { tone: 'grey', d: 'M5 12.5l4.5 4.5L19 7.5' },
+  call: { tone: 'blue', d: 'M5 12h13M13 7l5 5-5 5' },
+  bet: { tone: 'green', d: 'M12 19V6M7 11l5-5 5 5' },
+  raise: { tone: 'green', d: 'M7 12l5-5 5 5M7 18l5-5 5 5' },
+  eye: { tone: 'gold', d: 'M2.5 12s3.5-6.5 9.5-6.5S21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12zM12 9.5a2.5 2.5 0 100 5 2.5 2.5 0 000-5z' },
+  back: { tone: 'grey', d: 'M9 7L4 12l5 5M4 12h11a5 5 0 010 10h-1' },
+  rit: { tone: 'blue', d: 'M4 8h13l-3-3M20 16H7l3 3' },
+  rabbit: { tone: 'grey', d: 'M8 11V5a2 2 0 014 0v6M12 11V6a2 2 0 014 0v6a6 6 0 01-12 0' },
+  time: { tone: 'grey', d: 'M12 7v5l3 2M12 3.5a8.5 8.5 0 100 17 8.5 8.5 0 000-17z' },
+  discard: { tone: 'grey', d: 'M7 4h10v16H7zM10 12h4' },
+  cards: { tone: 'gold', d: 'M5 5h9v14H5zM14 8l5 1.5-3 10-2-.6' },
+  stacks: { tone: 'grey', d: 'M5 7h14M5 12h14M5 17h14' },
+  deck: { tone: 'grey', d: 'M12 3l7 3v5c0 4.5-3 8-7 10-4-2-7-5.5-7-10V6l7-3z' },
+  chips: { tone: 'green', d: 'M12 4.5a7.5 7.5 0 100 15 7.5 7.5 0 000-15zM12 9v6M9 12h6' },
+  seat: { tone: 'grey', d: 'M7 4v9h10V4M5 20v-7h14v7' },
+  away: { tone: 'grey', d: 'M9 6v12M15 6v12' },
+  gear: { tone: 'grey', d: 'M12 9a3 3 0 100 6 3 3 0 000-6zM12 3v3M12 18v3M3 12h3M18 12h3' },
+  host: { tone: 'gold', d: 'M12 4l2.4 5 5.6.7-4.1 3.8 1 5.5-4.9-2.7L7.1 19l1-5.5L4 9.7 9.6 9z' },
+  warn: { tone: 'red', d: 'M12 4l9 16H3zM12 10v5M12 17.5v.5' },
+  lock: { tone: 'grey', d: 'M7 11V8a5 5 0 0110 0v3M5 11h14v9H5z' },
+  game: { tone: 'blue', d: 'M5 5h9v14H5zM14 8l5 1.5-3 10-2-.6' },
+  note: { tone: 'grey', d: 'M5 12h.01M12 12h.01M19 12h.01' },
+};
+
+function FeedMark({ icon }: { icon: FeedIcon }) {
+  const mark = FEED_MARKS[icon];
+  return (
+    <span className={`feed-mark feed-${mark.tone}`} aria-hidden="true">
+      {mark.text ?? (
+        <svg viewBox="0 0 24 24">
+          <path d={mark.d} />
+        </svg>
+      )}
+    </span>
+  );
+}
+
+const feedParts = (parts: Part[]) =>
+  parts.map((part, k) => (typeof part === 'string' ? part : 'b' in part ? <b key={k}>{part.b}</b> : <span key={k} className="feed-tag">{part.tag}</span>));
+
+/** One row of the feed. */
+function FeedLine({ row, onReplay }: { row: FeedRow; onReplay: (handNo: number) => void }) {
+  // The commitment of the deck is long: its ends are shown, the whole of it comes by a tap.
+  const [whole, setWhole] = useState(false);
+  if (row.kind === 'start') {
+    return (
+      <div className="feed-start" id={`feed-start-${row.handNo}`}>
+        <time>{clock(row.at)}</time>
+        <b>РАЗДАЧА {row.handNo}</b>
+        <span className="feed-game">
+          {row.game}
+          {row.bomb && <span className="feed-tag feed-tag-gold">Bomb Pot</span>}
+          {row.double && <span className="feed-tag">2 борда</span>}
+        </span>
+        <button className="feed-replay" type="button" onClick={() => onReplay(row.handNo)}>
+          Реплей
+        </button>
+      </div>
+    );
+  }
+  if (row.kind === 'end') {
+    return (
+      <div className="feed-end" id={`feed-hand-${row.handNo}`}>
+        КОНЕЦ РАЗДАЧИ {row.handNo}
+        {row.took !== '' && ` · ${row.took}`}
+      </div>
+    );
+  }
+  if (row.kind === 'street') {
+    return (
+      <div className="feed-street" aria-label={feedText(row)}>
+        <time>{clock(row.at)}</time>
+        <b>{row.label}</b>
+        <div className="feed-boards">
+          {row.rows.map((board, k) => (
+            <div className="feed-board" key={k}>
+              {board.label !== null && <span className={`ix ix-${board.label}`}>{board.label}</span>}
+              {board.cards.map((card, n) => (
+                <Mini key={card} card={card} fresh={n >= board.cards.length - board.fresh} />
+              ))}
+            </div>
+          ))}
+        </div>
+      </div>
+    );
+  }
+  if (row.kind === 'result') {
+    return (
+      <div className="feed-result" aria-label={feedText(row)}>
+        <div className="feed-result-title">{row.title}</div>
+        {row.wins.map((win, k) => (
+          <div className="feed-win" key={k}>
+            <div className="feed-win-who">
+              <span>
+                <b>{win.nick}</b> забрал
+                {win.label !== null && <span className={`feed-tag feed-tag-b${win.board ?? 0}`}>{win.label}</span>}
+              </span>
+              <small>{win.fold ? 'остальные Fold' : (win.words ?? '')}</small>
+              {win.five.length > 0 && (
+                <div className="feed-cards">
+                  {win.five.map((card) => (
+                    <Mini key={card} card={card} />
+                  ))}
+                </div>
+              )}
+            </div>
+            <div className="feed-win-sum">
+              <b>{chips(win.amount)}</b>
+              {win.parts.length > 1 && <small>{win.parts.map((part) => chips(part)).join(' + ')}</small>}
+            </div>
+          </div>
+        ))}
+      </div>
+    );
+  }
+  return (
+    <div className={`feed-line ${row.grey === true ? 'feed-off' : ''}`}>
+      <time>{clock(row.at)}</time>
+      <FeedMark icon={row.icon} />
+      <span className="feed-words">
+        {row.full !== undefined ? (
+          <button className="feed-deck" type="button" onClick={() => setWhole(!whole)}>
+            {whole ? `Обязательство колоды ${row.full}` : feedParts(row.parts)}
+          </button>
+        ) : (
+          feedParts(row.parts)
+        )}
+        {row.allIn === true && <span className="feed-tag feed-tag-red">ALL-IN</span>}
+        {row.cards !== undefined && (
+          <span className="feed-cards">
+            {row.cards.map((one) => (
+              <Mini key={one.card} card={one.card} dim={one.dim === true} />
+            ))}
+          </span>
+        )}
+      </span>
+    </div>
+  );
+}
+
+/** How many hands the feed draws at first, and how many more each time its end comes near: 300 hands are not drawn at once. */
+const FEED_STEP = 12;
+
 function LogBlock({
   view,
   send,
@@ -3075,33 +3238,72 @@ function LogBlock({
     send({ type: 'get-log' });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
-  // One hand at a time, with arrows, as PokerNow pages through its hand history; the last hand first.
-  const pages = useMemo(() => logPages(log ?? []), [log]);
+  // One feed for all the hands, the newest at the top (stage D10, 5).
+  const blocks = useMemo(() => logFeed(log ?? [], view.you?.nick ?? null).reverse(), [log, view.you?.nick]);
+  const hands = useMemo(() => blocks.flatMap((block) => (block.handNo === null ? [] : [block.handNo])), [blocks]);
+  const [drawn, setDrawn] = useState(FEED_STEP);
+  const shown = useMemo(() => {
+    // So many hands, with the notes between them.
+    let left = drawn;
+    const out: typeof blocks = [];
+    for (const block of blocks) {
+      if (block.handNo !== null && left === 0) break;
+      out.push(block);
+      if (block.handNo !== null) left -= 1;
+    }
+    return out;
+  }, [blocks, drawn]);
+  const box = useRef<HTMLDivElement | null>(null);
+  // The hand at the top of the sheet: the arrows go from it.
   const [at, setAt] = useState<number | null>(null);
-  const seen = useRef(0);
+  const current = at ?? hands[0] ?? null;
+  const onScroll = () => {
+    const el = box.current;
+    if (el === null) return;
+    if (el.scrollHeight - el.scrollTop - el.clientHeight < 600 && drawn < hands.length) setDrawn((count) => count + FEED_STEP);
+    const top = el.getBoundingClientRect().top;
+    const first = [...el.querySelectorAll<HTMLElement>('[data-hand]')].find((one) => one.getBoundingClientRect().bottom > top + 8);
+    setAt(first === undefined ? null : Number(first.dataset.hand));
+  };
+  // New lines come at the top: whoever has scrolled down to older hands stays where he reads.
+  const height = useRef(0);
+  useLayoutEffect(() => {
+    const el = box.current;
+    if (el === null) return;
+    if (el.scrollTop > 40 && height.current > 0) el.scrollTop += el.scrollHeight - height.current;
+    height.current = el.scrollHeight;
+  }, [blocks]);
+  const [target, setTarget] = useState<number | null>(null);
+  const go = (step: 1 | -1) => {
+    const k = current === null ? -1 : hands.indexOf(current);
+    const next = hands[k + step];
+    if (next === undefined) return;
+    // The hand may be further than the feed has drawn yet.
+    setDrawn((count) => Math.max(count, hands.indexOf(next) + 2));
+    setTarget(next);
+  };
   useEffect(() => {
-    setAt((current) => logPageAfterUpdate(current, seen.current, pages.length));
-    seen.current = pages.length;
-  }, [pages.length]);
-  const index = Math.max(0, Math.min(at ?? pages.length - 1, pages.length - 1));
-  const go = (to: number) => setAt(Math.max(0, Math.min(pages.length - 1, to)));
-  // On a laptop the arrow keys page too, unless a field has the keyboard.
+    if (target === null) return;
+    const el = box.current?.querySelector<HTMLElement>(`[data-hand="${target}"]`);
+    if (el != null && box.current !== null) box.current.scrollTop = el.offsetTop - box.current.offsetTop;
+    setAt(target);
+    setTarget(null);
+  }, [target, shown]);
+  // On a laptop the arrow keys do the same, unless a field has the keyboard.
+  const keys = useRef(go);
+  keys.current = go;
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
       if (event.target instanceof HTMLElement && event.target.closest('input, textarea, select')) return;
-      if (event.key === 'ArrowLeft') setAt((current) => Math.max(0, (current ?? pages.length - 1) - 1));
-      if (event.key === 'ArrowRight') setAt((current) => Math.min(pages.length - 1, (current ?? pages.length - 1) + 1));
+      if (event.key === 'ArrowLeft') keys.current(-1);
+      if (event.key === 'ArrowRight') keys.current(1);
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [pages.length]);
-  // On a phone a swipe pages: left for the next hand, right for the one before.
-  const touch = useRef<number | null>(null);
-  const page = pages[index];
-  const hand = page?.hand ?? null;
-  const text = hand === null ? null : logText(hand);
+  }, []);
   const download = () => {
-    const all = (log ?? []).map(logText);
+    // In the old order and form, with the time at each line.
+    const all = (log ?? []).map((entry) => logText(entry, clock));
     const body = all.map((entry) => [entry.title, ...entry.lines].filter((line) => line !== null).join('\n')).join('\n\n');
     const url = URL.createObjectURL(new Blob([body], { type: 'text/plain;charset=utf-8' }));
     const link = document.createElement('a');
@@ -3110,88 +3312,47 @@ function LogBlock({
     link.click();
     URL.revokeObjectURL(url);
   };
-  const notes = (entries: LogEntryView[]) =>
-    entries.map((entry, k) => (
-      <p key={k} className="log-note">
-        {logText(entry).lines.join(' ')}
-      </p>
-    ));
+  const k = current === null ? -1 : hands.indexOf(current);
+  const newer = k > 0 ? hands[k - 1] : undefined;
+  const older = k >= 0 ? hands[k + 1] : undefined;
   return (
-    <div className="menu-block log-block">
-      <p className="hands-done">{handsLine(view)}</p>
-      {log === null && <p className="menu-note">Загружаем лог…</p>}
-      {log !== null && pages.length === 0 && <p className="menu-note">Раздач ещё не было.</p>}
-      {page !== undefined && (
-        <>
-          <div className="log-nav">
-            <button className="log-arrow" type="button" aria-label="Предыдущая раздача" disabled={index === 0} onClick={() => go(index - 1)}>
-              <svg viewBox="0 0 24 24" aria-hidden="true">
-                <path d="M15 5 8 12l7 7" />
-              </svg>
-            </button>
-            <div className="log-where" aria-live="polite">
-              <b>{text?.title ?? 'До первой раздачи'}</b>
-              <small>
-                {index + 1} из {pages.length}
-              </small>
-            </div>
-            <button
-              className="log-arrow"
-              type="button"
-              aria-label="Следующая раздача"
-              disabled={index === pages.length - 1}
-              onClick={() => go(index + 1)}
-            >
-              <svg viewBox="0 0 24 24" aria-hidden="true">
-                <path d="m9 5 7 7-7 7" />
-              </svg>
-            </button>
-          </div>
-          <div
-            className="log-page"
-            onTouchStart={(event) => {
-              touch.current = event.touches[0]?.clientX ?? null;
-            }}
-            onTouchEnd={(event) => {
-              const from = touch.current;
-              const to = event.changedTouches[0]?.clientX;
-              touch.current = null;
-              if (from === null || to === undefined || Math.abs(to - from) < 60) return;
-              go(to < from ? index + 1 : index - 1);
-            }}
-          >
-            {page.before.length > 0 && <div className="log-notes">{notes(page.before)}</div>}
-            {hand !== null && text !== null && (
-              <div className="log-hand">
-                {text.lines.map((line, j) => (
-                  <p key={j}>{line}</p>
-                ))}
-                {hand.kind === 'hand' && (
-                  <button className="btn btn-quiet log-replay" type="button" onClick={() => onReplay(hand.handNo)}>
-                    Реплей этой раздачи
-                  </button>
-                )}
-              </div>
-            )}
-            {page.after.length > 0 && <div className="log-notes">{notes(page.after)}</div>}
-          </div>
-        </>
-      )}
-      <div className="panel-row">
-        <button className="btn btn-quiet" type="button" onClick={() => send({ type: 'get-log' })}>
-          Обновить лог
+    <div className="menu-block log-block feed-block">
+      <p className="hands-done">
+        {handsLine(view)}
+        <button className="feed-refresh" type="button" onClick={() => send({ type: 'get-log' })}>
+          Обновить
         </button>
-        {log !== null && log.length > 0 && (
-          <button className="btn btn-quiet" type="button" onClick={download}>
-            Скачать весь лог
-          </button>
+      </p>
+      {log === null && <p className="menu-note">Загружаем лог…</p>}
+      {log !== null && blocks.length === 0 && <p className="menu-note">Раздач ещё не было.</p>}
+      <div className="feed" ref={box} onScroll={onScroll}>
+        {shown.map((block, n) => (
+          <div className={block.handNo === null ? 'feed-notes' : 'feed-hand'} key={block.handNo ?? `n${blocks.length - n}`} data-hand={block.handNo ?? undefined}>
+            {[...block.rows].reverse().map((row, j) => (
+              <FeedLine key={block.rows.length - j} row={row} onReplay={onReplay} />
+            ))}
+          </div>
+        ))}
+        {log !== null && blocks.length > 0 && (
+          <p className="menu-note">До закрытия стола в логе ваши карты и те, что открыты на вскрытии или показаны кнопкой; после закрытия — все.</p>
         )}
       </div>
-      <p className="menu-note">До закрытия стола в логе ваши карты и те, что открыты на вскрытии или показаны; после закрытия — все карты.</p>
+      {hands.length > 0 && (
+        <div className="feed-foot">
+          <button className="btn btn-quiet" type="button" disabled={newer === undefined} onClick={() => go(-1)}>
+            ‹ {newer === undefined ? 'Новее нет' : `Раздача ${newer}`}
+          </button>
+          <button className="btn btn-quiet" type="button" disabled={older === undefined} onClick={() => go(1)}>
+            {older === undefined ? 'Старше нет' : `Раздача ${older}`} ›
+          </button>
+          <button className="btn btn-quiet feed-save" type="button" onClick={download}>
+            Скачать весь лог
+          </button>
+        </div>
+      )}
     </div>
   );
 }
-
 
 type CheckResult =
   | { state: 'checking' }

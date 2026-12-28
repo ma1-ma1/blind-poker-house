@@ -1096,8 +1096,12 @@ function actionWord(type: string, amount: number, to: number): string {
   }
 }
 
-function noteWords(event: string, nick: string, detail: Record<string, unknown>): string {
+export function noteWords(event: string, nick: string, detail: Record<string, unknown>): string {
   switch (event) {
+    case 'rebuy-requested':
+      return `${nick} просит докуп ${String(detail.amount)}`;
+    case 'game-chosen':
+      return detail.auto === true ? `Игра: ${gameTitle(String(detail.game))} — ${nick} не выбрал, время вышло` : `Игра: ${gameTitle(String(detail.game))} — выбрал ${nick}`;
     case 'seat-approved':
       return `${nick} сел за стол`;
     case 'seat-left':
@@ -1144,68 +1148,44 @@ function noteWords(event: string, nick: string, detail: Record<string, unknown>)
   }
 }
 
-/** One log entry in words. */
-/** A page of the log: one hand, the notes that came before it, and on the last page the notes after it. */
-export interface LogPage {
-  hand: LogEntryView | null;
-  before: LogEntryView[];
-  after: LogEntryView[];
-}
-
-/** The log by hands, oldest first, as PokerNow pages through its hand history. */
-export function logPages(log: LogEntryView[]): LogPage[] {
-  const pages: LogPage[] = [];
-  let notes: LogEntryView[] = [];
-  for (const entry of log) {
-    if (entry.kind === 'hand') {
-      pages.push({ hand: entry, before: notes, after: [] });
-      notes = [];
-    } else {
-      notes.push(entry);
-    }
-  }
-  const last = pages.at(-1);
-  if (last !== undefined) last.after = notes;
-  else if (notes.length > 0) pages.push({ hand: null, before: notes, after: [] });
-  return pages;
-}
-
-/** Which page to show once the log has grown: who read the last hand moves on to the new one, others stay. */
-export function logPageAfterUpdate(at: number | null, pagesBefore: number, pagesNow: number): number {
-  const last = Math.max(0, pagesNow - 1);
-  if (at === null || at >= pagesBefore - 1) return last;
-  return Math.min(at, last);
-}
-
-export function logText(entry: LogEntryView): { title: string | null; lines: string[] } {
-  if (entry.kind === 'note') return { title: null, lines: [noteWords(entry.event, entry.nick ?? '', entry.detail)] };
+/**
+ * One log entry in words, as the file to download holds it. With a clock every line begins with its time (stage D10, 5):
+ * the stacks — when the hand was dealt, a street — when its first action was done, the rest — when the hand ended.
+ */
+export function logText(entry: LogEntryView, time?: (at: number) => string): { title: string | null; lines: string[] } {
+  const stamp = (at: number, line: string): string => (time === undefined ? line : `${time(at)} ${line}`);
+  if (entry.kind === 'note') return { title: null, lines: [stamp(entry.at, noteWords(entry.event, entry.nick ?? '', entry.detail))] };
   const nick = (seat: number): string => entry.players.find((p) => p.seat === seat)?.nick ?? `место ${seat}`;
-  const lines = [`Баттон: ${nick(entry.button)}. Стеки: ${entry.players.map((p) => `${p.nick} ${p.stack}`).join(', ')}`];
+  const end = entry.at;
+  const lines = [stamp(entry.startedAt ?? end, `Баттон: ${nick(entry.button)}. Стеки: ${entry.players.map((p) => `${p.nick} ${p.stack}`).join(', ')}`)];
   for (const street of ['preflop', 'flop', 'turn', 'river']) {
     const actions = entry.actions.filter((action) => action.street === street);
     if (actions.length === 0) continue;
     const words = actions.map((a) => `${nick(a.seat)} ${actionWord(a.type, a.amount, a.to)}${a.allIn && a.type !== 'fold' ? ' (олл-ин)' : ''}`);
-    lines.push(`${STREETS[street]}: ${words.join(', ')}`);
+    lines.push(stamp(actions[0]?.at ?? end, `${STREETS[street]}: ${words.join(', ')}`));
   }
   entry.boards.forEach((board, k) => {
-    if (board.length > 0) lines.push(`${entry.boards.length > 1 ? `Борд ${k + 1}` : 'Борд'}: ${cardWords(board)}`);
+    if (board.length > 0) lines.push(stamp(end, `${entry.boards.length > 1 ? `Борд ${k + 1}` : 'Борд'}: ${cardWords(board)}`));
   });
-  if (entry.secondRun !== null) lines.push(`Второй прогон: ${cardWords(entry.secondRun)}`);
+  if (entry.secondRun !== null) lines.push(stamp(end, `Второй прогон: ${cardWords(entry.secondRun)}`));
   for (const seat of entry.hands) {
     if (seat.cards === null) continue;
     const who = seat.shown === 'button' ? `${nick(seat.seat)} показал` : nick(seat.seat);
-    lines.push(`${who}: ${cardWords(seat.cards)}${seat.discarded !== null ? `, сброшена ${cardWord(seat.discarded)}` : ''}`);
+    lines.push(stamp(end, `${who}: ${cardWords(seat.cards)}${seat.discarded !== null ? `, сброшена ${cardWord(seat.discarded)}` : ''}`));
   }
   for (const pot of entry.pots) {
     lines.push(
-      pot.results.length > 1
-        ? `Банк ${pot.amount}: ${pot.results.map((winners, k) => `${k === 0 ? 'первый' : 'второй'} ${entry.secondRun !== null ? 'прогон' : 'борд'} — ${joinNames(winners.map(nick))}`).join(', ')}`
-        : `Банк ${pot.amount}: ${joinNames(pot.winners.map(nick))}`,
+      stamp(
+        end,
+        pot.results.length > 1
+          ? `Банк ${pot.amount}: ${pot.results.map((winners, k) => `${k === 0 ? 'первый' : 'второй'} ${entry.secondRun !== null ? 'прогон' : 'борд'} — ${joinNames(winners.map(nick))}`).join(', ')}`
+          : `Банк ${pot.amount}: ${joinNames(pot.winners.map(nick))}`,
+      ),
     );
   }
-  if (entry.dead > 0) lines.push(`За время в банк: ${entry.dead}`);
-  if (entry.rabbit != null) lines.push(`Rabbit (${nick(entry.rabbit.seat)}): ${rabbitWords(entry.boards, entry.rabbit.boards)}`);
-  lines.push(`Обязательство сервера: ${entry.serverCommitment}`);
+  if (entry.dead > 0) lines.push(stamp(end, `За время в банк: ${entry.dead}`));
+  if (entry.rabbit != null) lines.push(stamp(end, `Rabbit (${nick(entry.rabbit.seat)}): ${rabbitWords(entry.boards, entry.rabbit.boards)}`));
+  lines.push(stamp(end, `Обязательство сервера: ${entry.serverCommitment}`));
   // A bomb pot, by the rule of the game or by the draw (stage D5): the antes tell.
   const bomb = entry.actions.some((action) => action.type === 'ante') ? ' · Bomb Pot' : '';
   return { title: `Раздача ${entry.handNo}: ${gameTitle(entry.variant)}${bomb}`, lines };
