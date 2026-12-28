@@ -144,6 +144,50 @@ describe('the names of a hand on a phone held upright are one block (stage D11, 
   });
 });
 
+describe('the chips and the Check of two seats never stand side by side (stage D11, 8)', () => {
+  const PHONE = '@media (max-width: 899px) and (orientation: portrait)';
+  const SIDE = '@media (max-height: 512px) and (orientation: landscape)';
+  // The selectors here hold commas of their own (:is), which the list of selectors is split at: joined back.
+  const whole = (selector: string, query: string): string => all.filter((one) => one.query === query && one.selectors.join(', ') === selector).at(-1)?.body ?? '';
+
+  it('a phone upright: the seats that face each other across the felt keep theirs under their own plates, at the inner end', () => {
+    const left = whole('.table > :is(.spot-LH, .spot-L2) :is(.bet, .say)', PHONE);
+    expect(left).toMatch(/top: calc\(var\(--plate-h\) \/ 2 \+ 4px\);/);
+    expect(left).toMatch(/right: calc\(var\(--plate-w\) \/ -2 \+ 10px\);/);
+    const right = whole('.table > :is(.spot-RH, .spot-R2) :is(.bet, .say)', PHONE);
+    expect(right).toMatch(/top: calc\(var\(--plate-h\) \/ 2 \+ 4px\);/);
+    expect(right).toMatch(/left: calc\(var\(--plate-w\) \/ -2 \+ 10px\);/);
+  });
+
+  it('a lower side seat with a seat under it: beside the plate, the left one a row over the right one', () => {
+    const left = whole(".table:is([data-seats='8'], [data-seats='9']) > .spot-L2 :is(.bet, .say)", PHONE);
+    const right = whole(".table[data-seats='9'] > .spot-R2 :is(.bet, .say)", PHONE);
+    // The left one ends 11 px over the upper edge of the plate, the right one begins 1 px under it: 12 px between them.
+    expect(left).toMatch(/top: calc\(var\(--plate-h\) \/ -2 - var\(--chip\) - 11px\);/);
+    expect(right).toMatch(/top: calc\(var\(--plate-h\) \/ -2 \+ 1px\);/);
+  });
+
+  it('mine stand over my own cards, in their middle', () => {
+    const mine = whole('.table > .seat-me :is(.bet, .say)', PHONE);
+    expect(mine).toMatch(/bottom: calc\(var\(--plate-h\) \/ 2 \+ var\(--mine-h, 1\.3\) \* var\(--wb\) \+ 4px\);/);
+    expect(mine).toMatch(/left: 0;/);
+    expect(mine).toMatch(/transform: translateX\(-50%\);/);
+  });
+
+  it('the two top seats of seven and more keep 6 px from the middle each', () => {
+    expect(whole(".table:is([data-seats='7'], [data-seats='8'], [data-seats='9']) > .spot-TL :is(.bet, .say)", PHONE)).toMatch(/- 73px - 100%/);
+    expect(whole(".table:is([data-seats='7'], [data-seats='8'], [data-seats='9']) > .spot-TR :is(.bet, .say)", PHONE)).toMatch(/\+ 73px\)/);
+  });
+
+  it('a phone on its side: mine over the right end of my plate; a lower side seat beside its plate', () => {
+    const mine = whole('.sside-me :is(.bet, .say)', SIDE);
+    expect(mine).toMatch(/right: calc\(var\(--plate-w\) \/ -2\);/);
+    expect(mine).toMatch(/transform: none;/);
+    expect(whole('.sspot-LL :is(.bet, .say)', SIDE)).toMatch(/left: calc\(var\(--plate-w\) \/ 2 \+ 6px\);/);
+    expect(whole('.sspot-RL :is(.bet, .say)', SIDE)).toMatch(/right: calc\(var\(--plate-w\) \/ 2 \+ 6px\);/);
+  });
+});
+
 describe('the line of the winner in the place of the pot', () => {
   it('takes the whole width of its row inside the wrapper of the pot', () => {
     expect(rule('.pot-slot > .plaque-slot')).toMatch(/flex: 1 1 auto;/);

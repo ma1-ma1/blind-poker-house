@@ -4249,7 +4249,7 @@ html.table-page body {
   }
 
   .seat .gain {
-    top: calc(var(--plate-h) / -2 + 3px);
+    top: calc(var(--plate-h) / -2 + 1px);
     height: 16px;
     padding: 0 5px;
     font-size: 11px;
@@ -6014,5 +6014,111 @@ html.table-page body {
   .table:is([data-seats='4'], [data-seats='6']) > .spot-LH > .tags {
     left: calc(var(--plate-w) / -2);
     right: auto;
+  }
+}
+
+/* ---------------------------------------------------------------------------
+   Stage D11, point 8: on a phone held upright the chips and the Check of two seats never stand side by side — 12 px
+   between them at least. The felt between the plates of the two sides is narrower than two capsules, so those of the
+   seats that face each other across it stand under their own plates, at the inner end: each grows toward its own edge
+   of the screen. A lower side seat with another seat under it has its capsule beside the plate — at the left side at
+   the upper inner corner, at the right side at the lower one, a row apart. Mine stand over my own cards, in their
+   middle. A Check is narrower.
+   --------------------------------------------------------------------------- */
+
+@media (max-width: 899px) and (min-height: 741px) and (orientation: portrait) {
+  .seat .say {
+    padding: 0 8px;
+    font-size: 14px;
+  }
+}
+
+@media (max-width: 899px) and (orientation: portrait) {
+  /* The upper side seats, and a lower side seat with nobody under it: under the plate, at its inner end. */
+  .table > :is(.spot-LH, .spot-L2) :is(.bet, .say) {
+    top: calc(var(--plate-h) / 2 + 4px);
+    left: auto;
+    /* 10 px short of the end: the pot stands between the two upper side seats. */
+    right: calc(var(--plate-w) / -2 + 10px);
+    transform: none;
+  }
+
+  .table > :is(.spot-RH, .spot-R2) :is(.bet, .say) {
+    top: calc(var(--plate-h) / 2 + 4px);
+    left: calc(var(--plate-w) / -2 + 10px);
+    right: auto;
+    transform: none;
+  }
+
+  /* With a seat under it (LL under L2 from eight players, RL under R2 at nine): beside the plate, a row apart. */
+  .table:is([data-seats='8'], [data-seats='9']) > .spot-L2 :is(.bet, .say) {
+    /* Over the corner, beside the fan: the row under it is for the seat across the table. */
+    top: calc(var(--plate-h) / -2 - var(--chip) - 11px);
+    left: calc(var(--plate-w) / 2 + 6px);
+    right: auto;
+  }
+
+  /* The button of that seat stands at the same corner: the capsule begins after it. */
+  .table:is([data-seats='8'], [data-seats='9']) > .spot-L2:has(.dealer) :is(.bet, .say) {
+    left: calc(var(--plate-w) / 2 + 34px);
+  }
+
+  .table[data-seats='9'] > .spot-R2 :is(.bet, .say) {
+    /* 12 px under that of the seat across the table, 12 px over mine. */
+    top: calc(var(--plate-h) / -2 + 1px);
+    left: auto;
+    right: calc(var(--plate-w) / 2 + 6px);
+  }
+
+  /* The two top seats of seven and more: 12 px between their capsules — neither comes nearer than 6 px to the middle. */
+  .table:is([data-seats='7'], [data-seats='8'], [data-seats='9']) > .spot-TL :is(.bet, .say) {
+    transform: translateX(min(0px, calc(50cqw - var(--edge) - 73px - 100%)));
+  }
+
+  .table:is([data-seats='7'], [data-seats='8'], [data-seats='9']) > .spot-TR :is(.bet, .say) {
+    transform: translateX(max(0px, calc(100% - 50cqw + var(--edge) + 73px)));
+  }
+
+  /* Mine: over my own cards, in their middle (--mine-h: the height of my fan in W of the board). */
+  .table > .seat-me :is(.bet, .say) {
+    top: auto;
+    bottom: calc(var(--plate-h) / 2 + var(--mine-h, 1.3) * var(--wb) + 4px);
+    left: 0;
+    right: auto;
+    transform: translateX(-50%);
+  }
+}
+
+/* A low phone: my cards stand nearer to the seats beside them — the two rows over them are 5 px higher. */
+@media (max-height: 740px) and (orientation: portrait) {
+  .table:is([data-seats='8'], [data-seats='9']) > .spot-L2 :is(.bet, .say) {
+    top: calc(var(--plate-h) / -2 - var(--chip) - 16px);
+  }
+
+  .table[data-seats='9'] > .spot-R2 :is(.bet, .say) {
+    top: calc(var(--plate-h) / -2 - 4px);
+  }
+}
+
+/* A phone on its side (stage D11, 8). Mine stood in the middle over my plate, beside those of the seat at my left:
+   now over its right end, as at the other lower seats. A lower side seat (eight and nine players) has a lower seat
+   close under it: its capsule stands beside the plate, toward the middle, under the board. */
+@media (max-height: 512px) and (orientation: landscape) {
+  .sside-me :is(.bet, .say) {
+    left: auto;
+    right: calc(var(--plate-w) / -2);
+    transform: none;
+  }
+
+  .sspot-LL :is(.bet, .say) {
+    top: calc(var(--chip) / -2);
+    left: calc(var(--plate-w) / 2 + 6px);
+    right: auto;
+  }
+
+  .sspot-RL :is(.bet, .say) {
+    top: calc(var(--chip) / -2);
+    left: auto;
+    right: calc(var(--plate-w) / 2 + 6px);
   }
 }
