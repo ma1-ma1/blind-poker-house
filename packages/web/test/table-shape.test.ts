@@ -69,11 +69,31 @@ describe('the shape of the table', () => {
 });
 
 describe('round the table of a laptop', () => {
-  it('no column of buttons at the right: the key and the sound are two buttons of 44 px in a row beside the name of the game', () => {
+  it('no column of buttons at the right: the key and the sound are two buttons of 44 px in a row under the name of the game, at the right edge (stage D11, 9)', () => {
+    // The header is a block: the words, then the buttons under them.
+    expect(rule('.top', LAPTOP)).toMatch(/display: block;/);
     const corner = rule('.top-right', LAPTOP);
     expect(corner).toMatch(/position: static;/);
-    expect(corner).toMatch(/flex-direction: row;/);
-    expect(rule('.top-right .rb', LAPTOP)).toMatch(/width: 44px;\s+height: 44px;/);
+    expect(corner).toMatch(/justify-content: flex-end;/);
+    expect(rule('.top-right .rb', LAPTOP)).toMatch(/width: min\(44px, .*\);\s+height: 44px;/);
+  });
+
+  it('the name of the game and the line under it are pressed to the right edge of the window; a long line wraps (stage D11, 9)', () => {
+    const title = rule('.top-title', LAPTOP);
+    expect(title).toMatch(/margin-left: auto;/);
+    expect(title).toMatch(/text-align: right;/);
+    // No further left than 16 px before the fan of the upper right seat.
+    expect(title).toMatch(/width: calc\(50vw - 295 \* var\(--u\) - 36px\);/);
+    expect(rule('.top-next', LAPTOP)).toMatch(/white-space: normal;/);
+  });
+
+  it('beside the plate of the upper right seat the lines have the column right of it alone: 16 px from the plate and its counters (stage D11, 9)', () => {
+    const keep = rule('.room:has(.lspot-TR) .top-title::before', LAPTOP);
+    expect(keep).toMatch(/float: left;/);
+    expect(keep).toMatch(/width: calc\(166 \* var\(--u\)\);/);
+    expect(keep).toMatch(/shape-outside: inset\(max\(0px, calc\(var\(--top\) - 13\.1 \* var\(--u\) - 33px\)\) 0 0 0\);/);
+    // The header lies over the upper seats: it takes the pointer at its words and buttons alone.
+    expect(rule('.top', LAPTOP)).toMatch(/pointer-events: none;/);
   });
 
   it('the log is a button over the chat', () => {

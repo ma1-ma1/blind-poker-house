@@ -6122,3 +6122,75 @@ html.table-page body {
     right: calc(var(--plate-w) / 2 + 6px);
   }
 }
+
+/* ---------------------------------------------------------------------------
+   Stage D11, point 9: the upper right corner of a laptop. The name of the game with its blinds and marks, and the line
+   under it, are pressed to the right edge of the window; the key and the sound stand under them, in a row at that
+   edge, over the seat of the right side. The words keep 16 px from the plate of the upper right seat whatever the line
+   "дальше …" holds: a line that would come down beside that plate is set in the column right of it, in as many lines
+   as it takes, and never runs further left.
+   --------------------------------------------------------------------------- */
+
+@media (min-width: 900px) and (min-height: 560px) {
+  .top {
+    display: block;
+    height: auto;
+    padding: 8px 20px 0;
+    /* It lies over the upper seats: only its words and its buttons take the pointer. */
+    pointer-events: none;
+  }
+
+  /* From the right edge of the window to 16 px before the fan of the upper right seat (its plate begins 229 px right of
+     the middle of the window, its fan ends 66 px further — on the table of 770). */
+  .top-title {
+    width: calc(50vw - 295 * var(--u) - 36px);
+    margin-left: auto;
+    /* No strut: the first line is as high as the name of the game. */
+    font-size: 0;
+    line-height: 0;
+    text-align: right;
+  }
+
+  .top-game {
+    line-height: 26px;
+    pointer-events: auto;
+  }
+
+  .top-next {
+    font-size: 13px;
+    line-height: 16px;
+    white-space: normal;
+    pointer-events: auto;
+  }
+
+  /* The upper right seat is at the table (seven and nine players): what the plate and its counters take, and 16 px over
+     them, is kept out of the lines — from there down they have the column right of the plate alone (the plate is 232
+     wide, 166 of it right of where the words begin). The plate stands 13.1 over the top of the table, its counters 9 px
+     over it; the words begin 8 px under the top of the window. */
+  .room:has(.lspot-TR) .top-title::before {
+    content: '';
+    float: left;
+    width: calc(166 * var(--u));
+    height: 260px;
+    shape-outside: inset(max(0px, calc(var(--top) - 13.1 * var(--u) - 33px)) 0 0 0);
+  }
+
+  /* Under the words, at the right edge; beside the plate of the upper right seat they have that column too. */
+  .top-right {
+    position: static;
+    justify-content: flex-end;
+    gap: 8px;
+    margin-top: 6px;
+    pointer-events: none;
+  }
+
+  .top-right > * {
+    pointer-events: auto;
+  }
+
+  .top-right .rb {
+    /* Two of them and the gap fit the column right of the plate in a narrow window. */
+    width: min(44px, calc((50vw - 461 * var(--u) - 36px - 8px) / 2));
+    height: 44px;
+  }
+}
